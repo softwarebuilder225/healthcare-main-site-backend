@@ -48,7 +48,7 @@ class site_finder_stack(Stack):
         # kitsa_operations_infra_rds_sg = _ec2.SecurityGroup.from_security_group_id(self ,project_name + '-site-finder-stack-sg-id', security_group_id=_ssm.StringParameter.value_for_string_parameter(self, '/'+ project_name+ '/'+ stage + '/cdk/kitsa_pre_cicd_infra/sg/rds_within_vpc/sg_id'))
 
         if stage == 'operations':
-            provisioned_exec    = 1
+            provisioned_exec    = 0
             use_x_ray           = False
         else:
             provisioned_exec    = 0
