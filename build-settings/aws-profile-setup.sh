@@ -2,8 +2,11 @@
 
 set -x
 
+CROSS_ACCOUNT_ROLE_ARN="arn:aws:iam::${TARGET_ACCOUNT_ID}:role/${CROSS_ACCOUNT_ROLE}"
+
+
 CREDS=$(aws sts assume-role \
---role-arn $CROSS_ACCOUNT_ROLE \
+--role-arn $CROSS_ACCOUNT_ROLE_ARN \
 --role-session-name $(date '+%Y%m%d%H%M%S%3N') \
 --duration-seconds 3600 \
 --query '[Credentials.AccessKeyId,Credentials.SecretAccessKey,Credentials.SessionToken]' \
