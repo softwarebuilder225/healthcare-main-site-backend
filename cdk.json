@@ -85,6 +85,12 @@
 
     "project_name"              : "kitsa",
 
+    "account_id_dev"            : "891377210361",
+    "default_region_dev"        : "us-east-1",
+    
+    "account_id_stg"            : "992382686364",
+    "default_region_stg"        : "us-east-1",
+
     "account_id_operations"                 : "149536475712",
     "default_region_operations"             : "us-east-1"
 
