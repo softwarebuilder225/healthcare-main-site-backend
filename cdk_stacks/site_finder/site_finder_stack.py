@@ -39,8 +39,8 @@ class site_finder_stack(Stack):
         layer_pgutil    = _lambda.LayerVersion.from_layer_version_arn(self  , project_name+"-site-finder-stack-layer-pgutil"  ,_ssm.StringParameter.value_for_string_parameter( self,  '/'+ project_name+ '/'+ stage + '/cdk/layer_pgutil'))
         layer_cache     = _lambda.LayerVersion.from_layer_version_arn(self  , project_name+"-site-finder-stack-layer-cache"   ,f'arn:aws:lambda:{env_region}:177933569100:layer:AWS-Parameters-and-Secrets-Lambda-Extension:11')
 
-        api_domain      = _apigw.DomainName.from_domain_name_attributes(self, project_name+"-site-finder-stack-domain-name", domain_name = _ssm.StringParameter.value_for_string_parameter( self,  '/'+ project_name+ '/'+ stage + '/cdk/rest_api_domain_name'),
-                                                                                                                   domain_name_alias_hosted_zone_id= _ssm.StringParameter.value_for_string_parameter( self,  '/'+ project_name+ '/'+ stage + '/cdk/rest_api_domain_name_alias_hosted_zone_id'),
+        api_domain      = _apigw.DomainName.from_domain_name_attributes(self, project_name+"-site-finder-stack-domain-name", domain_name = _ssm.StringParameter.value_for_string_parameter( self,  '/'+ project_name+ '/'+ stage + '/cdk/portal/rest_api_domain_name'),
+                                                                                                                   domain_name_alias_hosted_zone_id= _ssm.StringParameter.value_for_string_parameter( self,  '/'+ project_name+ '/'+ stage + '/cdk/portal/rest_api_domain_name_alias_hosted_zone_id'),
                                                                                                                    domain_name_alias_target= '')
         
         
