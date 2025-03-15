@@ -16,7 +16,7 @@ source .venv/bin/activate
 Once the virtualenv is activated, you can install the required dependencies.
 
 ```
-pip install -r requirements-dev.txt
+pip install -r requirements.txt
 ```
 
 
@@ -64,7 +64,7 @@ cdk deploy -c stage=operations --all
 1. Create Revision File using -
 
 ```
-alembic -c alembic-operations.ini revision -m "<<Message>>>"
+alembic -c alembic.ini revision -m "<<Message>>>"
 ```
 
 2. This would create revision file in alembic/versions directory. If creating a table, then a manual update to revision file is needed. Please look at earlier revisions for examples.
@@ -72,12 +72,12 @@ alembic -c alembic-operations.ini revision -m "<<Message>>>"
 3.
 
 ```
-alembic -c alembic-operations.ini upgrade head
+stage=dev alembic upgrade head
 ```
 
 
 ```
-alembic -c alembic-operations.ini downgrade -1
+stage=dev alembic -c downgrade -1
 ```
 
 ## 4. Locally Test Python Code

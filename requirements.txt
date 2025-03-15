@@ -1,1 +1,8 @@
 aws-cdk-lib
+fastapi
+uvicorn
+alembic
+sqlalchemy
+psycopg2-binary
+sshtunnel
+boto3
