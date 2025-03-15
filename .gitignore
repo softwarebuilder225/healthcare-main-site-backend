@@ -135,3 +135,4 @@ celerybeat.pid
 # CDK asset staging directory
 .cdk.staging
 cdk.out
+**.pem
