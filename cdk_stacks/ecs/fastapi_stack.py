@@ -16,7 +16,7 @@ from aws_cdk import (
     RemovalPolicy,
 )
 
-class fastapi_stack(Stack):  # Renamed to reflect this is for FastAPI
+class fastapi_stack(Stack):
 
     def __init__(self, 
                  scope: Construct, 
