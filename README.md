@@ -93,3 +93,6 @@ For Windows
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONPATH="common/_common_code/util_pg/python;src-backend-app;$env:PYTHONPATH"
 ```
+
+cd src-backend-app
+uvicorn main:app --reload
