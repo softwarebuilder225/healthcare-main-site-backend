@@ -19,7 +19,7 @@ class ContactUsForm(BaseModel):
     message     : str
     
     # Optional fields (with default values or Optional)
-    recipient: EmailStr = Field("contact@kitsa.ai", description="Recipient email address")
+    recipient: EmailStr = Field("contact@kitsa.com", description="Recipient email address")
     
     class Config:
         schema_extra = {
@@ -30,7 +30,7 @@ class ContactUsForm(BaseModel):
                 "email": "john.doe@example.com",
                 "message": "Hello, I'm interested in your services.",
                 "type": "Question",
-                "recipient": "contact@kitsa.ai"
+                "recipient": "contact@kitsa.com"
             }
         }
 
@@ -137,7 +137,7 @@ async def handler(request: ContactUsForm):
     
 if __name__ == "__main__":
     import asyncio
-    # Example usage
+
     request = ContactUsForm(
         name="John Doe",
         company="ABC Inc.",
