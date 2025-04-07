@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy only requirements file for caching
-COPY src-backend-app/requirements.txt .
+COPY cdk_stacks/fastapi/requirements.fastapi.txt .
 
 # Setup virtualenv
 RUN python -m venv /opt/venv
@@ -18,7 +18,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Install dependencies
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+    pip install --no-cache-dir -r requirements.fastapi.txt
 
 # Copy application code
 COPY src-backend-app/ .

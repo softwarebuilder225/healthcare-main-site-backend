@@ -29,6 +29,6 @@ async def main(
     - **role**: The message content (required)
     - **email**: Category of inquiry (required)
     - **message**: Category of inquiry (required)
-    - **recipient**: Category of inquiry (optional) - By Default mails are sent to contact@kitsa.ai
+    - **recipient**: Category of inquiry (optional) - By Default mails are sent to contact@kitsa.com
     """
     return await handler_website_util_contact_us(request)
