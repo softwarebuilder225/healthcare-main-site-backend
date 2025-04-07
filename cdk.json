@@ -91,8 +91,8 @@
     "account_id_stg"            : "992382686364",
     "default_region_stg"        : "us-east-1",
 
-    "account_id_operations"                 : "149536475712",
-    "default_region_operations"             : "us-east-1"
+    "account_id_prd"            : "211125438345",
+    "default_region_prd"        : "us-east-1"
 
   }
 }
