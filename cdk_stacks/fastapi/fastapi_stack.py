@@ -45,6 +45,38 @@ class fastapi_stack(Stack):
         )
 
         # -------------------------------------------------------------
+        # Service Discovery Namespace
+        # -------------------------------------------------------------
+        
+        # Create the Cloud Map private DNS namespace in this stack
+        namespace = _servicediscovery.PrivateDnsNamespace(
+            self,
+            f"{project_name}-msb-service-discovery-namespace-{type}-{stage}",
+            name = f"{project_name}-{type}-{stage}.local",
+            vpc = kitsa_pre_cicd_infra_vpc,
+            description = f"Private DNS namespace for {project_name} {stage} environment"
+        )
+        
+        # Store the service discovery details in SSM for other stacks to use if needed
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-msb-service-discovery-namespace-id-{type}-{stage}',
+            description = f'Service Discovery Namespace ID for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/namespace_id',
+            string_value = namespace.namespace_id,
+            tier = _ssm.ParameterTier.STANDARD
+        )
+        
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-msb-service-discovery-namespace-name-{type}-{stage}',
+            description = f'Service Discovery Namespace Name for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/namespace_name',
+            string_value = namespace.namespace_name,
+            tier = _ssm.ParameterTier.STANDARD
+        )
+
+        # -------------------------------------------------------------
         # ECS Cluster, Task Definition, Container
         # -------------------------------------------------------------
 
@@ -107,15 +139,20 @@ class fastapi_stack(Stack):
                 file = 'cdk_stacks/fastapi/Dockerfile.fastapi' 
             ),
             command = [
-                "uvicorn", 
-                "main:app", 
-                "--host", "0.0.0.0", 
-                "--port", "8000"
-            ], 
+                "gunicorn",
+                "main:app",
+                "--workers", "4",
+                "--worker-class", "uvicorn.workers.UvicornWorker",
+                "--bind", "0.0.0.0:8000",
+                "--timeout", "120",
+                "--keep-alive", "5",
+                "--access-logfile", "-"
+            ],
             environment = { 
                 "STAGE"         : stage,
                 "PROJECT_NAME"  : project_name,
-                "ENV_REGION"        : env_region,
+                "ENV_REGION"    : env_region,
+                "PYTHONPATH"    : "/app"
             },
             port_mappings = [
                 _ecs.PortMapping(
@@ -130,7 +167,6 @@ class fastapi_stack(Stack):
             )
         )
 
-        # In your FastAPI ECS service stack
         fastapi_service = _ecs.FargateService(
             self,
             f"{project_name}-fastapi-service-{type}-{stage}",
@@ -139,46 +175,39 @@ class fastapi_stack(Stack):
             security_groups         =   [nextjs_fargate_fastapi_fargate_security_group],
             desired_count           =   2,
             service_name            =   f"{project_name}-fastapi-{type}-{stage}",
-            vpc_subnets             =   _ec2.SubnetSelection(subnet_type=_ec2.SubnetType.PRIVATE_WITH_NAT),
+            vpc_subnets             =   _ec2.SubnetSelection(subnet_type=_ec2.SubnetType.PRIVATE_ISOLATED),
             assign_public_ip        =   False,
+            deployment_controller   =   _ecs.DeploymentController(
+                type                =   _ecs.DeploymentControllerType.ECS
+            ),
+            min_healthy_percent     =   100,
+            max_healthy_percent     =   200,
             cloud_map_options       =   _ecs.CloudMapOptions(
-                cloud_map_namespace =   _servicediscovery.PrivateDnsNamespace.from_private_dns_namespace_attributes(
-                    self,
-                    f"{project_name}-msb-namespace-{type}-{stage}",
-                    namespace_id    =   _ssm.StringParameter.from_string_parameter_attributes(
-                        self,
-                        f"{project_name}-msb-namespace-id-{type}-{stage}",
-                        parameter_name  =   f"/{project_name}/{stage}/{type}/service_discovery/namespace_id"
-                    ).string_value,
-                    namespace_name      =   _ssm.StringParameter.from_string_parameter_attributes(
-                        self,
-                        f"{project_name}-msb-namespace-name-{type}-{stage}",
-                        parameter_name  =   f"/{project_name}/{stage}/{type}/service_discovery/namespace_name"
-                    ).string_value,
-                    namespace_arn       =   "arn:aws:servicediscovery:" + env_region + ":" + env_account + ":namespace/" + _ssm.StringParameter.from_string_parameter_attributes(
-                        self,
-                        f"{project_name}-msb-namespace-id2-{type}-{stage}",
-                        parameter_name  =   f"/{project_name}/{stage}/{type}/service_discovery/namespace_id"
-                    ).string_value
-                ),
-                service =_servicediscovery.Service.from_service_attributes(
-                    self,
-                    f"{project_name}-msb-service-{type}-{stage}",
-                    service_id          =   _ssm.StringParameter.from_string_parameter_attributes(
-                        self,
-                        f"{project_name}-msb-service-id-{type}-{stage}",
-                        parameter_name  =   f"/{project_name}/{stage}/{type}/service_discovery/fastapi_service_id"
-                    ).string_value,
-                    service_arn         =   _ssm.StringParameter.from_string_parameter_attributes(
-                        self,
-                        f"{project_name}-msb-service-arn-{type}-{stage}",
-                        parameter_name  =   f"/{project_name}/{stage}/{type}/service_discovery/fastapi_service_arn"
-                    ).string_value
-                ),
-                container_port          =   8000, 
-                dns_record_type         =   _servicediscovery.DnsRecordType.A,
-                dns_ttl                 =   Duration.seconds(10)
+                cloud_map_namespace =   namespace,  # Use the namespace created in this stack
+                dns_record_type     =   _servicediscovery.DnsRecordType.A,
+                container_port      =   8000,
+                dns_ttl             =   Duration.seconds(10)
             )
+        )
+
+
+        # Register the service in SSM for reference by other stacks if needed
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-fastapi-service-id-{type}-{stage}',
+            description = f'FastAPI Service ID for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/fastapi_service_id',
+            string_value = fastapi_service.cloud_map_service.service_id,
+            tier = _ssm.ParameterTier.STANDARD
+        )
+        
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-fastapi-service-arn-{type}-{stage}',
+            description = f'FastAPI Service ARN for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/fastapi_service_arn',
+            string_value = fastapi_service.cloud_map_service.service_arn,
+            tier = _ssm.ParameterTier.STANDARD
         )
         
         # Auto-scaling for FastAPI service

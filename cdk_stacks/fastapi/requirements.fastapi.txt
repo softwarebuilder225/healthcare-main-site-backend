@@ -1,2 +1,16 @@
 aws-cdk-lib
 fastapi
+uvicorn
+boto3
+gunicorn
+httpx
+python-jose[cryptography]
+passlib[bcrypt]
+python-multipart
+email-validator
+sqlalchemy
+asyncpg
+tenacity
+python-dateutil
+pydantic
+pydantic[email]
