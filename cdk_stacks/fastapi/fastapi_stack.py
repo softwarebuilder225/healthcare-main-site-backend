@@ -101,6 +101,10 @@ class fastapi_stack(Stack):
             }
         )
         
+        # --------------------------------------------------------------
+        # ADD IAM POLICIES
+        # --------------------------------------------------------------
+
         # Define the IAM policy statement for ssm:GetParameter
         policy_ssm_parameter_access = _iam.PolicyStatement(
             actions = ["ssm:GetParameter"],
@@ -117,9 +121,20 @@ class fastapi_stack(Stack):
             resources = ["arn:aws:secretsmanager:"+env_region+":"+env_account+":secret:*"]
         )
 
+
+        policy_ses_email_access = _iam.PolicyStatement(
+            actions = [
+                "ses:SendEmail",
+                "ses:SendRawEmail"
+            ],
+            effect = _iam.Effect.ALLOW,
+            resources = ["*"]
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
@@ -183,7 +198,8 @@ class fastapi_stack(Stack):
             min_healthy_percent     =   100,
             max_healthy_percent     =   200,
             cloud_map_options       =   _ecs.CloudMapOptions(
-                cloud_map_namespace =   namespace,  # Use the namespace created in this stack
+                cloud_map_namespace =   namespace,
+                name                =   f"{project_name}-fastapi-{type}-{stage}",
                 dns_record_type     =   _servicediscovery.DnsRecordType.A,
                 container_port      =   8000,
                 dns_ttl             =   Duration.seconds(10)
