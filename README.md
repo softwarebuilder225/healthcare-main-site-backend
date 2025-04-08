@@ -56,7 +56,7 @@ git submodule update
 DEPLOY BACKEND STACK IN DEV OR PRD
 
 ```
-cdk deploy -c stage=operations --all
+cdk deploy -c stage=dev --all
 ```
 
 ##### ALEMBIC MIGRATIONS
