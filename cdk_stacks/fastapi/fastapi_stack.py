@@ -153,16 +153,6 @@ class fastapi_stack(Stack):
                 directory = './',
                 file = 'cdk_stacks/fastapi/Dockerfile.fastapi' 
             ),
-            command = [
-                "gunicorn",
-                "main:app",
-                "--workers", "4",
-                "--worker-class", "uvicorn.workers.UvicornWorker",
-                "--bind", "0.0.0.0:8000",
-                "--timeout", "120",
-                "--keep-alive", "5",
-                "--access-logfile", "-"
-            ],
             environment = { 
                 "STAGE"         : stage,
                 "PROJECT_NAME"  : project_name,
