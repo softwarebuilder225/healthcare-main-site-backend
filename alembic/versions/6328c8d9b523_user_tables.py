@@ -1,0 +1,118 @@
+"""User Tables
+
+Revision ID: 6328c8d9b523
+Revises: 61c1461fdee7
+Create Date: 2025-04-08 10:54:21.131656
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+from utils_alembic import create_table_safely
+
+
+# revision identifiers, used by Alembic.
+revision: str = '6328c8d9b523'
+down_revision: Union[str, None] = '61c1461fdee7'
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+
+    op.execute('CREATE SCHEMA IF NOT EXISTS users')
+
+    # Create users table
+    create_table_safely('users',
+    [
+        sa.Column('id'              , sa.BigInteger()   , autoincrement=True, nullable=False),
+        sa.Column('name'            , sa.String(255)    , nullable=True),
+        sa.Column('email'           , sa.String(255)    , nullable=True),
+        sa.Column('email_verified'  , sa.DateTime()     , nullable=True),
+        sa.Column('image'           , sa.String(255)    , nullable=True),
+        sa.Column('password'        , sa.String(255)    , nullable=True),
+        sa.Column('created_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'      , sa.BigInteger()   , nullable=True),
+        sa.Column('updated_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'      , sa.BigInteger()   , nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+    ],
+        schema='users'
+    )
+    
+    # Create accounts table
+    create_table_safely('accounts',
+    [
+        sa.Column('id'                  , sa.BigInteger()   , autoincrement=True, nullable=False),
+        sa.Column('user_id'             , sa.BigInteger()   , nullable=False),
+        sa.Column('type'                , sa.String(255)    , nullable=False),
+        sa.Column('provider'            , sa.String(255)    , nullable=False),
+        sa.Column('provider_account_id' , sa.String(255)    , nullable=False),
+        sa.Column('refresh_token'       , sa.Text()         , nullable=True),
+        sa.Column('access_token'        , sa.Text()         , nullable=True),
+        sa.Column('expires_at'          , sa.Integer()      , nullable=True),
+        sa.Column('token_type'          , sa.String(255)    , nullable=True),
+        sa.Column('scope'               , sa.String(255)    , nullable=True),
+        sa.Column('id_token'            , sa.Text()         , nullable=True),
+        sa.Column('session_state'       , sa.String(255)    , nullable=True),
+        sa.Column('created_at'          , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'          , sa.BigInteger()   , nullable=True),
+        sa.Column('updated_at'          , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'          , sa.BigInteger()   , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('provider', 'provider_account_id')
+    ],
+        schema='users'
+    )
+    
+    # Create sessions table
+    create_table_safely('sessions',
+    [
+        sa.Column('id'              , sa.BigInteger()   , autoincrement=True, nullable=False),
+        sa.Column('user_id'         , sa.BigInteger()   , nullable=False),
+        sa.Column('expires'         , sa.DateTime()     , nullable=False),
+        sa.Column('session_token'   , sa.String(255)    , nullable=False),
+        sa.Column('created_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'      , sa.BigInteger()   , nullable=True),
+        sa.Column('updated_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'      , sa.BigInteger()   , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('session_token')
+    ],
+        schema='users'
+    )
+    
+    # Create verification tokens table
+    create_table_safely('verification_tokens',
+    [
+        sa.Column('id'          , sa.BigInteger()   , autoincrement=True, nullable=False),
+        sa.Column('identifier'  , sa.String(255)    , nullable=False),
+        sa.Column('token'       , sa.String(255)    , nullable=False),
+        sa.Column('expires'     , sa.DateTime()     , nullable=False),
+        sa.Column('created_at'  , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()   , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()   , nullable=True),
+            ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('identifier', 'token')
+    ],
+        schema='users'
+    )
+
+def downgrade():
+    op.drop_table('verification_tokens', schema='users')
+    op.drop_table('sessions', schema='users')
+    op.drop_table('accounts', schema='users')
+    op.drop_table('users', schema='users')

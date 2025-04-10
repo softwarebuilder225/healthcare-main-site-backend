@@ -72,7 +72,7 @@ alembic -c alembic.ini revision -m "<<Message>>>"
 3.
 
 ```
-stage=dev alembic upgrade head
+stage=dev alembic upgrade +1
 ```
 
 
@@ -86,12 +86,12 @@ RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
 
 ```
 source .venv/bin/activate
-PYTHONPATH="common/_common_code/util_pg/python:common/_common_code/models:src-backend-app:$PYTHONPATH"
+PYTHONPATH="../common/_common_code:../src-backend-app:$PYTHONPATH"
 export PYTHONPATH
 
 For Windows
 .\.venv\Scripts\Activate.ps1
-$env:PYTHONPATH="common/_common_code/util_pg/python;common/_common_code/models;src-backend-app;$env:PYTHONPATH"
+$env:PYTHONPATH="common/_common_code;common/_common_code/models;src-backend-app;$env:PYTHONPATH"
 ```
 
 cd src-backend-app
