@@ -1,8 +1,6 @@
 # Build stage
 FROM --platform=linux/amd64 python:3.11-slim AS builder
 
-# Set environment variables
-ARG GITHUB_ACCESS_TOKEN
 
 # Set working directory
 WORKDIR /app
@@ -21,10 +19,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Install dependencies
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.fastapi.txt && \
-    pip install git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git
+    pip install --no-cache-dir -r requirements.fastapi.txt
 
-    
+
+
 # Copy application code
 COPY src-backend-app/ .
 
@@ -50,8 +48,19 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy application
 COPY --from=builder /app /app
 
+# Create a start script that will install the private repo at container startup
+RUN echo '#!/bin/bash\n\
+if [ -n "$GITHUB_ACCESS_TOKEN" ]; then\n\
+  echo "Installing common code from private repository..."\n\
+  pip install git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git\n\
+fi\n\
+\n\
+# Start the actual application\n\
+exec gunicorn "main:app" --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --keep-alive 5 --access-logfile -\n\
+' > /app/startup.sh && chmod +x /app/startup.sh
+
 # Expose the port
 EXPOSE 8000
 
-# Start the FastAPI app with gunicorn
-CMD ["gunicorn", "main:app", "--workers", "4", "--worker-class", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:8000", "--timeout", "120", "--keep-alive", "5", "--access-logfile", "-"]
+# Use the startup script as the entrypoint
+CMD ["/app/startup.sh"]
