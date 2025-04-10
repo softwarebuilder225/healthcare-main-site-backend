@@ -22,6 +22,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 # Copy application code
 COPY src-backend-app/ .
+COPY common/_common_code/ .
 
 # Production stage
 FROM --platform=linux/amd64 python:3.11-slim

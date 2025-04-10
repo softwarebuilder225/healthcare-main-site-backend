@@ -136,3 +136,4 @@ celerybeat.pid
 .cdk.staging
 cdk.out
 **.pem
+**.DS_Store

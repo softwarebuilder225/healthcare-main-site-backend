@@ -154,9 +154,11 @@ class fastapi_stack(Stack):
                 file = 'cdk_stacks/fastapi/Dockerfile.fastapi' 
             ),
             environment = { 
-                "STAGE"         : stage,
-                "PROJECT_NAME"  : project_name,
                 "ENV_REGION"    : env_region,
+                "PROJECT_NAME"  : project_name,
+                "STAGE"         : stage,
+                "TYPE"          : type,
+                "ENVIRONMENT"   : 'server',
                 "PYTHONPATH"    : "/app"
             },
             port_mappings = [
