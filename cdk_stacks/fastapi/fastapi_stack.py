@@ -10,6 +10,7 @@ from aws_cdk import (
     aws_servicediscovery as _servicediscovery,
     Duration,
     RemovalPolicy,
+    SecretValue
 )
 
 class fastapi_stack(Stack):
@@ -25,6 +26,7 @@ class fastapi_stack(Stack):
         env_account = Stack.of(self).account
         env_region = Stack.of(self).region
         type = 'website'
+        github_token = SecretValue.secrets_manager("GITHUB_ACCESS_TOKEN")
 
         # -------------------------------------------------------------
         # SSM Parameters
@@ -151,7 +153,10 @@ class fastapi_stack(Stack):
             container_name = f"{project_name}-msb-fastapi-container-{stage}",
             image = _ecs.ContainerImage.from_asset(
                 directory = './',
-                file = 'cdk_stacks/fastapi/Dockerfile.fastapi' 
+                file = 'cdk_stacks/fastapi/Dockerfile.fastapi',
+                build_args = {
+                    "GITHUB_ACCESS_TOKEN": github_token.unsafe_unwrap()
+                }
             ),
             environment = { 
                 "ENV_REGION"    : env_region,

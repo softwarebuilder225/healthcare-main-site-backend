@@ -34,7 +34,7 @@ git submodule update
 ```
 mkdir -p .git/modules/common/info
 touch .git/modules/common/info/sparse-checkout
-echo "_common_code/" >> .git/modules/common/info/sparse-checkout
+echo "kitsa_common_code/" >> .git/modules/common/info/sparse-checkout
 cd common
 git config core.sparseCheckout true
 git read-tree -mu HEAD
@@ -44,7 +44,7 @@ git read-tree -mu HEAD
 
 
 # Clone the main repository with submodules
-git clone --recursive https://github.com/kitsaai/seeker.git
+git clone --recursive https://github.com/kitsaai/kitsa-main-site-backend.git
 
 # Or if already cloned
 git submodule init
@@ -86,7 +86,7 @@ RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
 
 ```
 source .venv/bin/activate
-PYTHONPATH="../common/_common_code:../src-backend-app:$PYTHONPATH"
+PYTHONPATH="../common/kitsa_common_code:../src-backend-app:$PYTHONPATH"
 export PYTHONPATH
 
 For Windows
