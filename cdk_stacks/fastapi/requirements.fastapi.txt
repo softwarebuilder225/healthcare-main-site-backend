@@ -17,3 +17,4 @@ tenacity
 python-dateutil
 pyjwt
 psycopg2-binary
+greenlet
