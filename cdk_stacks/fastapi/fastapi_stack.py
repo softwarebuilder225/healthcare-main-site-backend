@@ -154,15 +154,13 @@ class fastapi_stack(Stack):
             image = _ecs.ContainerImage.from_asset(
                 directory = './',
                 file = 'cdk_stacks/fastapi/Dockerfile.fastapi',
-                build_args = {
-                    "GITHUB_ACCESS_TOKEN": github_token.unsafe_unwrap()
-                }
             ),
             environment = { 
                 "ENV_REGION"    : env_region,
                 "PROJECT_NAME"  : project_name,
                 "STAGE"         : stage,
                 "TYPE"          : type,
+                "GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager("GITHUB_ACCESS_TOKEN"),
                 "ENVIRONMENT"   : 'server',
                 "PYTHONPATH"    : "/app"
             },
