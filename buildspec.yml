@@ -3,8 +3,12 @@ version: 0.2
 phases:
   install:
     commands:
-      - mkdir -p common
-      - git clone https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git common
+      - git config --global credential.helper '!aws codecommit credential-helper $@'
+      - git config --global credential.UseHttpPath true
+      - echo "Using GitHub token for authentication"
+      - git config --global url."https://${GITHUB_ACCESS_TOKEN}@github.com/".insteadOf "https://github.com/"
+      - git submodule init
+      - git submodule update --recursive
       - n latest
       - echo $STAGE
       - chmod +x build-settings/aws-profile-setup.sh
