@@ -163,7 +163,7 @@ class fastapi_stack(Stack):
                 "ENVIRONMENT"   : 'server',
                 "PYTHONPATH"    : "/app"
             },
-            secrets = {"GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager(github_token_secret)},
+            secrets = {"GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager(github_token_secret, "GITHUB_ACCESS_TOKEN")},
             port_mappings = [
                 _ecs.PortMapping(
                     container_port=8000,
