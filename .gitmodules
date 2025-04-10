@@ -1,3 +1,3 @@
-[submodule "common"]
-	path = common
+[submodule "_common"]
+	path = _common
 	url = https://github.com/kitsaai/kitsa-commmon-repo.git

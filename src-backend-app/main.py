@@ -8,7 +8,7 @@ from auth.auth_routes import auth_router
 # Import other routers as needed
 
 # Import database lifecycle management
-from db.lifecycle import lifespan
+from common.db.lifecycle import lifespan
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
