@@ -10,7 +10,7 @@ from aws_cdk import (
     aws_servicediscovery as _servicediscovery,
     Duration,
     RemovalPolicy,
-    SecretValue
+    aws_secretsmanager as _secretsmanager
 )
 
 class fastapi_stack(Stack):
@@ -26,7 +26,7 @@ class fastapi_stack(Stack):
         env_account = Stack.of(self).account
         env_region = Stack.of(self).region
         type = 'website'
-        github_token = SecretValue.secrets_manager("GITHUB_ACCESS_TOKEN")
+        github_token_secret = _secretsmanager.Secret.from_secret_name_v2(self, f"{project_name}-github-access-token-{type}-{stage}", "GITHUB_ACCESS_TOKEN")
 
         # -------------------------------------------------------------
         # SSM Parameters
@@ -160,10 +160,10 @@ class fastapi_stack(Stack):
                 "PROJECT_NAME"  : project_name,
                 "STAGE"         : stage,
                 "TYPE"          : type,
-                "GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager("GITHUB_ACCESS_TOKEN"),
                 "ENVIRONMENT"   : 'server',
                 "PYTHONPATH"    : "/app"
             },
+            secrets = {"GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager(github_token_secret)},
             port_mappings = [
                 _ecs.PortMapping(
                     container_port=8000,
