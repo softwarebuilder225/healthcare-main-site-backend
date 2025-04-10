@@ -1,6 +1,5 @@
 # Build stage
-FROM --platform=linux/amd64 python:3.11-slim AS builder
-
+FROM --platform=linux/amd64 public.ecr.aws/docker/library/python:3.11-slim AS builder
 
 # Set working directory
 WORKDIR /app
@@ -21,13 +20,11 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.fastapi.txt
 
-
-
 # Copy application code
 COPY src-backend-app/ .
 
 # Production stage
-FROM --platform=linux/amd64 python:3.11-slim
+FROM --platform=linux/amd64 public.ecr.aws/docker/library/python:3.11-slim
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1
