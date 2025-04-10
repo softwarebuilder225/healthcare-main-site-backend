@@ -4,7 +4,7 @@ phases:
   install:
     commands:
       - mkdir -p common
-      - git clone https://${GITHUB_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git common
+      - git clone https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git common
       - n latest
       - echo $STAGE
       - chmod +x build-settings/aws-profile-setup.sh
