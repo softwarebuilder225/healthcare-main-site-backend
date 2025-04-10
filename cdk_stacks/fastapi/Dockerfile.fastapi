@@ -1,6 +1,9 @@
 # Build stage
 FROM --platform=linux/amd64 python:3.11-slim AS builder
 
+# Set environment variables
+ARG GITHUB_ACCESS_TOKEN
+
 # Set working directory
 WORKDIR /app
 
@@ -18,11 +21,12 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Install dependencies
 RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.fastapi.txt
+    pip install --no-cache-dir -r requirements.fastapi.txt && \
+    pip install git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git
 
+    
 # Copy application code
 COPY src-backend-app/ .
-COPY common/_common_code/ .
 
 # Production stage
 FROM --platform=linux/amd64 python:3.11-slim
