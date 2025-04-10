@@ -38,6 +38,8 @@ WORKDIR /app
 
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
