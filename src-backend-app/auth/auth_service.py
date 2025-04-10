@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
-from models.user import User, Account, Session as UserSession, VerificationToken
+from common.models.user import User, Account, Session as UserSession, VerificationToken
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> Optional[User]:

@@ -11,7 +11,7 @@ import jwt
 from passlib.context import CryptContext
 
 # Import the new database dependency
-from db.dependencies import DBSession
+from common.db.dependencies import DBSession
 from auth.auth_service import (
     create_user, 
     get_user_by_email, 

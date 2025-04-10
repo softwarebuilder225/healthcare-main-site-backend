@@ -23,7 +23,7 @@ pip install -r requirements.txt
 ## 2. Add Common Repo Submodule
 
 ```
-git submodule add https://github.com/kitsaai/kitsa-commmon-repo.git common
+git submodule add https://github.com/kitsaai/kitsa-commmon-repo.git _common
 ```
 ```
 git submodule init
@@ -32,10 +32,10 @@ git submodule init
 git submodule update
 ```
 ```
-mkdir -p .git/modules/common/info
-touch .git/modules/common/info/sparse-checkout
-echo "kitsa_common_code/" >> .git/modules/common/info/sparse-checkout
-cd common
+mkdir -p .git/modules/_common/info
+touch .git/modules/_common/info/sparse-checkout
+echo "common/" >> .git/modules/_common/info/sparse-checkout
+cd _common
 git config core.sparseCheckout true
 git read-tree -mu HEAD
 ```
@@ -86,12 +86,12 @@ RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
 
 ```
 source .venv/bin/activate
-PYTHONPATH="../common/kitsa_common_code:../src-backend-app:$PYTHONPATH"
+PYTHONPATH="../common:../src-backend-app:$PYTHONPATH"
 export PYTHONPATH
 
 For Windows
 .\.venv\Scripts\Activate.ps1
-$env:PYTHONPATH="common/_common_code;common/_common_code/models;src-backend-app;$env:PYTHONPATH"
+$env:PYTHONPATH="common;src-backend-app;$env:PYTHONPATH"
 ```
 
 cd src-backend-app
