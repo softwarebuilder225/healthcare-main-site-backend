@@ -25,7 +25,7 @@ from difflib import unified_diff
 import traceback
 
 from sshtunnel import SSHTunnelForwarder
-from rds_connect_param import rds_connect_param
+from common.utils.rds_connect_param import rds_connect_param
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')

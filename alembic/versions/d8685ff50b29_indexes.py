@@ -10,7 +10,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import text
-from utils_alembic import create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints
+from common.utils.utils_alembic import create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints
 
 
 # revision identifiers, used by Alembic.

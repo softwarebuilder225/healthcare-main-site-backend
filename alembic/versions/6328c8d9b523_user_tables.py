@@ -10,7 +10,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
-from utils_alembic import create_table_safely
+from common.utils.utils_alembic import create_table_safely
 
 
 # revision identifiers, used by Alembic.
@@ -27,19 +27,21 @@ def upgrade() -> None:
     # Create users table
     create_table_safely('users',
     [
-        sa.Column('id'              , sa.BigInteger()   , autoincrement=True, nullable=False),
-        sa.Column('name'            , sa.String(255)    , nullable=True),
-        sa.Column('email'           , sa.String(255)    , nullable=True),
-        sa.Column('email_verified'  , sa.DateTime()     , nullable=True),
-        sa.Column('image'           , sa.String(255)    , nullable=True),
-        sa.Column('password'        , sa.String(255)    , nullable=True),
-        sa.Column('created_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by'      , sa.BigInteger()   , nullable=True),
-        sa.Column('updated_at'      , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by'      , sa.BigInteger()   , nullable=True),
+        sa.Column('id'                  , sa.BigInteger()   , autoincrement=True, nullable=False),
+        sa.Column('name'                , sa.String(255)    , nullable=True),
+        sa.Column('email'               , sa.String(255)    , nullable=True),
+        sa.Column('is_email_verified'   , sa.Boolean()      , nullable=False, server_default='false'),
+        sa.Column('email_verified_dt'   , sa.DateTime()     , nullable=True),
+        sa.Column('image'               , sa.String(255)    , nullable=True),
+        sa.Column('password'            , sa.String(255)    , nullable=True),
+        sa.Column('created_at'          , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'          , sa.BigInteger()   , nullable=True),
+        sa.Column('updated_at'          , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'          , sa.BigInteger()   , nullable=True),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('email', name='uq_users_users')
     ],
         schema='users'
     )
@@ -67,7 +69,7 @@ def upgrade() -> None:
     [
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('provider', 'provider_account_id')
+        sa.UniqueConstraint('provider', 'provider_account_id' , name='uq_users_accounts')
     ],
         schema='users'
     )
@@ -87,7 +89,7 @@ def upgrade() -> None:
     [
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('session_token')
+        sa.UniqueConstraint('session_token', name='uq_users_sessions')
     ],
         schema='users'
     )
@@ -99,14 +101,17 @@ def upgrade() -> None:
         sa.Column('identifier'  , sa.String(255)    , nullable=False),
         sa.Column('token'       , sa.String(255)    , nullable=False),
         sa.Column('expires'     , sa.DateTime()     , nullable=False),
+        sa.Column('user_id'     , sa.BigInteger()   , nullable=True),  # Added column
+        sa.Column('user_data'   , postgresql.JSONB(astext_type=sa.Text()), nullable=True),  # Added column
         sa.Column('created_at'  , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'  , sa.BigInteger()   , nullable=True),
         sa.Column('updated_at'  , sa.DateTime()     , server_default=sa.text('now()'), nullable=False),
         sa.Column('updated_by'  , sa.BigInteger()   , nullable=True),
-            ],
+    ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('identifier', 'token')
+        sa.UniqueConstraint('identifier', 'token', name='uq_users_verification_tokens'),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),  # Added foreign key
     ],
         schema='users'
     )
