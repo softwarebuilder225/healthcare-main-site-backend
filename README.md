@@ -77,7 +77,7 @@ stage=dev alembic upgrade +1
 
 
 ```
-stage=dev alembic -c downgrade -1
+stage=dev alembic downgrade -1
 ```
 
 ## 4. Locally Test Python Code
@@ -86,12 +86,12 @@ RUN THIS TO ADD UTIL LAYER TO PYTHON PATH
 
 ```
 source .venv/bin/activate
-PYTHONPATH="../common:../src-backend-app:$PYTHONPATH"
+PYTHONPATH="../_common:_common:../src-backend-app:src-backend-app:$PYTHONPATH"
 export PYTHONPATH
 
 For Windows
 .\.venv\Scripts\Activate.ps1
-$env:PYTHONPATH="common;src-backend-app;$env:PYTHONPATH"
+$env:PYTHONPATH="../_common;../src-backend-app;$env:PYTHONPATH"
 ```
 
 cd src-backend-app

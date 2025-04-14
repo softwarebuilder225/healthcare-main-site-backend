@@ -9,7 +9,7 @@ from sqlalchemy         import pool, create_engine
 from sshtunnel          import SSHTunnelForwarder
 
 
-from rds_connect_param  import rds_connect_param
+from common.utils.rds_connect_param  import rds_connect_param
 
 
 # this is the Alembic Config object, which provides
