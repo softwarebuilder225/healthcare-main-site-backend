@@ -11,7 +11,6 @@ from passlib.context    import CryptContext
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_current_user_id, get_current_user
 
-from common.auth.email_service import EmailService
 
 # Import handlers
 from auth.pre_register.handler_auth_pre_register    import handler as pre_register_handler, PreRegisterRequest
@@ -44,9 +43,6 @@ async def require_verified_email(current_user = Depends(get_current_user)):
             detail="Email verification required for this action",
         )
     return current_user
-
-# Initialize the email service
-email_service = EmailService()
 
 # Create router (only define it once)
 auth_router = APIRouter()

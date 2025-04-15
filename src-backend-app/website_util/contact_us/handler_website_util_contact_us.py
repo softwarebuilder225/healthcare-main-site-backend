@@ -5,6 +5,9 @@ import logging
 from pydantic import BaseModel, Field, EmailStr
 from typing import Optional
 
+# Import settings
+from common.utils.config_settings import get_settings
+
 # Set up logging
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -38,6 +41,9 @@ class ContactUsForm(BaseModel):
 
 async def handler(request: ContactUsForm):
     try:
+        # Get settings
+        settings = get_settings()
+        
         # Access fields directly - no need to check for existence since Pydantic validates
         name        = request.name
         company     = request.company
@@ -49,11 +55,11 @@ async def handler(request: ContactUsForm):
         logger.info(f"Processing contact form for {name} ({email})")
         
         # Prepare email content
-        subject = f"Contact Form Submission"
+        subject = f"Contact Form Submission from {settings.STAGE.upper()}"
         
-        # Create email body
+        # Create email body with environment info
         email_body = f"""
-        New contact form submission from the website:
+        New contact form submission from the website ({settings.STAGE}):
         
         Name    : {name}
         Email   : {email}
@@ -69,7 +75,7 @@ async def handler(request: ContactUsForm):
         <html>
         <head></head>
         <body>
-            <h2>New contact form submission from the website</h2>
+            <h2>New contact form submission from the website ({settings.STAGE})</h2>
             <p><strong>Name:</strong> {name}</p>
             <p><strong>Email:</strong> {email}</p>
             <p><strong>Company:</strong> {company}</p>
@@ -81,7 +87,7 @@ async def handler(request: ContactUsForm):
         """
         
         # Send email using AWS SES
-        ses_client = boto3.client('ses', region_name=os.environ.get('AWS_REGION', 'us-east-1'))
+        ses_client = boto3.client('ses', region_name= settings.ENV_REGION)
         
         response = ses_client.send_email(
             Source=recipient,

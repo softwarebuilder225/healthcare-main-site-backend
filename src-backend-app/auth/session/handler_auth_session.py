@@ -1,7 +1,7 @@
 import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel
-from datetime import datetime
+from datetime import datetime, timezone
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -39,7 +39,7 @@ async def handler(session_data: VerifySessionRequest, db: DBSession):
             data={
                 "user_id": session.user_id,
                 "expires": session.expires.isoformat() if session.expires else None,
-                "valid": datetime.utcnow() < session.expires if session.expires else False
+                "valid": datetime.now(timezone.utc) < session.expires if session.expires else False
             }
         )
         
@@ -54,18 +54,11 @@ async def handler(session_data: VerifySessionRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = VerifySessionRequest(
         session_token="session_token_to_verify"  # Replace with actual session token
     )
-    
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+
+    result = test_handler(handler, request, stage='dev')
     print(result)

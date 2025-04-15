@@ -81,10 +81,7 @@ async def handler(account_data: OAuthAccountRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = OAuthAccountRequest(
         provider="google",
@@ -93,10 +90,6 @@ if __name__ == "__main__":
         access_token="access_token_value",
         user_id=1  # Replace with valid user ID
     )
-    
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+        
+    result = test_handler(handler, request, stage='dev')
     print(result)
