@@ -3,6 +3,7 @@ import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel, EmailStr
 from datetime import datetime
+from passlib.context import CryptContext  # Add this import
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -14,6 +15,9 @@ from common.auth.auth_service import (
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+# Create password context for hashing
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Define request model
 class LoginRequest(BaseModel):
@@ -27,27 +31,28 @@ async def handler(login_data: LoginRequest, db: DBSession):
     try:
         # Authenticate user
         user = await authenticate_user(
-            db=db,
-            email=login_data.email,
-            password=login_data.password
+            db          =   db,
+            email       =   login_data.email,
+            password    =   login_data.password,
+            pwd_context =   pwd_context
         )
         
         if not user:
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Incorrect email or password"
+                status_code =   status.HTTP_401_UNAUTHORIZED,
+                detail      =   "Incorrect email or password"
             )
             
         # Check if email is verified
         if not user.is_email_verified:
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Email not verified"
+                status_code =   status.HTTP_401_UNAUTHORIZED,
+                detail      =   "Email not verified"
             )
             
         # Create access token
         access_token, expires = create_access_token(
-            data={"sub": str(user.id), "verified": True}
+            data    =   {"sub": str(user.id), "verified": True}
         )
         
         # Create session
@@ -90,8 +95,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = LoginRequest(
-        email="user@example.com",
-        password="password123"
+        email="rohit+4@kitsa.ai",
+        password="string"
     )
         
     # Just one line to test your handler!

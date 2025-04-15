@@ -161,7 +161,8 @@ class fastapi_stack(Stack):
                 "STAGE"         : stage,
                 "TYPE"          : type,
                 "ENVIRONMENT"   : 'server',
-                "PYTHONPATH"    : "/app"
+                "PYTHONPATH"    : "/app",
+                "RUN_LOCAL"     : "False",
             },
             secrets = {"GITHUB_ACCESS_TOKEN": _ecs.Secret.from_secrets_manager(github_token_secret, "GITHUB_ACCESS_TOKEN")},
             port_mappings = [
