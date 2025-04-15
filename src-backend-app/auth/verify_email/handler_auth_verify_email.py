@@ -3,13 +3,10 @@ import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel, EmailStr
 
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_access_token
-from common.auth.auth_service import (
-    verify_email,
-    create_session
-)
+from common.db.dependencies     import DBSession
+from common.models.api_models   import StandardResponse, ResponseStatus
+from common.auth.jwt_utils      import create_access_token
+from common.auth.auth_service   import verify_email_create_user, create_session
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -25,7 +22,7 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
     """
     try:
         # Verify email
-        user = await verify_email(
+        user = await verify_email_create_user(
             db=db,
             email=verification_data.email,
             token=verification_data.token
@@ -79,19 +76,12 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = VerifyEmailRequest(
-        email="test@example.com",
-        token="verification_token_here"  # Replace with actual token for testing
+        email="rohit+3@kitsa.ai",
+        token="AYtfG__HmafMZB_hPXs1lkTLwdgt3YGmHr1bolC84FE"
     )
     
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+    result = test_handler(handler, request, stage='dev')
     print(result)

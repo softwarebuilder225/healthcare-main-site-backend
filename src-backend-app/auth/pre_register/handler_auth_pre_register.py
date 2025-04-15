@@ -31,13 +31,13 @@ class PreRegisterRequest(BaseModel):
     def normalize_email_field(cls, v):
         return v.lower() if v else v
 
-email_service = EmailService()
 
 async def handler(user_data: PreRegisterRequest, db: DBSession):
     """
     First step of registration - verify email ownership
     """
     try:
+
         # Check if email is already in use by a verified account
         db_user = await get_user_by_email(db, email=user_data.email)
         if db_user and db_user.email_verified_dt:
@@ -60,6 +60,7 @@ async def handler(user_data: PreRegisterRequest, db: DBSession):
         
         # Send verification email - track success
         email_sent = False
+        email_service = EmailService()
         try:
             response = email_service.send_verification_email(user_data.email, token.token)
             email_sent = True
@@ -102,21 +103,12 @@ async def handler(user_data: PreRegisterRequest, db: DBSession):
         )
     
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
- 
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = PreRegisterRequest(
-        email="ROHIT+1@kitsa.ai",
+        email="ROHIT+3@kitsa.ai",
         password="xxxxxx",
     )
     
-    # Simplified version - one-liner using context manager directly
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+    result = test_handler(handler, request, stage='dev')
     print(result)

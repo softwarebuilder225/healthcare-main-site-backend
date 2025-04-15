@@ -47,18 +47,11 @@ async def handler(logout_data: LogoutRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = LogoutRequest(
         session_token="session_token_to_revoke"  # Replace with actual session token
     )
-    
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+        
+    result = test_handler(handler, request, stage='dev')
     print(result)

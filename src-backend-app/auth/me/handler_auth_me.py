@@ -47,17 +47,8 @@ async def handler(user_id: int, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
-    # User ID to test with
-    user_id = 1  # Replace with valid user ID
-    
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(user_id, session)
-    
-    result = asyncio.run(run_test())
+    user_id = 1 # Replace with valid user ID    
+    result = test_handler(handler, user_id, stage='dev')
     print(result)

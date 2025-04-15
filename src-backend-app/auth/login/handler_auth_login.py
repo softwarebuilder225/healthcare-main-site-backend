@@ -87,19 +87,13 @@ async def handler(login_data: LoginRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import os
-    os.environ["STAGE"] = "dev"
-    from common.utils.utils_test import get_test_db
+    from common.utils.utils_test import test_handler
 
     request = LoginRequest(
         email="user@example.com",
         password="password123"
     )
-    
-    async def run_test():
-        async with get_test_db() as session:
-            return await handler(request, session)
-    
-    result = asyncio.run(run_test())
+        
+    # Just one line to test your handler!
+    result = test_handler(handler, request, stage='dev')
     print(result)
