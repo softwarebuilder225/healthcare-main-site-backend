@@ -9,6 +9,7 @@ from auth.auth_routes import auth_router
 
 # Import database lifecycle management
 from common.db.lifecycle import lifespan
+from common.models.api_models import StandardResponse, ErrorResponse
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -16,10 +17,17 @@ logger = logging.getLogger(__name__)
 
 # Create FastAPI application with lifespan
 app = FastAPI(
-    title="Kitsa Main Site Backend",
-    description="Backend API for Kitsa.com Main Website",
+    title="Kitsa API",
+    description="Backend API for Kitsa platform",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    responses={
+        400: {"model": ErrorResponse},
+        401: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        500: {"model": ErrorResponse},
+    }
 )
 
 # Add CORS middleware
