@@ -4,19 +4,19 @@ from fastapi import HTTPException, status
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.auth.auth_service import (
-    get_user_by_id
+    get_user_by_email
 )
 
 # Set up logging
 logger = logging.getLogger(__name__)
 
-async def handler(user_id: int, db: DBSession):
+async def handler(email: int, db: DBSession):
     """
     Get user profile for authenticated user
     """
     try:
         # Get user by ID
-        user = await get_user_by_id(db=db, user_id=user_id)
+        user = await get_user_by_email(db=db, email=email)
         
         if not user:
             raise HTTPException(
@@ -49,6 +49,6 @@ async def handler(user_id: int, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    user_id = 1 # Replace with valid user ID    
-    result = test_handler(handler, user_id, stage='dev')
+    email = 'rohit+1@kitsa.ai' # Replace with valid user ID    
+    result = test_handler(handler, email, stage='dev')
     print(result)
