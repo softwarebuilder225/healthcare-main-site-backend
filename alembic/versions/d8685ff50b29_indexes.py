@@ -28,8 +28,10 @@ def upgrade() -> None:
     # Indexes for Users Schema
     # --------------------------------------------
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'users', 'users')
-    create_index_if_not_exists('ix_users_email', 'users', ['email'] , unique=True  , schema='users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'users'                  , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'accounts'               , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'sessions'               , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'verification_tokens'    , 'users')
 
 
 

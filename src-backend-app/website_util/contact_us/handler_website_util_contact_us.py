@@ -21,8 +21,9 @@ class ContactUsForm(BaseModel):
     # Optional fields (with default values or Optional)
     recipient: EmailStr = Field("contact@kitsa.com", description="Recipient email address")
     
-    class Config:
-        schema_extra = {
+
+    model_config = {
+        "json_schema_extra": {
             "example": {
                 "name": "John Doe",
                 "company": "ABC Inc.",
@@ -33,6 +34,7 @@ class ContactUsForm(BaseModel):
                 "recipient": "contact@kitsa.com"
             }
         }
+    }
 
 async def handler(request: ContactUsForm):
     try:
