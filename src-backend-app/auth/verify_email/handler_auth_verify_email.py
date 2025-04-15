@@ -80,8 +80,7 @@ if __name__ == "__main__":
 
     request = VerifyEmailRequest(
         email="rohit+3@kitsa.ai",
-        token="AYtfG__HmafMZB_hPXs1lkTLwdgt3YGmHr1bolC84FE"
+        token="XRqibE8ZmqKROifQatkpIjZUiERjeSCzirg4UMF2Ryc"
     )
-    
     result = test_handler(handler, request, stage='dev')
     print(result)
