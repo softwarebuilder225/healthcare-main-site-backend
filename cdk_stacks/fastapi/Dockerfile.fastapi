@@ -55,8 +55,9 @@ echo "Token first few chars: ${GITHUB_ACCESS_TOKEN:0:4}..."\n\
 \n\
 if [ -n "$GITHUB_ACCESS_TOKEN" ]; then\n\
   echo "Installing common code from private repository..."\n\
-  pip install git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git\n\
-fi\n\
+  pip install --no-cache-dir --upgrade git+https://${GITHUB_ACCESS_TOKEN}@github.com/kitsaai/kitsa-commmon-repo.git@main\n\
+  pip show kitsa-commmon-repo || echo "Package info not available"\n\
+  fi\n\
 \n\
 # Start the actual application\n\
 exec gunicorn "main:app" --workers 4 --worker-class uvicorn.workers.UvicornWorker --bind 0.0.0.0:8000 --timeout 120 --keep-alive 5 --access-logfile -\n\
