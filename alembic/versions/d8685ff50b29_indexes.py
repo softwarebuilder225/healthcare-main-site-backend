@@ -32,7 +32,9 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'accounts'               , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'sessions'               , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'verification_tokens'    , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'oauth_state'            , 'users')
 
+    create_index_if_not_exists('idx_users_oauth_state_expires', 'oauth_state', ['expires'], 'users')
 
 
 def downgrade() -> None:

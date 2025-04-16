@@ -1,0 +1,215 @@
+import logging
+import secrets
+from fastapi import HTTPException, status, Request
+from pydantic import BaseModel
+from typing import Optional
+from urllib.parse import urlparse
+
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.auth.jwt_utils import create_access_token
+from common.auth.oauth_config import get_oauth_config, SUPPORTED_PROVIDERS
+from common.auth.auth_service import (
+    get_user_by_email,
+    get_user_by_id,
+    create_user,
+    create_session,
+    link_oauth_account,
+    get_oauth_state,
+    delete_oauth_state,
+    get_account_by_provider_id
+)
+
+# Set up logging
+logger = logging.getLogger(__name__)
+
+class OAuthCallbackRequest(BaseModel):
+    provider: str
+    code: str
+    state: str
+    base_url: Optional[str] = "http://localhost:8000"  # For creating request object
+
+async def handler(request_data: OAuthCallbackRequest, db: DBSession):
+    """
+    Process OAuth callback - handles both signup and login via OAuth
+    """
+    try:
+        provider = request_data.provider
+        code = request_data.code
+        state = request_data.state
+        
+        # Parse the base URL to get scheme and netloc
+        if request_data.base_url:
+            parsed_url = urlparse(request_data.base_url)
+            scheme = parsed_url.scheme or "http"
+            host = parsed_url.netloc or "localhost:8000"
+        else:
+            scheme = "http"
+            host = "localhost:8000"
+            
+        host_parts = host.split(":")
+        server_host = host_parts[0]
+        server_port = int(host_parts[1]) if len(host_parts) > 1 else 8000
+        
+        # Create a Request object for OAuth providers that need it
+        mock_request = Request(scope={
+            "type": "http",
+            "headers": [],
+            "path": f"/auth/oauth/{provider}/callback",
+            "query_string": b"",
+            "method": "GET",
+            "scheme": scheme,
+            "server": (server_host, server_port),
+            "client": ("127.0.0.1", 12345),
+        })
+        
+        # Instead of trying to set base_url, we're creating the Request with the correct scheme and server
+        
+        # Check if provider is supported
+        if provider not in SUPPORTED_PROVIDERS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported OAuth provider: {provider}"
+            )
+        
+        # Validate state token
+        state_data = await get_oauth_state(db, state)
+        if not state_data:
+            logger.warning(f"Invalid or expired OAuth state token: {state}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired authorization session"
+            )
+            
+        # Get redirect URI from state
+        redirect_uri = state_data.redirect_uri
+        
+        # Clean up used state token
+        await delete_oauth_state(db, state)
+        
+        # Get OAuth configuration and exchange code for tokens
+        oauth_config = get_oauth_config(provider)
+        tokens = await oauth_config.exchange_code(code, mock_request)
+        
+        # Get user profile from provider
+        user_info = await oauth_config.get_user_info(tokens['access_token'])
+        
+        provider_account_id = user_info['id']
+        email = user_info.get('email')
+        name = user_info.get('name')
+        picture = user_info.get('picture')
+        
+        # Check if email was provided and verified by provider
+        email_verified = user_info.get('email_verified', True)  # This is set to True by default
+        
+        if not email:
+            logger.warning(f"OAuth provider {provider} did not provide email")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Email not provided by {provider}. Cannot proceed with authentication."
+            )
+        
+        # First, check if OAuth account already exists
+        existing_account = await get_account_by_provider_id(db, provider, provider_account_id)
+        
+        user = None
+        is_new_user = False
+        
+        if existing_account:
+            # User is logging in with previously connected OAuth account
+            user_id = existing_account.user_id
+            user = await get_user_by_id(db, user_id)
+            
+        elif email:
+            # Check if user exists with this email
+            user = await get_user_by_email(db, email)
+            
+            if not user:
+                # Create new user with OAuth data
+                user = await create_user(
+                    db=db,
+                    email=email,
+                    name=name,
+                    image=picture,
+                    is_email_verified=email_verified
+                )
+                is_new_user = True
+            
+            # Link OAuth account to user (new or existing)
+            await link_oauth_account(
+                db=db,
+                user_id=user.id,
+                provider=provider,
+                provider_account_id=provider_account_id,
+                type="oauth",
+                refresh_token=tokens.get('refresh_token'),
+                access_token=tokens['access_token'],
+                expires_at=tokens.get('expires_at'),
+                token_type=tokens.get('token_type'),
+                scope=tokens.get('scope')
+            )
+        else:
+            # Should not happen since we check for email above
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to authenticate with OAuth provider. Missing required information."
+            )
+        
+        # Create JWT access token
+        access_token, expires = create_access_token(
+            data={"sub": str(user.id), "verified": user.is_email_verified}
+        )
+        
+        # Create session
+        session_token = secrets.token_urlsafe(32)
+        session = await create_session(
+            db=db,
+            user_id=user.id,
+            session_token=session_token,
+            expires=expires
+        )
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message=f"Successfully authenticated with {provider}",
+            data={
+                "access_token": access_token,
+                "token_type": "bearer",
+                "expires_at": int(expires.timestamp()),
+                "user": {
+                    "id": user.id,
+                    "email": user.email,
+                    "name": user.name,
+                    "image": user.image,
+                    "is_email_verified": user.is_email_verified
+                },
+                "session_token": session_token,
+                "is_new_user": is_new_user,
+                "provider": provider,
+                "redirect_uri": redirect_uri
+            }
+        )
+        
+    except Exception as e:
+        if isinstance(e, HTTPException):
+            raise
+            
+        logger.error(f"OAuth callback error: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred processing the OAuth callback"
+        )
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = OAuthCallbackRequest(
+        provider="google",
+        code="test_code",
+        state="test_state"
+    )
+    
+    # This won't work in testing as it requires real OAuth codes
+    # Use only for development guide
+    result = test_handler(handler, request, stage='dev')
+    print(result)

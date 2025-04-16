@@ -116,6 +116,26 @@ def upgrade() -> None:
         schema='users'
     )
 
+    # Create OAuth state tokens for CSRF protection
+    create_table_safely('oauth_state',
+    [
+        sa.Column('id'              , sa.BigInteger()                           , autoincrement=True, nullable=False),
+        sa.Column('state'           , sa.String(64)                             , nullable=False),
+        sa.Column('provider'        , sa.String(50)                             , nullable=False),
+        sa.Column('redirect_uri'    , sa.String(512)                            , nullable=False),
+        sa.Column('expires'         , sa.DateTime(timezone=True)                , nullable=False),
+        sa.Column('created_at'      , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'      , sa.BigInteger()                           , nullable=True),
+        sa.Column('updated_at'      , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'      , sa.BigInteger()                           , nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('state', name='uq_users_oauth_state'),
+    ],
+        schema='users'
+    )
+
 def downgrade():
     op.drop_table('verification_tokens', schema='users')
     op.drop_table('sessions', schema='users')
