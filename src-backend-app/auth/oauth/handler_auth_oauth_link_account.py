@@ -16,7 +16,7 @@ from common.auth.auth_service import (
 logger = logging.getLogger(__name__)
 
 # Define request model
-class OAuthAccountRequest(BaseModel):
+class OAuthLinkAccountRequest(BaseModel):
     provider: str
     provider_account_id: str
     type: str
@@ -26,7 +26,7 @@ class OAuthAccountRequest(BaseModel):
     token_type: Optional[str] = None
     user_id: int  # Existing user to link to
 
-async def handler(account_data: OAuthAccountRequest, db: DBSession):
+async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
     """
     Link OAuth account to existing user
     """
@@ -83,7 +83,7 @@ async def handler(account_data: OAuthAccountRequest, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = OAuthAccountRequest(
+    request = OAuthLinkAccountRequest(
         provider="google",
         provider_account_id="12345",
         type="oauth",

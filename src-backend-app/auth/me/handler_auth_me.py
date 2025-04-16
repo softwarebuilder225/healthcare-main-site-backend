@@ -15,7 +15,7 @@ async def handler(email: int, db: DBSession):
     Get user profile for authenticated user
     """
     try:
-        # Get user by ID
+        # Get user by email
         user = await get_user_by_email(db=db, email=email)
         
         if not user:

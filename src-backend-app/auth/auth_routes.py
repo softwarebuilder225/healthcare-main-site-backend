@@ -2,7 +2,7 @@ import jwt
 import logging
 from typing import Annotated
 
-from fastapi            import APIRouter, Depends, status, HTTPException
+from fastapi            import APIRouter, Depends, status, HTTPException, Query, Request
 from fastapi.security   import OAuth2PasswordBearer
 from sqlalchemy.future  import select
 from pydantic           import BaseModel, EmailStr
@@ -13,14 +13,15 @@ from common.auth.dependencies   import get_current_user_id, get_current_user
 
 
 # Import handlers
-from auth.pre_register.handler_auth_pre_register    import handler as pre_register_handler, PreRegisterRequest
-from auth.register.handler_auth_register            import handler as register_handler, RegisterRequest
-from auth.login.handler_auth_login                  import handler as login_handler, LoginRequest
-from auth.verify_email.handler_auth_verify_email    import handler as verify_email_handler, VerifyEmailRequest
-from auth.logout.handler_auth_logout                import handler as logout_handler, LogoutRequest
-from auth.oauth.handler_auth_oauth_account          import handler as oauth_account_handler, OAuthAccountRequest
+from auth.pre_register.handler_auth_pre_register    import handler as pre_register_handler          , PreRegisterRequest
+from auth.verify_email.handler_auth_verify_email    import handler as verify_email_handler          , VerifyEmailRequest
+from auth.login.handler_auth_login                  import handler as login_handler                 , LoginRequest
+from auth.logout.handler_auth_logout                import handler as logout_handler                , LogoutRequest
+from auth.session.handler_auth_session              import handler as verify_session_handler        , VerifySessionRequest
+from auth.oauth.handler_auth_oauth_init             import handler as oauth_init_handler            , OAuthInitRequest
+from auth.oauth.handler_auth_oauth_callback         import handler as oauth_callback_handler        , OAuthCallbackRequest
+from auth.oauth.handler_auth_oauth_link_account     import handler as oauth_link_account_handler    , OAuthLinkAccountRequest
 from auth.me.handler_auth_me                        import handler as me_handler
-from auth.session.handler_auth_session              import handler as verify_session_handler, VerifySessionRequest
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +53,6 @@ auth_router = APIRouter()
 async def pre_register(user_data: PreRegisterRequest, db: DBSession):
     return await pre_register_handler(user_data, db)
 
-# Registration
-@auth_router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(user_data: RegisterRequest, db: DBSession):
-    return await register_handler(user_data, db)
-
 # Login
 @auth_router.post("/login")
 async def login(login_data: LoginRequest, db: DBSession):
@@ -72,10 +68,7 @@ async def verify_email(verification_data: VerifyEmailRequest, db: DBSession):
 async def logout(logout_data: LogoutRequest, db: DBSession):
     return await logout_handler(logout_data, db)
 
-# OAuth account linking
-@auth_router.post("/oauth/account", status_code=status.HTTP_201_CREATED)
-async def create_oauth_account(account_data: OAuthAccountRequest, db: DBSession):
-    return await oauth_account_handler(account_data, db)
+
 
 # Create a type alias for the user_id dependency
 UserID = Annotated[int, Depends(get_current_user_id)]
@@ -89,3 +82,40 @@ async def get_me(user_id: UserID, db: DBSession):
 @auth_router.post("/session/verify")
 async def verify_session_route(session_data: VerifySessionRequest, db: DBSession):
     return await verify_session_handler(session_data, db)
+
+# OAuth authorization initialization - Called when the user clicks the Google/FB sign in; it creates the state token and returns the authorization URL
+@auth_router.get("/oauth/{provider}")
+async def oauth_authorize(
+    db: DBSession,
+    provider: str,
+    redirect_uri: str = Query(..., description="Redirect URI after OAuth flow completes")
+):
+    """Initialize OAuth flow with the selected provider"""
+    request = OAuthInitRequest(provider=provider, redirect_uri=redirect_uri)
+    return await oauth_init_handler(request, db)
+
+# OAuth callback Process - After the user has signed in with Google/FB, this endpoint is called to process the callback and handle login/signup
+# The frontend als passes the (authorization) code and state token returned from Google/FB in this callback
+@auth_router.get("/oauth/{provider}/callback")
+async def oauth_callback(
+    request: Request,  # Add the request parameter
+    db: DBSession,
+    provider: str,
+    code: str = Query(...),
+    state: str = Query(...)
+):
+    """Process OAuth callback from provider - handles login and signup"""
+    base_url = str(request.base_url)
+    
+    callback_request = OAuthCallbackRequest(
+        provider=provider,
+        code=code,
+        state=state,
+        base_url=base_url
+    )
+    return await oauth_callback_handler(callback_request, db)
+
+# OAuth account linking - probably not used in the frontend yet
+@auth_router.post("/oauth/link_account", status_code=status.HTTP_201_CREATED)
+async def link_oauth_account(account_data: OAuthLinkAccountRequest, db: DBSession):
+    return await oauth_link_account_handler(account_data, db)
