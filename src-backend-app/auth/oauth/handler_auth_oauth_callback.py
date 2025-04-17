@@ -94,10 +94,10 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         # Get user profile from provider
         user_info = await oauth_config.get_user_info(tokens['access_token'])
         
-        provider_account_id = user_info['id']
-        email = user_info.get('email')
-        name = user_info.get('name')
-        picture = user_info.get('picture')
+        provider_account_id = user_info['provider_account_id']
+        email               = user_info.get('email')
+        name                = user_info.get('name')
+        picture             = user_info.get('picture')
         
         # Check if email was provided and verified by provider
         email_verified = user_info.get('email_verified', True)  # This is set to True by default
