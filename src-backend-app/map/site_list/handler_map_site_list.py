@@ -2,9 +2,14 @@ import logging
 import mercantile
 import mapbox_vector_tile
 import math
+import hashlib
+import json
+from functools import lru_cache
+import asyncio
+from datetime import datetime, timedelta
 
 from fastapi            import Depends, Path, HTTPException, Query, Response
-from typing             import List, Dict, Any, Optional
+from typing             import List, Dict, Any, Optional, Tuple
 from pydantic           import BaseModel, Field
 from shapely.geometry   import Point
 
@@ -14,6 +19,12 @@ from common.sqlalchemy_models.sites.site    import KitsaSite, KitsaSiteNameLocat
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
+# Cache to store generated tiles
+# Key: hash of tile coordinates and filters, Value: (tile_data, expiry_time)
+TILE_CACHE = {}
+CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
+MAX_CACHE_SIZE = 1000  # Maximum number of tiles to cache
 
 # Single Pydantic model for all Site List requests
 class MapSiteListForm(BaseModel):
@@ -47,11 +58,14 @@ async def _generate_tile(z: int, x: int, y: int, sites):
         if site.latitude is None or site.longitude is None:
             continue
             
-        lon, lat = float(site.longitude), float(site.latitude)
-        x_tile_pos, y_tile_pos = _lon_lat_to_tile_pixel(lon, lat, x, y, z)
-        
+        # Important: Create a proper GeoJSON Point geometry
+        # This is the key fix - use the proper GeoJSON format expected by mapbox_vector_tile
+        # DO NOT convert to tile coordinates manually - let the library handle it
         feature = {
-            "geometry": Point(x_tile_pos, y_tile_pos),
+            "geometry": {
+                "type": "Point",
+                "coordinates": [float(site.longitude), float(site.latitude)]
+            },
             "properties": {
                 "id": site.id,
                 "kitsa_id": site.kitsa_id,
@@ -64,20 +78,27 @@ async def _generate_tile(z: int, x: int, y: int, sites):
         }
         features.append(feature)
     
+    # Define the extent of the tile
+    extent = 4096
+    
     # Create the layer with "name" at the top level
     layer = {
         "name": "sites",
         "features": features
     }
     
-    default_options = {
-        "quantize_bounds": [0, 0, 4096, 4096]
-    }
-    
-    # Pass a single layer to encode instead of a dictionary of layers
-    tile_data = mapbox_vector_tile.encode(layer, default_options=default_options)
+    # This is critical - tell mapbox_vector_tile that we're providing geographic coordinates
+    # and let it handle the conversion to tile coordinates
+    tile_data = mapbox_vector_tile.encode(
+        layer,
+        quantize_bounds=mercantile.bounds(x, y, z),
+        extents=extent
+    )
     
     return tile_data
+
+# You don't need the _lon_lat_to_tile_pixel function anymore!
+# Delete it because it's causing the problems
 
 async def _query_sites(db: DBSession, z: int, x: int, y: int, filters: Optional[Dict[str, Any]] = None):
     """Query sites with filtering support"""
@@ -133,34 +154,70 @@ async def _query_sites(db: DBSession, z: int, x: int, y: int, filters: Optional[
     result = await db.execute(stmt)
     return result.all()
 
-def _lon_lat_to_tile_pixel(lon: float, lat: float, tile_x: int, tile_y: int, zoom: int) -> tuple:
-    """Convert longitude/latitude to pixel coordinates within a tile"""
-    x_mercator = (lon + 180.0) / 360.0
-    y_mercator = (1.0 - math.log(math.tan(math.radians(lat)) + 1.0 / math.cos(math.radians(lat))) / math.pi) / 2.0
-    
-    scale = 1 << zoom
-    tile_size = 4096  # MVT standard is 4096 pixels per tile
-    
-    x_pixel = int((x_mercator * scale - tile_x) * tile_size)
-    y_pixel = int((y_mercator * scale - tile_y) * tile_size)
-    
-    return (x_pixel, y_pixel)
+def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]]) -> str:
+    """Generate a unique cache key based on tile coordinates and filters"""
+    # Convert filters to a consistent string representation
+    filters_str = json.dumps(filters, sort_keys=True) if filters else ""
+    # Combine with tile coordinates
+    key_data = f"{z}:{x}:{y}:{filters_str}"
+    # Create a hash for the cache key
+    return hashlib.md5(key_data.encode()).hexdigest()
 
+def _clean_expired_cache():
+    """Remove expired entries from the cache"""
+    now = datetime.now()
+    expired_keys = [k for k, (_, expiry) in TILE_CACHE.items() if expiry < now]
+    for key in expired_keys:
+        del TILE_CACHE[key]
+    
+    # If cache is too large, remove oldest entries
+    if len(TILE_CACHE) > MAX_CACHE_SIZE:
+        # Sort by expiry time (oldest first)
+        sorted_keys = sorted(TILE_CACHE.keys(), key=lambda k: TILE_CACHE[k][1])
+        # Remove oldest entries until we're back to the maximum size
+        for key in sorted_keys[:len(TILE_CACHE) - MAX_CACHE_SIZE]:
+            del TILE_CACHE[key]
 
+async def _get_cached_tile(z: int, x: int, y: int, filters: Optional[Dict[str, Any]], db: DBSession) -> bytes:
+    """Get a tile from cache or generate it if not cached"""
+    cache_key = _generate_cache_key(z, x, y, filters)
+    
+    # Clean expired cache entries periodically
+    if len(TILE_CACHE) % 100 == 0:  # Clean every 100 requests
+        _clean_expired_cache()
+    
+    # Check if the tile is in the cache and not expired
+    now = datetime.now()
+    if cache_key in TILE_CACHE:
+        tile_data, expiry = TILE_CACHE[cache_key]
+        if expiry > now:
+            logger.info(f"Cache hit for tile z={z}, x={x}, y={y}")
+            return tile_data
+    
+    # If not in cache or expired, generate the tile
+    logger.info(f"Cache miss for tile z={z}, x={x}, y={y}, generating...")
+    sites = await _query_sites(db, z, x, y, filters)
+    tile_data = await _generate_tile(z, x, y, sites)
+    
+    # Store in cache with expiry time
+    expiry_time = now + timedelta(seconds=CACHE_TTL)
+    TILE_CACHE[cache_key] = (tile_data, expiry_time)
+    
+    return tile_data
 
 async def handler(form: MapSiteListForm, db: DBSession):
-    """Generate a Mapbox Vector Tile (MVT) for map display"""
+    """Generate a Mapbox Vector Tile (MVT) for map display with caching"""
     try:
-        sites = await _query_sites(db, form.z, form.x, form.y, form.filters)
-        tile_data = await _generate_tile(form.z, form.x, form.y, sites)
+        # Get the tile from cache or generate it
+        tile_data = await _get_cached_tile(form.z, form.x, form.y, form.filters, db)
         
         # For successful vector tile generation, return binary data with appropriate headers
         return Response(
             content=tile_data,
             media_type="application/x-protobuf",
             headers={
-                "Content-Encoding": "gzip",
-                "Cache-Control": "public, max-age=3600"
+                "Cache-Control": "public, max-age=3600",
+                "X-Cache": "HIT" if _generate_cache_key(form.z, form.x, form.y, form.filters) in TILE_CACHE else "MISS"
             }
         )
     except ValueError as e:

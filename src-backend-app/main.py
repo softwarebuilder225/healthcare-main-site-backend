@@ -1,6 +1,7 @@
 import logging
 from fastapi                    import FastAPI
 from fastapi.middleware.cors    import CORSMiddleware
+from fastapi.middleware.gzip    import GZipMiddleware  # Import GZip middleware
 
 # Import routers
 from auth.auth_routes                   import auth_router
@@ -29,6 +30,12 @@ app = FastAPI(
         404: {"model": ErrorResponse},
         500: {"model": ErrorResponse},
     }
+)
+
+# Add GZIP middleware - should be added before other middleware
+app.add_middleware(
+    GZipMiddleware,
+    minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
 # Add CORS middleware
