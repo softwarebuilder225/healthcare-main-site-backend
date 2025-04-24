@@ -1,15 +1,16 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 import logging
+from fastapi                    import FastAPI
+from fastapi.middleware.cors    import CORSMiddleware
 
 # Import routers
-from website_util.website_util_routes import website_util_router
-from auth.auth_routes import auth_router
+from auth.auth_routes                   import auth_router
+from map.map_routes                     import map_router
+from website_util.website_util_routes   import website_util_router
 # Import other routers as needed
 
 # Import database lifecycle management
-from common.db.lifecycle import lifespan
-from common.models.api_models import StandardResponse, ErrorResponse
+from common.db.lifecycle        import lifespan
+from common.models.api_models   import StandardResponse, ErrorResponse
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -42,9 +43,11 @@ app.add_middleware(
 # ------------------------------------
 # INCLUDE ALL ROUTERS HERE
 # ------------------------------------
-app.include_router(website_util_router, prefix="/website_util")
-app.include_router(auth_router, prefix="/auth", tags=["authentication"])
-# Include other routers as needed
+app.include_router(auth_router          , prefix="/auth", tags=["authentication"])
+app.include_router(map_router           , prefix="/map", tags=["map"])
+app.include_router(website_util_router  , prefix="/website_util", tags=["website_util"])
+
+
 
 # Root endpoint
 @app.get("/")

@@ -18,3 +18,5 @@ python-dateutil
 pyjwt
 psycopg2-binary
 greenlet
+mercantile
+mapbox_vector_tile

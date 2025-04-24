@@ -99,6 +99,5 @@ if __name__ == "__main__":
         password="string"
     )
         
-    # Just one line to test your handler!
     result = test_handler(handler, request, stage='dev')
     print(result)

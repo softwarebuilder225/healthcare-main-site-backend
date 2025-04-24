@@ -21,3 +21,5 @@ psycopg2-binary
 greenlet
 
 python-dotenv
+mercantile
+mapbox_vector_tile
