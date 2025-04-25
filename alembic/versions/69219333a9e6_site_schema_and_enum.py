@@ -60,7 +60,7 @@ def upgrade() -> None:
 
 
     form_status = sa.Enum(
-        'draft', 'submitted', 'approved', 'rejected', 'archived',
+        'draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update'
         name='formstatus',
         schema='sites',
     )
@@ -69,14 +69,14 @@ def upgrade() -> None:
     
     form_field_type = sa.Enum(
         'text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 
-        'time', 'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address',
+        'time', 'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean',
         name='formfieldtype',
         schema='sites',
     )
     form_field_type.create(op.get_bind())
 
     metric_value_type = sa.Enum(
-        'number', 'percentage', 'boolean', 'text', 'date', 'datetime', 'json',
+        'numeric', 'boolean', 'rating', 'text', 'list', 'json', 'date',
         name='metricvaluetype',
         schema='sites',
     )
