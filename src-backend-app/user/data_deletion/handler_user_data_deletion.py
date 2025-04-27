@@ -6,9 +6,9 @@ from sqlalchemy.future import select
 from sqlalchemy import update
 from datetime import datetime
 
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.models.user_model import User  # Import your User model
+from common.db.dependencies             import DBSession
+from common.models.api_models           import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.user.user import User  # Import your User model
 # Import any other models related to user data
 
 # Set up logging
