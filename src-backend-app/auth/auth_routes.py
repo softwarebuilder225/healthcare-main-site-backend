@@ -13,15 +13,16 @@ from common.auth.dependencies   import get_current_user_id, get_current_user
 
 
 # Import handlers
-from auth.pre_register.handler_auth_pre_register    import handler as pre_register_handler          , PreRegisterRequest
-from auth.verify_email.handler_auth_verify_email    import handler as verify_email_handler          , VerifyEmailRequest
-from auth.login.handler_auth_login                  import handler as login_handler                 , LoginRequest
-from auth.logout.handler_auth_logout                import handler as logout_handler                , LogoutRequest
-from auth.session.handler_auth_session              import handler as verify_session_handler        , VerifySessionRequest
-from auth.oauth.handler_auth_oauth_init             import handler as oauth_init_handler            , OAuthInitRequest
-from auth.oauth.handler_auth_oauth_callback         import handler as oauth_callback_handler        , OAuthCallbackRequest
-from auth.oauth.handler_auth_oauth_link_account     import handler as oauth_link_account_handler    , OAuthLinkAccountRequest
-from auth.me.handler_auth_me                        import handler as me_handler
+from auth.pre_register.handler_auth_pre_register        import handler as pre_register_handler          , PreRegisterRequest
+from auth.verify_email.handler_auth_verify_email        import handler as verify_email_handler          , VerifyEmailRequest
+from auth.login.handler_auth_login                      import handler as login_handler                 , LoginRequest
+from auth.logout.handler_auth_logout                    import handler as logout_handler                , LogoutRequest
+from auth.session.handler_auth_session                  import handler as verify_session_handler        , VerifySessionRequest
+from auth.oauth.handler_auth_oauth_init                 import handler as oauth_init_handler            , OAuthInitRequest
+from auth.oauth.handler_auth_oauth_callback             import handler as oauth_callback_handler        , OAuthCallbackRequest
+from auth.oauth.handler_auth_oauth_link_account         import handler as oauth_link_account_handler    , OAuthLinkAccountRequest
+from auth.me.handler_auth_me                            import handler as me_handler
+from auth.change_password.handler_auth_change_password  import handler as change_password_handler       , ChangePasswordRequest
 
 logger = logging.getLogger(__name__)
 
@@ -119,3 +120,15 @@ async def oauth_callback(
 @auth_router.post("/oauth/link_account", status_code=status.HTTP_201_CREATED)
 async def link_oauth_account(account_data: OAuthLinkAccountRequest, db: DBSession):
     return await oauth_link_account_handler(account_data, db)
+
+# Change Password
+@auth_router.post("/change-password")
+async def change_password(
+    password_data: ChangePasswordRequest, 
+    user_id: UserID, 
+    db: DBSession
+):
+    """Change user password - requires authentication"""
+    # User ID is not passed in the request body, but is obtained from the JWT token
+    password_data.user_id = user_id
+    return await change_password_handler(password_data, user_id, db)

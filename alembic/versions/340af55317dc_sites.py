@@ -1,7 +1,7 @@
 """Sites
 
 Revision ID: 340af55317dc
-Revises: 69219333a9e6
+Revises: 798536bef4a6
 Create Date: 2025-04-21 00:10:31.601014
 
 """
@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 
 # revision identifiers, used by Alembic.
 revision: str = '340af55317dc'
-down_revision: Union[str, None] = '69219333a9e6'
+down_revision: Union[str, None] = '798536bef4a6'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -150,7 +150,7 @@ def upgrade() -> None:
         sa.Column('country', sa.String(100), nullable=True),
         sa.Column('latitude', sa.Numeric(10, 6), nullable=True),
         sa.Column('longitude', sa.Numeric(10, 6), nullable=True),
-        sa.Column('is_primary', sa.Boolean(), default=False, nullable=True),
+        sa.Column('is_primary', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('phone', sa.String(50), nullable=True),
         sa.Column('email', sa.String(255), nullable=True),
         sa.Column('hours_of_operation', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
@@ -254,7 +254,7 @@ def upgrade() -> None:
         sa.Column('source', sa.String(100), nullable=False),
         sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
         sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('status', sa.String(50), default="in_progress", nullable=True),
+        sa.Column('status', sa.String(50), server_default="initialized", nullable=True),
         sa.Column('total_sites', sa.Integer(), default=0, nullable=True),
         sa.Column('successful_sites', sa.Integer(), default=0, nullable=True),
         sa.Column('failed_sites', sa.Integer(), default=0, nullable=True),
@@ -345,7 +345,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['therapeutic_area_id'], ['sites.therapeutic_areas.id']),
+        sa.ForeignKeyConstraint(['therapeutic_area_id'], ['sites.therapeutic_areas.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'therapeutic_area_id', name='uq_site_therapeutic_area'),
         sa.Index('ix_site_therapeutic_areas_site_id', 'site_id'),
     ],
@@ -401,8 +401,8 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['source_site_id'], ['sites.sites.id']),
-        sa.ForeignKeyConstraint(['target_site_id'], ['sites.sites.id']),
+        sa.ForeignKeyConstraint(['source_site_id'], ['sites.sites.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['target_site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('source_site_id', 'target_site_id', 'relationship_type', name='uq_site_relationship'),
         sa.Index('ix_site_relationships_source_site_id', 'source_site_id'),
         sa.Index('ix_site_relationships_target_site_id', 'target_site_id'),
@@ -420,7 +420,7 @@ def upgrade() -> None:
         sa.Column('management_level', sa.String(50), nullable=True),
         sa.Column('start_date', sa.DateTime(timezone=True), nullable=True),
         sa.Column('end_date', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('is_active', sa.Boolean(), default=True, nullable=True),
+        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
         sa.Column('contract_details', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column('contact_person', sa.String(255), nullable=True),
         sa.Column('contact_email', sa.String(255), nullable=True),
@@ -432,8 +432,8 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id']),
-        sa.ForeignKeyConstraint(['organization_id'], ['sites.site_organizations.id']),
+        sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['organization_id'], ['sites.site_organizations.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'organization_id', name='uq_site_organization'),
         sa.Index('ix_site_organization_management_site_id', 'site_id'),
         sa.Index('ix_site_organization_management_organization_id', 'organization_id'),
@@ -466,5 +466,3 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS sites.datasource')
     op.execute('DROP TYPE IF EXISTS sites.organizationtype')
     
-    # Drop schema if needed
-    # op.execute('DROP SCHEMA IF EXISTS sites')

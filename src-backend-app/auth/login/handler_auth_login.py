@@ -95,9 +95,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = LoginRequest(
-        email="rohit+4@kitsa.ai",
-        password="string"
+        email="rohit@kitsa.ai",
+        password="xxxxxx"
     )
         
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='stg')
     print(result)
