@@ -26,7 +26,7 @@ def upgrade() -> None:
     
     # Create enum types using PostgreSQL dialect ENUM
     form_status = ENUM(
-        'draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update'
+        'draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update',
         name='formstatus',
         schema='sites',
         create_type=False

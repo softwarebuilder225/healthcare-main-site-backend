@@ -73,12 +73,32 @@ alembic -c alembic.ini revision -m "<<Message>>>"
 
 ```
 stage=dev alembic upgrade +1
+stage=stg alembic upgrade +1
+stage=prd alembic upgrade +1
 ```
 
 
 ```
 stage=dev alembic downgrade -1
+stage=stg alembic downgrade -1
+stage=prd alembic downgrade -1
 ```
+
+# Alembics
+
+13616dc93e75 - Initial DB & Schema
+61c1461fdee7 - CtGov Clone
+50ff38718df8 - Schema and Enums
+
+6328c8d9b523 - User Tables
+21293fff54de - User Profile
+798536bef4a6 - User Groups
+
+340af55317dc - Sites
+56591058f1de - Site Forms
+887bacbb266e - Site Metrics
+
+d8685ff50b29 - Indexes
 
 ## 4. Locally Test Python Code
 
