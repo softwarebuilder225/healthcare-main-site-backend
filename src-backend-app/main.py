@@ -5,6 +5,7 @@ from fastapi.middleware.gzip    import GZipMiddleware  # Import GZip middleware
 
 # Import routers
 from auth.auth_routes                   import auth_router
+from user.user_routes                   import user_router
 from map.map_routes                     import map_router
 from website_util.website_util_routes   import website_util_router
 # Import other routers as needed
@@ -51,7 +52,8 @@ app.add_middleware(
 # INCLUDE ALL ROUTERS HERE
 # ------------------------------------
 app.include_router(auth_router          , prefix="/auth", tags=["authentication"])
-app.include_router(map_router           , prefix="/map", tags=["map"])
+app.include_router(user_router          , prefix="/user", tags=["user"])
+app.include_router(map_router           , prefix="/map" , tags=["map"])
 app.include_router(website_util_router  , prefix="/website_util", tags=["website_util"])
 
 
