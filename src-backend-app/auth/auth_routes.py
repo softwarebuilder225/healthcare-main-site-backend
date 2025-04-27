@@ -131,4 +131,4 @@ async def change_password(
     """Change user password - requires authentication"""
     # User ID is not passed in the request body, but is obtained from the JWT token
     password_data.user_id = user_id
-    return await change_password_handler(password_data, user_id, db)
+    return await change_password_handler(password_data, db)
