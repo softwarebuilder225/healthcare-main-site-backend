@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.models.db_models import User
+from common.sqlalchemy_models.user.user import User
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -18,14 +18,15 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
+    user_id: int = None
 
-async def handler(password_data: ChangePasswordRequest, user_id: int, db: DBSession):
+async def handler(password_data: ChangePasswordRequest, db: DBSession):
     """
     Change a user's password after verifying the current password
     """
     try:
         # Fetch the user by ID
-        result = await db.execute(select(User).filter(User.id == user_id))
+        result = await db.execute(select(User).filter(User.id == password_data.user_id))
         user = result.scalars().first()
         
         if not user:
@@ -35,7 +36,7 @@ async def handler(password_data: ChangePasswordRequest, user_id: int, db: DBSess
             )
         
         # Verify the current password
-        if not pwd_context.verify(password_data.current_password, user.hashed_password):
+        if not pwd_context.verify(password_data.current_password, user.password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Current password is incorrect"
@@ -50,7 +51,7 @@ async def handler(password_data: ChangePasswordRequest, user_id: int, db: DBSess
         
         # Hash the new password and update
         hashed_password = pwd_context.hash(password_data.new_password)
-        user.hashed_password = hashed_password
+        user.password = hashed_password
         
         # Save changes
         await db.commit()
@@ -77,9 +78,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = ChangePasswordRequest(
-        current_password="existing_password",
-        new_password="new_password123"
+        user_id=2,
+        current_password="new_password123",
+        new_password="xxxxx"
     )
     
-    result = test_handler(handler, request, user_id=1, stage='dev')
+    result = test_handler(handler, request, stage='stg')
     print(result)
