@@ -1,7 +1,7 @@
 """User Tables
 
 Revision ID: 6328c8d9b523
-Revises: 61c1461fdee7
+Revises: 50ff38718df8
 Create Date: 2025-04-08 10:54:21.131656
 
 """
@@ -15,21 +15,20 @@ from common.utils.utils_alembic import create_table_safely
 
 # revision identifiers, used by Alembic.
 revision: str = '6328c8d9b523'
-down_revision: Union[str, None] = '61c1461fdee7'
+down_revision: Union[str, None] = '50ff38718df8'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
 
-    op.execute('CREATE SCHEMA IF NOT EXISTS users')
 
     # Create users table
     create_table_safely('users',
     [
         sa.Column('id'                  , sa.BigInteger()               , autoincrement=True, nullable=False),
         sa.Column('name'                , sa.String(255)                , nullable=True),
-        sa.Column('email'               , sa.String(255)                , nullable=True),
+        sa.Column('email'               , sa.String(255)                , nullable=False),
         sa.Column('is_email_verified'   , sa.Boolean()                  , nullable=False, server_default='false'),
         sa.Column('email_verified_dt'   , sa.DateTime(timezone=True)    , nullable=True),
         sa.Column('image'               , sa.String(255)                , nullable=True),
@@ -137,6 +136,7 @@ def upgrade() -> None:
     )
 
 def downgrade():
+    op.drop_table('oauth_state', schema='users')
     op.drop_table('verification_tokens', schema='users')
     op.drop_table('sessions', schema='users')
     op.drop_table('accounts', schema='users')
