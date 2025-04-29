@@ -8,6 +8,8 @@ from common.auth.dependencies import get_current_user_id
 # Import handlers
 from user.profile.handler_get_user_profile          import handler as get_profile_handler
 from user.profile.handler_put_user_profile          import handler as put_profile_handler, UserProfileContactForm
+from user.save_sites.handler_get_saved_sites        import handler as get_saved_sites_handler, GetSavedSiteForm
+from user.save_sites.handler_put_saved_sites        import handler as put_saved_sites_handler, SaveSiteForm
 from user.data_deletion.handler_user_data_deletion  import handler as data_deletion_handler, UserDataDeletionForm
 
 logger = logging.getLogger(__name__)
@@ -38,18 +40,52 @@ async def get_profile(user_id: UserID, db: DBSession):
 # Saved Sites - Update and Get
 # --------------------------------------
 @user_router.put("/saved-sites")
-async def update_profile(profile_data: UserProfileContactForm, user_id: UserID, db: DBSession):
-    """Update user profile - requires authentication"""
-    return await profile_handler(profile_data, user_id, db)
+async def update_saved_sites(site_data: SaveSiteForm, 
+                             user_id: UserID, 
+                             db: DBSession):
+
+    site_data.user_id = user_id
+    return await put_saved_sites_handler(site_data, db)
 
 
-# Optional: Get user profile endpoint
 @user_router.get("/saved-sites")
-async def get_profile(user_id: UserID, db: DBSession):
-    """Get user profile - requires authentication"""
-    # You would need to implement this handler
-    # return await get_profile_handler(user_id, db)
-    pass
+async def get_saved_sites(
+    user_id: UserID, 
+    db: DBSession,
+    page: int = 0, 
+    limit: int = 20,
+    is_favorite: bool = None,
+    group_id: int = None,
+    tag_ids: str = None,
+    search: str = None,
+):
+    """
+    Get saved sites with optional filtering and pagination
+    
+    - **page**: Page number (0-based indexing)
+    - **limit**: Number of items per page (max 100)
+    - **is_favorite**: Filter by favorite status
+    - **group_id**: Filter by group ID
+    - **tag_ids**: Comma-separated list of tag IDs
+    - **search**: Search term for site name, notes, or tags
+    """
+    # Process tag_ids if provided
+    processed_tag_ids = [int(tag_id) for tag_id in tag_ids.split(',')] if tag_ids else None
+    
+    # Create the form object
+    form = GetSavedSiteForm(
+        user_id=user_id,
+        page=page,
+        limit=limit,
+        filters={
+            "is_favorite": is_favorite,
+            "group_id": group_id,
+            "tag_ids": processed_tag_ids,
+            "search": search
+        }
+    )
+    
+    return await get_saved_sites_handler(form, db)
 
 
 # --------------------------------------

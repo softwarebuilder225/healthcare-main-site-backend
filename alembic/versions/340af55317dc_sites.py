@@ -74,7 +74,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('name', name='uq_therapeutic_area_name'),
-        sa.ForeignKeyConstraint(['parent_id'], ['sites.therapeutic_areas.id']),
+        sa.ForeignKeyConstraint(['parent_id'], ['sites.therapeutic_areas.id'], ondelete='CASCADE'),
     ],
         schema='sites'
     )
