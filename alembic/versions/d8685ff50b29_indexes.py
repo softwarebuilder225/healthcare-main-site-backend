@@ -28,40 +28,91 @@ def upgrade() -> None:
     # Indexes for Users Schema
     # --------------------------------------------
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'users'                      , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'accounts'                   , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'sessions'                   , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'verification_tokens'        , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'oauth_state'                , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'users'                          , 'users')
+    create_index_if_not_exists('idx_users_users_is_email_verified', 'users', ['is_email_verified'], 'users')
 
+    create_indexes_for_unique_constraints(list_uq_idx, 'accounts'                       , 'users')
+    create_index_if_not_exists('idx_users_accounts_user_id', 'accounts', ['user_id'], 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'sessions'                       , 'users')
+    create_index_if_not_exists('idx_users_sessions_user_id', 'sessions', ['user_id'], 'users')
+    create_index_if_not_exists('idx_users_sessions_expires', 'sessions', ['expires'], 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'verification_tokens'            , 'users')
+    create_index_if_not_exists('idx_users_verification_tokens_expires', 'verification_tokens', ['expires'], 'users')
+    create_index_if_not_exists('idx_users_verification_tokens_user_id', 'verification_tokens', ['user_id'], 'users')
+ 
+    create_indexes_for_unique_constraints(list_uq_idx, 'oauth_state'                    , 'users')
     create_index_if_not_exists('idx_users_oauth_state_expires', 'oauth_state', ['expires'], 'users')
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'user_contact'               , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'user_profile'               , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'user_profile'                   , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'user_contact'                   , 'users')
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'organizations'              , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'organization_relationships' , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'organization_members'       , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'organizations'                  , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_relationships'     , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_members'           , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_groups'          , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_tags'            , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_sites'                , 'users')
+    create_index_if_not_exists('idx_users_org_saved_sites_group_id', 'org_saved_sites', ['group_id'], 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_tag_association' , 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_groups'              , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tags'                , 'users')
+    create_indexes_for_unique_constraints(list_uq_idx, 'user_saved_sites'               , 'users')
+    create_index_if_not_exists('idx_users_user_saved_sites_group_id', 'user_saved_sites', ['group_id'], 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tag_association'     , 'users')
 
 
     # --------------------------------------------
     # Indexes for Sites Schema
     # --------------------------------------------
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_organization_management'   ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_relationships'             ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_operational_info'          ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_therapeutic_areas'         ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_media'                     ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_scraped_data'              ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'scrape_job'                     ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_staff_members'             ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_capabilities'              ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_organizations'             ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'therapeutic_areas'              ,'sites')
+    create_index_if_not_exists('idx_therapeutic_areas_parent_id', 'therapeutic_areas', ['parent_id'], 'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_organizations'             ,'sites')
+    create_index_if_not_exists('idx_site_organizations_organization_type', 'site_organizations', ['organization_type'], 'sites')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
+    create_index_if_not_exists('idx_sites_organization_id', 'sites', ['organization_id'], 'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_capabilities'              ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_staff_members'             ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'scrape_job'                     ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_scraped_data'              ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_media'                     ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_therapeutic_areas'         ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_operational_info'          ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_relationships'             ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_organization_management'   ,'sites')
+
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_templates'                         ,'sites')
+    create_index_if_not_exists('idx_form_templates_is_active', 'form_templates', ['is_active']  ,'sites')
+    create_index_if_not_exists('idx_form_templates_category', 'form_templates', ['category']    ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_sections'                          ,'sites')
+    create_index_if_not_exists('idx_form_sections_name', 'form_sections', ['name']              ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_fields'                            ,'sites')
+    create_index_if_not_exists('idx_form_fields_field_type', 'form_fields', ['field_type']      ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_submissions'                       ,'sites')
+    create_index_if_not_exists('idx_form_submissions_site_id', 'form_submissions', ['site_id']  ,'sites')
+    create_index_if_not_exists('idx_form_submissions_user_id', 'form_submissions', ['user_id']  ,'sites')
+    create_index_if_not_exists('idx_form_submissions_status', 'form_submissions', ['status']    ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_submission_values'                 ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'form_attachments'                       ,'sites')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_submitted_forms'                   ,'sites')
+    create_index_if_not_exists('idx_site_submitted_forms_form_type', 'site_submitted_forms', ['form_type'], 'sites')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_metric_definitions'                ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_metric_values'                     ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics_snapshots'              ,'sites')
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_compliance_records'                ,'sites')
+
 
 
 def downgrade() -> None:

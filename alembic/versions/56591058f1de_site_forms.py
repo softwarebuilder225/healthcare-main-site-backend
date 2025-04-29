@@ -1,7 +1,7 @@
 """Site Forms
 
 Revision ID: 56591058f1de
-Revises: 340af55317dc
+Revises: dd49a787896e
 Create Date: 2025-04-21 00:10:40.156480
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import create_table_safely
 
 # revision identifiers, used by Alembic.
 revision: str = '56591058f1de'
-down_revision: Union[str, None] = '340af55317dc'
+down_revision: Union[str, None] = 'dd49a787896e'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -57,7 +57,6 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('name', 'version', name='uq_form_template_name_version'),
-        sa.Index('ix_form_templates_category', 'category'),
     ],
         schema='sites'
     )
@@ -80,7 +79,6 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['template_id'], ['sites.form_templates.id'], ondelete='CASCADE'),
-        sa.Index('ix_form_sections_template_id', 'template_id'),
     ],
         schema='sites'
     )
@@ -111,7 +109,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['section_id'], ['sites.form_sections.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('section_id', 'field_key', name='uq_form_field_section_key'),
-        sa.Index('ix_form_fields_section_id', 'section_id'),
     ],
         schema='sites'
     )
@@ -139,11 +136,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['template_id'], ['sites.form_templates.id']),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id']),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id']),
-        sa.UniqueConstraint('submission_id', name='uq_form_submission_id'),
-        sa.Index('ix_form_submissions_template_id', 'template_id'),
-        sa.Index('ix_form_submissions_site_id', 'site_id'),
-        sa.Index('ix_form_submissions_user_id', 'user_id'),
-        sa.Index('ix_form_submissions_status', 'status'),
+        sa.UniqueConstraint('template_id', 'submission_id', name='uq_form_submission_id'),
     ],
         schema='sites'
     )
@@ -168,8 +161,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['submission_id'], ['sites.form_submissions.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['field_id'], ['sites.form_fields.id']),
         sa.UniqueConstraint('submission_id', 'field_id', name='uq_form_submission_field'),
-        sa.Index('ix_form_submission_values_submission_id', 'submission_id'),
-        sa.Index('ix_form_submission_values_field_key', 'field_key'),
     ],
         schema='sites'
     )
@@ -194,7 +185,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['submission_id'], ['sites.form_submissions.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['field_id'], ['sites.form_fields.id']),
-        sa.Index('ix_form_attachments_submission_id', 'submission_id'),
+        sa.UniqueConstraint('submission_id', 'field_id', name='uq_sites_form_attachments'),
     ],
         schema='sites'
     )
@@ -216,8 +207,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['form_submission_id'], ['sites.form_submissions.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'form_submission_id', name='uq_site_form_submission'),
-        sa.Index('ix_site_submitted_forms_site_id', 'site_id'),
-        sa.Index('ix_site_submitted_forms_form_type', 'form_type'),
     ],
         schema='sites'
     )

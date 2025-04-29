@@ -96,7 +96,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', name='uq_site_statistics'),
-        sa.Index('ix_site_statistics_site_id', 'site_id'),
     ],
         schema='sites'
     )
@@ -128,8 +127,6 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('metric_key', name='uq_metric_definition_key'),
-        sa.Index('ix_site_metric_definitions_metric_key', 'metric_key'),
-        sa.Index('ix_site_metric_definitions_category', 'category'),
     ],
         schema='sites'
     )
@@ -166,8 +163,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['definition_id'], ['sites.site_metric_definitions.id']),
         sa.UniqueConstraint('site_id', 'definition_id', name='uq_site_metric_values'),
-        sa.Index('ix_site_metric_values_site_id', 'site_id'),
-        sa.Index('ix_site_metric_values_definition_id', 'definition_id'),
     ],
         schema='sites'
     )
@@ -201,7 +196,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'snapshot_date', name='uq_site_statistics_snapshot'),
-        sa.Index('ix_site_statistics_snapshots_site_id', 'site_id'),
     ],
         schema='sites'
     )
@@ -244,7 +238,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', name='uq_site_compliance_record'),
-        sa.Index('ix_site_compliance_records_site_id', 'site_id'),
     ],
         schema='sites'
     )
