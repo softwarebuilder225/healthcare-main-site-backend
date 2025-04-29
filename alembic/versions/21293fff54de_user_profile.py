@@ -40,7 +40,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('user_id', name='uq_user_user_profile'),
-        sa.Index('ix_users_user_profile_user_id', 'user_id'),
     ],
         schema='users'
     )
@@ -84,7 +83,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('user_id', name='uq_user_user_contact'),
-        sa.Index('ix_users_user_contact_user_id', 'user_id'),
     ],
         schema='users'
     )

@@ -1,7 +1,7 @@
 """Sites
 
 Revision ID: 340af55317dc
-Revises: 798536bef4a6
+Revises: 21293fff54de
 Create Date: 2025-04-21 00:10:31.601014
 
 """
@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 
 # revision identifiers, used by Alembic.
 revision: str = '340af55317dc'
-down_revision: Union[str, None] = '798536bef4a6'
+down_revision: Union[str, None] = '21293fff54de'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -105,7 +105,6 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('organization_id', name='uq_organization_id'),
-        sa.Index('ix_site_organizations_organization_type', 'organization_type'),
     ],
         schema='sites'
     )
@@ -162,8 +161,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_id', 'is_primary', name='uq_site_primary_location', deferrable=True, initially='DEFERRED'),
-        sa.Index('ix_site_locations_site_id', 'site_id'),
+        sa.UniqueConstraint('site_id', 'name', name='uq_sites_site_locations', deferrable=True, initially='DEFERRED'),
     ],
         schema='sites'
     )
@@ -185,8 +183,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'ctgov_facility_id', name='uq_ctgov_site_mapping'),
         sa.UniqueConstraint('ctgov_facility_id', name='uq_ctgov_site_mapping_ctgov_facility_id'),
-        sa.Index('ix_ctgov_site_mappings_site_id', 'site_id'),
-        sa.Index('ix_ctgov_site_mappings_ctgov_facility_id', 'ctgov_facility_id'),
     ],
         schema='sites'
     )
@@ -210,8 +206,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.Index('ix_site_capabilities_site_id', 'site_id'),
-        sa.Index('ix_site_capabilities_category', 'category'),
+        sa.UniqueConstraint('site_id', 'category', 'name', name='uq_sites_site_capabilities'),
     ],
         schema='sites'
     )
@@ -222,6 +217,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
         sa.Column('name', sa.String(255), nullable=False),
+        sa.Column('external_id', sa.String(255), nullable=True),
         sa.Column('title', sa.String(255), nullable=True),
         sa.Column('role', sa.String(100), nullable=True),
         sa.Column('credentials', postgresql.ARRAY(sa.String()), nullable=True),
@@ -241,8 +237,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.Index('ix_site_staff_members_site_id', 'site_id'),
-        sa.Index('ix_site_staff_members_role', 'role'),
+        sa.UniqueConstraint('site_id', 'name', 'external_id', name='uq_sites_site_staff_members'),
+
     ],
         schema='sites'
     )
@@ -266,7 +262,6 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.Index('ix_scrape_job_source', 'source'),
     ],
         schema='sites'
     )
@@ -293,8 +288,8 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['job_id'], ['sites.scrape_job.id']),
-        sa.Index('ix_site_scraped_data_site_id', 'site_id'),
-        sa.Index('ix_site_scraped_data_data_type', 'data_type'),
+        sa.UniqueConstraint('site_id', 'job_id', 'data_type', name='uq_sites_site_scraped_data'),
+
     ],
         schema='sites'
     )
@@ -320,8 +315,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.Index('ix_site_media_site_id', 'site_id'),
-        sa.Index('ix_site_media_media_type', 'media_type'),
+        sa.UniqueConstraint('site_id', 'media_type', 'url', name='uq_sites_site_media'),
+
     ],
         schema='sites'
     )
@@ -347,7 +342,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['therapeutic_area_id'], ['sites.therapeutic_areas.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'therapeutic_area_id', name='uq_site_therapeutic_area'),
-        sa.Index('ix_site_therapeutic_areas_site_id', 'site_id'),
     ],
         schema='sites'
     )
@@ -379,7 +373,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', name='uq_site_operational_info'),
-        sa.Index('ix_site_operational_info_site_id', 'site_id'),
     ],
         schema='sites'
     )
@@ -404,8 +397,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['source_site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['target_site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('source_site_id', 'target_site_id', 'relationship_type', name='uq_site_relationship'),
-        sa.Index('ix_site_relationships_source_site_id', 'source_site_id'),
-        sa.Index('ix_site_relationships_target_site_id', 'target_site_id'),
     ],
         schema='sites'
     )
@@ -435,8 +426,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['organization_id'], ['sites.site_organizations.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'organization_id', name='uq_site_organization'),
-        sa.Index('ix_site_organization_management_site_id', 'site_id'),
-        sa.Index('ix_site_organization_management_organization_id', 'organization_id'),
     ],
         schema='sites'
     )

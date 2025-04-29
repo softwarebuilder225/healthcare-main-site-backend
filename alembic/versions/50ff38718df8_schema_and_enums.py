@@ -9,6 +9,7 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from common.utils.utils_alembic import create_enum_if_not_exists
 
 
 # revision identifiers, used by Alembic.
@@ -26,52 +27,39 @@ def upgrade() -> None:
     # User ENUMS 
     # -----------------
 
-    org_type = sa.Enum('sponsor', 'site', 'cro', 'smo', 'provider', 'kitsa', name='orgtype',  schema='users' )
-    org_type.create(op.get_bind())
+    create_enum_if_not_exists('orgtype', ['sponsor', 'site', 'cro', 'smo', 'provider', 'kitsa'], schema='users')
 
-    organization_role_type = sa.Enum('admin', 'member', 'viewer', name='organizationroletype', schema='users')
-    organization_role_type.create(op.get_bind())
+    create_enum_if_not_exists('organizationroletype', ['admin', 'member', 'viewer'], schema='users')
 
     # -----------------
     # Site ENUMS
     # -----------------
-    organization_type = sa.Enum('site', 'smo', 'cro', 'network', 'hospital', 'academic', 'other', name='organizationtype', schema='sites')
-    organization_type.create(op.get_bind())
+    create_enum_if_not_exists('organizationtype', ['site', 'smo', 'cro', 'network', 'hospital', 'academic', 'other'], schema='sites')
     
-    data_source = sa.Enum('site_submitted', 'sponsor_requested', 'scraped', 'imported', 'manual', 'calculated', name='datasource', schema='sites')
-    data_source.create(op.get_bind())
+    create_enum_if_not_exists('datasource', ['site_submitted', 'sponsor_requested', 'scraped', 'imported', 'manual', 'calculated'], schema='sites')
+
+    create_enum_if_not_exists('mediatype', ['photo', 'document', 'video', 'logo', 'other'], schema='sites')
+
+    create_enum_if_not_exists('sitestatus', ['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='sites')
     
-    media_type = sa.Enum('photo', 'document', 'video', 'logo', 'other', name='mediatype', schema='sites')
-    media_type.create(op.get_bind())
-    
-    site_status = sa.Enum('active', 'inactive', 'suspended', 'pending_verification', 'closed', name='sitestatus', schema='sites')
-    site_status.create(op.get_bind())
-    
-    site_relationship_type = sa.Enum('parent', 'subsidiary', 'affiliate', 'network_member', 'partnership', 'smo_managed', 'smo_entity', name='siterelationshiptype', schema='sites')
-    site_relationship_type.create(op.get_bind())
+    create_enum_if_not_exists('siterelationshiptype', ['parent', 'subsidiary', 'affiliate', 'network_member', 'partnership', 'smo_managed', 'smo_entity'], schema='sites')
 
     # -----------------
     # Site Form ENUMS
     # -----------------
 
-    form_status = sa.Enum('draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update', name='formstatus', schema='sites')
-    form_status.create(op.get_bind())
+    create_enum_if_not_exists('formstatus', ['draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update'], schema='sites')
 
-    
-    form_field_type = sa.Enum('text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 'time', 'datetime', 'email', 
-                              'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', name='formfieldtype', schema='sites')
-    form_field_type.create(op.get_bind())
+    create_enum_if_not_exists('formfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 'time', 
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean'], schema='sites')
 
     # -----------------
     # Site Metric ENUMS
     # -----------------
 
-    metric_value_type = sa.Enum('numeric', 'boolean', 'rating', 'text', 'list', 'json', 'date',name='metricvaluetype', schema='sites')
-    metric_value_type.create(op.get_bind())
+    create_enum_if_not_exists('metricvaluetype', ['numeric', 'boolean', 'rating', 'text', 'list', 'json', 'date'], schema='sites')
 
-    metric_category = sa.Enum('performance', 'operational', 'quality', 'compliance', 'financial', 'other', name='metriccategory', schema='sites')
-    metric_category.create(op.get_bind())
-
+    create_enum_if_not_exists('metriccategory', ['performance', 'operational', 'quality', 'compliance', 'financial', 'other'], schema='sites')
 
 def downgrade() -> None:
 
