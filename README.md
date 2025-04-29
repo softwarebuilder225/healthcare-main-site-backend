@@ -98,6 +98,7 @@ dd49a787896e - User Saved Sites
 
 56591058f1de - Site Forms
 887bacbb266e - Site Metrics
+ce0a95fb8a06 - Site Helper Tables
 
 d8685ff50b29 - Indexes
 

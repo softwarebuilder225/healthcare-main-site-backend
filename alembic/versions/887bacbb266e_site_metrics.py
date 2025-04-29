@@ -54,6 +54,7 @@ def upgrade() -> None:
         sa.Column('site_id'                     , sa.BigInteger(), nullable=False),
 
         # Trial statistics
+        sa.Column('recruitment_status'          , sa.String(100)         , nullable=True),
         sa.Column('active_trials_count'         , sa.Integer(), default=0, nullable=True),
         sa.Column('recruiting_trials_count'     , sa.Integer(), default=0, nullable=True),
         sa.Column('completed_trials_count'      , sa.Integer(), default=0, nullable=True),
@@ -61,14 +62,11 @@ def upgrade() -> None:
     
         # Sponsor statistics
         sa.Column('unique_sponsors_count'       , sa.Integer(), default=0, nullable=True),
-        sa.Column('sponsor_list'                , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column('sponsor_list_manual'         , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('top_sponsors_manual'         , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     
         # Condition statistics  
         sa.Column('unique_conditions_count'     , sa.Integer(), default=0, nullable=True),
-        sa.Column('top_conditions'              , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column('all_conditions'              , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column('all_conditions_manual'       , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('top_conditions_manual'       , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
 
         # Performance metrics   
         sa.Column('total_patients'              , sa.Integer(), default=0, nullable=True),

@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: 887bacbb266e
+Revises: ce0a95fb8a06
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -15,7 +15,7 @@ from common.utils.utils_alembic import create_index_if_not_exists, get_unique_co
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = '887bacbb266e'
+down_revision: Union[str, None] = 'ce0a95fb8a06'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -113,6 +113,17 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics_snapshots'              ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_compliance_records'                ,'sites')
 
+
+    create_indexes_for_unique_constraints(list_uq_idx               , 'site_conditions'                     ,'sites')
+    create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
+
+    create_indexes_for_unique_constraints(list_uq_idx               , 'site_sponsors'                       ,'sites')
+    create_index_if_not_exists('idx_site_sponsors_normalized_name'  , 'site_sponsors', ['normalized_name']  ,'sites')
+
+    create_indexes_for_unique_constraints(list_uq_idx               , 'featured_sites'                      ,'sites')
+    create_index_if_not_exists('idx_featured_sites_is_active'       , 'featured_sites', ['is_active']       , 'sites')
+    create_index_if_not_exists('idx_featured_sites_feature_type'    , 'featured_sites', ['feature_type']    , 'sites')
+    create_index_if_not_exists('idx_featured_sites_display_order'   , 'featured_sites', ['display_order']   , 'sites')
 
 
 def downgrade() -> None:
