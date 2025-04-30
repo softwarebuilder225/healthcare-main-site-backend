@@ -22,6 +22,8 @@ from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite
 from map.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
 
+import concurrent.futures
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
@@ -30,6 +32,9 @@ logging.basicConfig(level=logging.INFO)
 TILE_CACHE = {}
 CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
 MAX_CACHE_SIZE = 1000  # Maximum number of tiles to cache
+
+# Create a single shared thread pool at module level
+THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=12)  # Adjust based on CPU count
 
 # Pydantic model for Map Site List requests
 class MapSiteListForm(BaseModel):
@@ -59,23 +64,19 @@ class MapSiteListForm(BaseModel):
     }
 
 async def _generate_tile(z: int, x: int, y: int, sites):
-    """Generate vector tiles from site data"""
-    features = []
+    """Generate vector tiles from site data using shared thread pool for CPU-bound processing"""
     
-    for site in sites:
+    def process_site(site):
         if site.latitude is None or site.longitude is None:
-            continue
+            return None
             
-        # Start with basic properties - use dict literal for slightly better performance
+        # Create properties efficiently
         properties = {}
-        
-        # More efficient property population with fewer function calls
-        # Only add properties that have values
-        if getattr(site, 'id', None):
+        if site.id:
             properties["i"] = site.id
-        if getattr(site, 'kitsa_id', None):
+        if site.kitsa_id:
             properties["k"] = site.kitsa_id
-        if getattr(site, 'name', None):
+        if site.name:
             properties["n"] = site.name
         if getattr(site, 'city', None):
             properties["c"] = site.city
@@ -83,48 +84,46 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             properties["s"] = site.state
         if getattr(site, 'zip', None):
             properties["z"] = site.zip
-            
-        # More efficient stats check - avoid creating temporary list
-        has_stats = (getattr(site, 'recruiting_trials_count', None) or 
-                    getattr(site, 'unique_sponsors_count', None) or 
-                    getattr(site, 'unique_conditions_count', None) or 
-                    getattr(site, 'total_trials_count', None))
         
-        # Instead of string formatting, consider a more compact representation
-        if has_stats:
-            properties["x"] = f"{site.recruiting_trials_count or 0},{site.unique_sponsors_count or 0},{site.unique_conditions_count or 0},{site.total_trials_count or 0}"
+        # Add stats compactly
+        stats = [
+            getattr(site, 'recruiting_trials_count', 0) or 0,
+            getattr(site, 'unique_sponsors_count', 0) or 0,
+            getattr(site, 'unique_conditions_count', 0) or 0,
+            getattr(site, 'total_trials_count', 0) or 0
+        ]
+        
+        if any(stats):
+            properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
         
         if getattr(site, 'recruitment_status', None):
             properties["r"] = site.recruitment_status
-            
-        # Simpler check for is_saved attribute
+        
         if getattr(site, 'is_saved', False):
             properties["f"] = True
-            
-        feature = {
+        
+        return {
             "geometry": {
                 "type": "Point",
                 "coordinates": [float(site.longitude), float(site.latitude)]
             },
             "properties": properties
         }
-        features.append(feature)
     
-    # Define the extent of the tile
-    extent = 4096
+    # Use the shared thread pool
+    features_or_none = list(THREAD_POOL.map(process_site, sites))
     
-    # Create the layer with "name" at the top level
-    layer = {
-        "name": "sites",
-        "features": features
-    }
+    # Filter out None values
+    features = [f for f in features_or_none if f is not None]
     
-    # This is critical - tell mapbox_vector_tile that we're providing geographic coordinates
-    # and let it handle the conversion to tile coordinates
+    # Create the tile
     tile_data = mapbox_vector_tile.encode(
-        layer,
+        {
+            "name": "sites",
+            "features": features
+        },
         quantize_bounds=mercantile.bounds(x, y, z),
-        extents=extent
+        extents=4096
     )
     
     return tile_data

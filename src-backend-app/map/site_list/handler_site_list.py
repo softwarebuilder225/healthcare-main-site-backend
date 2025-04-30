@@ -102,8 +102,10 @@ async def handler(form: SiteListForm, db: DBSession):
             bounds=bounds
         )
         
-        # Calculate total pages
+        # Calculate total pages (when page starts from 0, we need one less page)
         total_pages = (total_sites + form.pagination.limit - 1) // form.pagination.limit
+        if total_sites == 0:
+            total_pages = 0
         
         # Query sites with processed filters, bounds, and pagination
         sites = await filter_processor.query_sites(
@@ -170,19 +172,19 @@ if __name__ == "__main__":
     request = SiteListForm(
         user_id=1,
         filters={
-            "nlq": "find breast cancer trials",
-            "conditions": ["breast cancer"],
-            "sponsors": ["Pfizer"],
+            # "nlq": "find breast cancer trials",
+            # "conditions": ["breast cancer"],
+            # "sponsors": ["Pfizer"],
             # "state": "CA"
         },
         pagination={
-            "page": 1,
-            "limit": 20
+            "page": 0,
+            "limit": 2
         },
         # Optional tile coordinates (San Francisco area at zoom level 10)
-        z=10,
-        x=163,
-        y=395
+        z=4,
+        x=3,
+        y=5
     )
         
     result = test_handler(handler, request, stage='dev')
