@@ -17,6 +17,7 @@ class SiteFilterProcessor:
     
     def __init__(self, db: DBSession):
         self.db = db
+        self.processed_filters = None  # Add this to store processed filters
     
     async def extract_nlq_entities(self, nlq_text: str) -> Dict[str, Any]:
         """
@@ -62,6 +63,7 @@ class SiteFilterProcessor:
             KitsaSiteNameLocation.city,
             KitsaSiteNameLocation.state,
             KitsaSiteNameLocation.zip,
+            KitsaSiteNameLocation.country,
             KitsaSiteNameLocation.latitude,
             KitsaSiteNameLocation.longitude,
             # Include the statistics we need
@@ -114,39 +116,52 @@ class SiteFilterProcessor:
         )
         return query
     
-    async def apply_filters(self, query, filters: Optional[Dict[str, Any]] = None):
-        """Apply filters to query including location, conditions, sponsors, and NLQ"""
+    async def process_filters(self, filters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Process filters and return the processed version"""
         if not filters:
-            return query
+            return {}
             
-        # Process NLQ first and convert it to structured filters
-        if nlq := filters.get("nlq"):
+        # Create a copy to avoid modifying the original
+        processed = filters.copy()
+            
+        # Process NLQ and convert it to structured filters
+        if nlq := processed.get("nlq"):
             # Extract entities from natural language query
             extracted = await self.extract_nlq_entities(nlq)
             
             # Add extracted conditions and sponsors to the filters
             if "conditions" in extracted:
-                if "conditions" not in filters:
-                    filters["conditions"] = []
-                filters["conditions"].extend(extracted.get("conditions", []))
+                if "conditions" not in processed:
+                    processed["conditions"] = []
+                processed["conditions"].extend(extracted.get("conditions", []))
                 
             if "sponsors" in extracted:
-                if "sponsors" not in filters:
-                    filters["sponsors"] = []
-                filters["sponsors"].extend(extracted.get("sponsors", []))
+                if "sponsors" not in processed:
+                    processed["sponsors"] = []
+                processed["sponsors"].extend(extracted.get("sponsors", []))
+        
+        return processed
+        
+    async def apply_filters(self, query, processed_filters: Optional[Dict[str, Any]] = None):
+        """Apply filters to query including location, conditions, sponsors, and NLQ"""
+        if not processed_filters:
+            return query
         
         # Apply location filters
-        if state := filters.get("state"):
+        if state := processed_filters.get("state"):
             query = query.filter(KitsaSiteNameLocation.state == state)
         
-        if city := filters.get("city"):
+        if city := processed_filters.get("city"):
             query = query.filter(KitsaSiteNameLocation.city == city)
             
-        if zip_code := filters.get("zip"):
+        if zip_code := processed_filters.get("zip"):
             query = query.filter(KitsaSiteNameLocation.zip == zip_code)
+
+        if country := processed_filters.get("country"):
+            query = query.filter(KitsaSiteNameLocation.country == country)
         
         # Apply condition filters using ilike on SiteConditions table
-        if conditions := filters.get("conditions"):
+        if conditions := processed_filters.get("conditions"):
             condition_subqueries = []
             for condition in conditions:
                 # Create a subquery for each condition
@@ -167,7 +182,7 @@ class SiteFilterProcessor:
                 query = query.filter(KitsaSite.id.in_(subquery))
         
         # Apply sponsor filters using ilike on SiteSponsors table
-        if sponsors := filters.get("sponsors"):
+        if sponsors := processed_filters.get("sponsors"):
             sponsor_subqueries = []
             for sponsor in sponsors:
                 # Create a subquery for each sponsor
@@ -189,7 +204,7 @@ class SiteFilterProcessor:
                 
         # Additional filters can be added here
         # For example, filtering by recruitment status
-        if recruitment_status := filters.get("recruitment_status"):
+        if recruitment_status := processed_filters.get("recruitment_status"):
             query = query.filter(SiteStatistics.recruitment_status == recruitment_status)
         
         return query
@@ -211,6 +226,8 @@ class SiteFilterProcessor:
             "name": KitsaSiteNameLocation.name,
             "city": KitsaSiteNameLocation.city,
             "state": KitsaSiteNameLocation.state,
+            "zip": KitsaSiteNameLocation.zip,
+            "country": KitsaSiteNameLocation.country,
             "recruiting_trials_count": SiteStatistics.recruiting_trials_count,
             "total_trials_count": SiteStatistics.total_trials_count,
             "unique_sponsors_count": SiteStatistics.unique_sponsors_count,
@@ -227,7 +244,7 @@ class SiteFilterProcessor:
             return query.order_by(sort_field)
     
     async def query_sites(self, 
-                         filters: Optional[Dict[str, Any]] = None,
+                         processed_filters: Optional[Dict[str, Any]] = None,
                          bounds: Optional[Tuple[float, float, float, float]] = None,
                          user_id: Optional[int] = None,
                          page: Optional[int] = None,
@@ -238,7 +255,7 @@ class SiteFilterProcessor:
         Main entry point for querying sites with filtering, pagination and sorting
         
         Args:
-            filters: Dictionary of filters to apply
+            processed_filters: Dictionary of processed filters to apply
             bounds: Optional bounding box as (min_lon, min_lat, max_lon, max_lat)
             user_id: Optional user ID for saved sites
             page: Page number for pagination
@@ -258,7 +275,7 @@ class SiteFilterProcessor:
             query = await self.apply_bounding_box_filter(query, min_lat, min_lon, max_lat, max_lon)
         
         # Apply other filters
-        query = await self.apply_filters(query, filters)
+        query = await self.apply_filters(query, processed_filters)
         
         # Apply sorting
         query = await self.apply_sorting(query, sort_by, sort_dir)
@@ -275,12 +292,12 @@ class SiteFilterProcessor:
         return result.all()
     
     async def count_filtered_sites(self, 
-                                  filters: Optional[Dict[str, Any]] = None,
+                                  processed_filters: Optional[Dict[str, Any]] = None,
                                   bounds: Optional[Tuple[float, float, float, float]] = None) -> int:
         """Get total count of sites matching filters for pagination"""
         # Start with a base query for the sites we want to count
         base_query = (
-            select(KitsaSite.id)
+            select(func.count(func.distinct(KitsaSite.id)))
             .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
             .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
         )
@@ -291,11 +308,8 @@ class SiteFilterProcessor:
             base_query = await self.apply_bounding_box_filter(base_query, min_lat, min_lon, max_lat, max_lon)
         
         # Apply filters to base query
-        base_query = await self.apply_filters(base_query, filters)
+        base_query = await self.apply_filters(base_query, processed_filters)
         
-        # Now count the distinct sites
-        count_query = select(func.count(func.distinct(KitsaSite.id))).select_from(base_query.subquery())
-        
-        # Execute the count query
-        result = await self.db.execute(count_query)
+        # Execute the count query directly
+        result = await self.db.execute(base_query)
         return result.scalar_one()
