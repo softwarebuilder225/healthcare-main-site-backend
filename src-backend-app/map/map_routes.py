@@ -24,6 +24,7 @@ UserID = Annotated[int, Depends(get_optional_user_id)]
 # Site List Tile Route - GET with path parameters
 @map_router.get("/site_list/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
 async def site_list(
+    user_id: UserID,
     db: DBSession,
     z: int = Path(..., ge=0, le=22), 
     x: int = Path(..., ge=0), 
@@ -61,7 +62,7 @@ async def site_list(
     if limit and limit != 10000:
         filters["limit"] = limit
         
-    form = MapSiteListForm(z=z, x=x, y=y, user_id=UserID, filters=filters if filters else None)
+    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None)
     return await handler_map_site_list(form, db)
 
 

@@ -28,7 +28,6 @@ class GetSavedSiteForm(BaseModel):
                 "page": 0,
                 "limit": 20,
                 "filters": {
-                    "is_favorite": True,
                     "group_id": 123,
                     "tag_ids": [456, 789],
                     "search": "cancer research"
@@ -53,10 +52,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         
         # Start building the base query
         base_query = select(UserSavedSite).where(UserSavedSite.user_id == user_id)
-        
-        # Apply filters if provided
-        if filters.get("is_favorite") is not None:
-            base_query = base_query.filter(UserSavedSite.is_favorite == filters["is_favorite"])
             
         if filters.get("group_id"):
             base_query = base_query.filter(UserSavedSite.group_id == filters["group_id"])
@@ -159,7 +154,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                         "total_patients_manual": saved_site.site.statistics.total_patients_manual if saved_site.site and saved_site.site.statistics else None
                     } if saved_site.site else None
                 },
-                "is_favorite": saved_site.is_favorite,
                 "notes": saved_site.notes,
                 "created_at": saved_site.created_at,
                 "updated_at": saved_site.updated_at,
@@ -255,7 +249,6 @@ if __name__ == "__main__":
         page=0, 
         limit=10,
         filters={
-            "is_favorite": None,
             "search": None
         }
     )
