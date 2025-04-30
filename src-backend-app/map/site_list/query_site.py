@@ -147,18 +147,18 @@ class SiteFilterProcessor:
         if not processed_filters:
             return query
         
-        # Apply location filters
+        # Apply location filters - make them case insensitive
         if state := processed_filters.get("state"):
-            query = query.filter(KitsaSiteNameLocation.state == state)
+            query = query.filter(func.lower(KitsaSiteNameLocation.state) == state.lower())
         
         if city := processed_filters.get("city"):
-            query = query.filter(KitsaSiteNameLocation.city == city)
+            query = query.filter(func.lower(KitsaSiteNameLocation.city) == city.lower())
             
         if zip_code := processed_filters.get("zip"):
-            query = query.filter(KitsaSiteNameLocation.zip == zip_code)
+            query = query.filter(func.lower(KitsaSiteNameLocation.zip) == zip_code.lower())
 
         if country := processed_filters.get("country"):
-            query = query.filter(KitsaSiteNameLocation.country == country)
+            query = query.filter(func.lower(KitsaSiteNameLocation.country) == country.lower())
         
         # Apply condition filters using ilike on SiteConditions table
         if conditions := processed_filters.get("conditions"):
@@ -209,10 +209,20 @@ class SiteFilterProcessor:
         
         return query
     
-    async def apply_pagination(self, query, page: int = 1, limit: int = 20):
-        """Apply pagination to query"""
-        # Calculate offset from page and limit
-        offset = (page - 1) * limit
+    async def apply_pagination(self, query, page: int = 0, limit: int = 20):
+        """
+        Apply pagination to query
+        
+        Args:
+            query: The SQLAlchemy query to paginate
+            page: Page number (0-based)
+            limit: Results per page
+            
+        Returns:
+            Paginated query
+        """
+        # Calculate offset from page (0-based) and limit
+        offset = page * limit
         return query.offset(offset).limit(limit)
     
     async def apply_sorting(self, query, sort_by: str = None, sort_dir: str = "asc"):
