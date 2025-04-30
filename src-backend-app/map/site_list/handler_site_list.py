@@ -4,18 +4,25 @@ from pydantic import BaseModel, Field
 from fastapi import Depends
 
 from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
+from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+
 from map.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
+
+
 class SiteListForm(BaseModel):
     """Request model for retrieving a paginated list of sites"""
     user_id: Optional[int] = Field(None, description="User ID for personalized results")
     filters: Optional[Dict[str, Any]] = Field(None, description="Filters to apply to the site list")
-    pagination: SiteListPaginationParams = Field(default_factory=SiteListPaginationParams, description="Pagination parameters")
+    pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
+    # Optional tile coordinates to maintain consistency with map view
+    z: Optional[int] = Field(None, ge=0, le=22, description="Map zoom level (optional)")
+    x: Optional[int] = Field(None, ge=0, description="Map tile X coordinate (optional)")
+    y: Optional[int] = Field(None, ge=0, description="Map tile Y coordinate (optional)")
     
     model_config = {
         "json_schema_extra": {
@@ -27,6 +34,8 @@ class SiteListForm(BaseModel):
                     "sponsors": ["Pfizer"],
                     "state": "CA",
                     "city": "San Francisco",
+                    "zip": "94103",
+                    "country": "USA",
                     "recruitment_status": "recruiting"
                 },
                 "pagination": {
@@ -34,7 +43,10 @@ class SiteListForm(BaseModel):
                     "limit": 20,
                     "sort_by": "name",
                     "sort_dir": "asc"
-                }
+                },
+                "z": 10,
+                "x": 163,
+                "y": 395
             }
         }
     }
@@ -48,6 +60,7 @@ class SiteResponse(BaseModel):
     city                    : Optional[str] = None
     state                   : Optional[str] = None
     zip                     : Optional[str] = None
+    country                 : Optional[str] = None
     latitude                : Optional[float] = None
     longitude               : Optional[float] = None
     recruitment_status      : Optional[str] = None
@@ -70,17 +83,32 @@ async def handler(form: SiteListForm, db: DBSession):
         # Create filter processor instance
         filter_processor = SiteFilterProcessor(db)
         
-        # Count total matching sites (for pagination)
+        # Process filters once (this will extract NLQ entities)
+        processed_filters = await filter_processor.process_filters(form.filters)
+        
+        # Prepare bounds from tile coordinates if provided
+        bounds = None
+        if form.z is not None and form.x is not None and form.y is not None:
+            # Import mercantile library here to avoid unnecessary dependency in other contexts
+            import mercantile
+            tile_bounds = mercantile.bounds(form.x, form.y, form.z)
+            min_lon, min_lat, max_lon, max_lat = tile_bounds
+            bounds = (min_lon, min_lat, max_lon, max_lat)
+            logger.info(f"Using bounds from tile coordinates: {bounds}")
+        
+        # Count total matching sites (for pagination) using processed filters and bounds
         total_sites = await filter_processor.count_filtered_sites(
-            filters=form.filters
+            processed_filters=processed_filters,
+            bounds=bounds
         )
         
         # Calculate total pages
         total_pages = (total_sites + form.pagination.limit - 1) // form.pagination.limit
         
-        # Query sites with filters and pagination
+        # Query sites with processed filters, bounds, and pagination
         sites = await filter_processor.query_sites(
-            filters=form.filters,
+            processed_filters=processed_filters,
+            bounds=bounds,
             user_id=form.user_id,
             page=form.pagination.page,
             limit=form.pagination.limit,
@@ -100,6 +128,7 @@ async def handler(form: SiteListForm, db: DBSession):
                 "city"      : site.city,
                 "state"     : site.state,
                 "zip"       : site.zip,
+                "country"   : site.country,
                 "latitude"  : float(site.latitude) if site.latitude else None,
                 "longitude"                 : float(site.longitude) if site.longitude else None,
                 "recruitment_status"        : site.recruitment_status,
@@ -142,12 +171,18 @@ if __name__ == "__main__":
         user_id=1,
         filters={
             "nlq": "find breast cancer trials",
+            "conditions": ["breast cancer"],
+            "sponsors": ["Pfizer"],
             # "state": "CA"
         },
         pagination={
             "page": 1,
             "limit": 20
-        }
+        },
+        # Optional tile coordinates (San Francisco area at zoom level 10)
+        z=10,
+        x=163,
+        y=395
     )
         
     result = test_handler(handler, request, stage='dev')
