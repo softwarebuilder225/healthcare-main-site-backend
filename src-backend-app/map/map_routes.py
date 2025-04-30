@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Path, Query, Depends
 from pydantic import BaseModel
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Annotated
 import json
 
 
 from common.db.dependencies     import DBSession
+from common.auth.dependencies   import get_optional_user_id
+
+
 from common.models.api_models    import StandardResponse, ResponseStatus
 
 
@@ -14,6 +17,9 @@ from map.site_info.handler_map_site_info import handler as handler_map_site_info
 
 # Create router with prefix and tag
 map_router = APIRouter()
+
+UserID = Annotated[int, Depends(get_optional_user_id)]
+
 
 # Site List Tile Route - GET with path parameters
 @map_router.get("/site_list/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
@@ -55,7 +61,7 @@ async def site_list(
     if limit and limit != 10000:
         filters["limit"] = limit
         
-    form = MapSiteListForm(z=z, x=x, y=y, filters=filters if filters else None)
+    form = MapSiteListForm(z=z, x=x, y=y, user_id=UserID, filters=filters if filters else None)
     return await handler_map_site_list(form, db)
 
 
