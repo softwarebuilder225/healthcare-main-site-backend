@@ -102,11 +102,11 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             properties["f"] = True
             
         feature = {
-            "g": {
-                "t": "Point",
-                "c": [float(site.longitude), float(site.latitude)]
+            "geometry": {
+                "type": "Point",
+                "coordinates": [float(site.longitude), float(site.latitude)]
             },
-            "p": properties
+            "properties": properties
         }
         features.append(feature)
     
@@ -183,14 +183,17 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
         # Use common filter processor to query sites
         filter_processor = SiteFilterProcessor(db)
         
-        # Get the limit from filters safely, using 10000 as a default
+        # First process the filters to extract NLQ entities (only once)
+        processed_filters = await filter_processor.process_filters(filters)
+        
+        # Get the limit from processed filters safely, using 10000 as a default
         limit = 10000
-        if filters is not None and "limit" in filters:
-            limit = filters["limit"]
+        if processed_filters and "limit" in processed_filters:
+            limit = processed_filters["limit"]
             
-        # Make the query with proper error handling
+        # Make the query with proper error handling, using processed_filters
         sites = await filter_processor.query_sites(
-            filters=filters,
+            processed_filters=processed_filters,
             bounds=(min_lon, min_lat, max_lon, max_lat),
             user_id=user_id,
             limit=limit
