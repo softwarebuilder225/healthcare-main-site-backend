@@ -6,7 +6,7 @@ import os
 import litellm
 from litellm import completion
 
-from map.site_list.prompt_map_nlq import get_system_prompt, get_user_prompt
+from sites.site_list.prompt_map_nlq import get_system_prompt, get_user_prompt
 
 
 # Configure logging

@@ -6,7 +6,7 @@ from fastapi import Depends
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 
-from map.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
+from sites.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
