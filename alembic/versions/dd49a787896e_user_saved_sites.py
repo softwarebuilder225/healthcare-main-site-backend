@@ -73,7 +73,6 @@ def upgrade() -> None:
         sa.Column('site_id'     , sa.BigInteger()               , nullable=False),
         sa.Column('group_id'    , sa.BigInteger()               , nullable=True),
         sa.Column('notes'       , sa.Text()                     , nullable=True),
-        sa.Column('is_favorite' , sa.Boolean()                  , server_default='false', nullable=False),
         sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
         sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),

@@ -28,7 +28,6 @@ class GetSavedSiteForm(BaseModel):
                 "page": 0,
                 "limit": 20,
                 "filters": {
-                    "is_favorite": True,
                     "group_id": 123,
                     "tag_ids": [456, 789],
                     "search": "cancer research"
@@ -53,10 +52,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         
         # Start building the base query
         base_query = select(UserSavedSite).where(UserSavedSite.user_id == user_id)
-        
-        # Apply filters if provided
-        if filters.get("is_favorite") is not None:
-            base_query = base_query.filter(UserSavedSite.is_favorite == filters["is_favorite"])
             
         if filters.get("group_id"):
             base_query = base_query.filter(UserSavedSite.group_id == filters["group_id"])
@@ -150,16 +145,16 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                         "hours_of_operation": primary_location.hours_of_operation if primary_location else None
                     } if primary_location else None,
                     "statistics": {
-                        "recruitment_status": saved_site.site.statistics.recruitment_status if saved_site.site and saved_site.site.statistics else None,
-                        "active_trials_count": saved_site.site.statistics.active_trials_count if saved_site.site and saved_site.site.statistics else None,
-                        "unique_sponsors_count": saved_site.site.statistics.unique_sponsors_count if saved_site.site and saved_site.site.statistics else None,
-                        "unique_conditions_count": saved_site.site.statistics.unique_conditions_count if saved_site.site and saved_site.site.statistics else None,
-                        "top_conditions_manual": saved_site.site.statistics.top_conditions_manual if saved_site.site and saved_site.site.statistics else None,
-                        "top_sponsors_manual": saved_site.site.statistics.top_sponsors_manual if saved_site.site and saved_site.site.statistics else None,
-                        "total_patients_manual": saved_site.site.statistics.total_patients_manual if saved_site.site and saved_site.site.statistics else None
+                        "recruitment_status"        : saved_site.site.statistics.recruitment_status if saved_site.site and saved_site.site.statistics else None,
+                        "active_trials_count"       : saved_site.site.statistics.active_trials_count if saved_site.site and saved_site.site.statistics else None,
+                        "total_trials_count"        : saved_site.site.statistics.total_trials_count if saved_site.site and saved_site.site.statistics else None,
+                        "unique_sponsors_count"     : saved_site.site.statistics.unique_sponsors_count if saved_site.site and saved_site.site.statistics else None,
+                        "unique_conditions_count"   : saved_site.site.statistics.unique_conditions_count if saved_site.site and saved_site.site.statistics else None,
+                        "conditions"                : list(set([item["condition_name"] for item in saved_site.site.statistics.top_conditions_manual])) if saved_site.site and saved_site.site.statistics and saved_site.site.statistics.top_conditions_manual else [],
+                        "sponsors"                  : list(set([item["sponsor_name"] for item in saved_site.site.statistics.top_sponsors_manual])) if saved_site.site and saved_site.site.statistics and saved_site.site.statistics.top_sponsors_manual else [],
+                        "total_patients"            : saved_site.site.statistics.total_patients_manual if saved_site.site and saved_site.site.statistics else None
                     } if saved_site.site else None
                 },
-                "is_favorite": saved_site.is_favorite,
                 "notes": saved_site.notes,
                 "created_at": saved_site.created_at,
                 "updated_at": saved_site.updated_at,
@@ -197,34 +192,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
             }
         }
         
-        # Extract unique conditions from top_conditions_manual
-        unique_conditions = set()
-        for site_data in sites_data:
-            stats = site_data.get("site", {}).get("statistics", {})
-            if stats and stats.get("top_conditions_manual"):
-                for condition_entry in stats["top_conditions_manual"]:
-                    if isinstance(condition_entry, dict) and "condition_name" in condition_entry:
-                        unique_conditions.add(condition_entry["condition_name"])
-        
-        # Extract unique sponsor names from top_sponsors_manual
-        unique_sponsors = set()
-        for site_data in sites_data:
-            stats = site_data.get("site", {}).get("statistics", {})
-            if stats and stats.get("top_sponsors_manual"):
-                sponsor_list = stats["top_sponsors_manual"]
-                # Check if it's a list/array of dictionaries
-                if isinstance(sponsor_list, list):
-                    for sponsor_entry in sponsor_list:
-                        if isinstance(sponsor_entry, dict) and "sponsor_name" in sponsor_entry:
-                            unique_sponsors.add(sponsor_entry["sponsor_name"])
-                            logger.debug(f"Added sponsor: {sponsor_entry['sponsor_name']}")
-                # Log unexpected structure to debug
-                else:
-                    logger.debug(f"Unexpected top_sponsors_manual structure: {sponsor_list}")
-        
-        # Add to response data
-        response_data["conditions"] = sorted(list(unique_conditions))
-        response_data["sponsors"] = sorted(list(unique_sponsors))
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -255,7 +222,6 @@ if __name__ == "__main__":
         page=0, 
         limit=10,
         filters={
-            "is_favorite": None,
             "search": None
         }
     )

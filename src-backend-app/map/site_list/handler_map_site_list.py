@@ -10,16 +10,19 @@ import asyncio
 from datetime import datetime, timedelta
 from sqlalchemy import select, func, or_
 
-from fastapi            import Depends, Path, HTTPException, Query, Response
-from typing             import List, Dict, Any, Optional, Tuple
-from pydantic           import BaseModel, Field
-from shapely.geometry   import Point
+from fastapi import Depends, Path, HTTPException, Query, Response
+from typing import List, Dict, Any, Optional, Tuple
+from pydantic import BaseModel, Field
+from shapely.geometry import Point
 
-from common.db.dependencies                     import DBSession
-from common.models.api_models                   import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.sites.site        import KitsaSite, KitsaSiteNameLocation
-from common.sqlalchemy_models.sites.metrics     import SiteStatistics
-from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.metrics import SiteStatistics
+from common.sqlalchemy_models.user.saved_sites import UserSavedSite
+from map.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
+
+import concurrent.futures
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -30,11 +33,14 @@ TILE_CACHE = {}
 CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
 MAX_CACHE_SIZE = 1000  # Maximum number of tiles to cache
 
-# Single Pydantic model for all Site List requests
+# Create a single shared thread pool at module level
+THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=12)  # Adjust based on CPU count
+
+# Pydantic model for Map Site List requests
 class MapSiteListForm(BaseModel):
-    z: int = Field(..., ge=0, le=22 , description="Zoom level for the map tile")
-    x: int = Field(..., ge=0        , description="X coordinate of the map tile")
-    y: int = Field(..., ge=0        , description="Y coordinate of the map tile")
+    z: int = Field(..., ge=0, le=22, description="Zoom level for the map tile")
+    x: int = Field(..., ge=0, description="X coordinate of the map tile")
+    y: int = Field(..., ge=0, description="Y coordinate of the map tile")
     user_id: Optional[int] = Field(default=None, description="User ID for personalized results")
     filters: Optional[Dict[str, Any]] = Field(default=None, description="Filters to apply to the site list")
     
@@ -47,134 +53,30 @@ class MapSiteListForm(BaseModel):
                 "y": 512,
                 "filters": {
                     "nlq": "find sites for breast cancer", 
-                    "conditions": ["example_condition_1"],
+                    "conditions": ["breast cancer"],
+                    "sponsors": ["Pfizer"],
                     "state": "CA",
                     "city": "San Francisco",
-                    "limit": 1000
+                    "recruitment_status": "recruiting"
                 }
             }
         }
     }
 
-async def _query_sites(db: DBSession, z: int, x: int, y: int, user_id: None, filters: Optional[Dict[str, Any]] = None):
-    """Query sites with filtering support"""
-    tile_bounds = mercantile.bounds(x, y, z)
-    min_lon, min_lat, max_lon, max_lat = tile_bounds
-       
-    # Base query with site information and statistics
-    stmt = (
-        select(
-            KitsaSite.id,
-            KitsaSite.kitsa_id,
-            KitsaSiteNameLocation.id,
-            KitsaSiteNameLocation.name,
-            KitsaSiteNameLocation.address,
-            KitsaSiteNameLocation.city,
-            KitsaSiteNameLocation.state,
-            KitsaSiteNameLocation.zip,
-            KitsaSiteNameLocation.latitude,
-            KitsaSiteNameLocation.longitude,
-            # Include the statistics we need
-            SiteStatistics.recruitment_status,
-            SiteStatistics.recruiting_trials_count,
-            SiteStatistics.unique_sponsors_count,
-            SiteStatistics.unique_conditions_count,
-            SiteStatistics.total_trials_count,
-        )
-        .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-        # Left join with SiteStatistics to ensure we get all sites even if they don't have statistics
-        .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
-        .filter(
-            KitsaSiteNameLocation.latitude >= min_lat,
-            KitsaSiteNameLocation.latitude <= max_lat,
-            KitsaSiteNameLocation.longitude >= min_lon,
-            KitsaSiteNameLocation.longitude <= max_lon
-        )
-    )
-    
-    # If user_id is present, add information about saved sites (UserSavedSite)
-    if user_id:
-        # Add saved site information to the selection
-        stmt = (
-            select(
-                KitsaSite.id,
-                KitsaSite.kitsa_id,
-                KitsaSiteNameLocation.id,
-                KitsaSiteNameLocation.name,
-                KitsaSiteNameLocation.address,
-                KitsaSiteNameLocation.city,
-                KitsaSiteNameLocation.state,
-                KitsaSiteNameLocation.zip,
-                KitsaSiteNameLocation.latitude,
-                KitsaSiteNameLocation.longitude,
-                SiteStatistics.recruitment_status,
-                SiteStatistics.recruiting_trials_count,
-                SiteStatistics.unique_sponsors_count,
-                SiteStatistics.unique_conditions_count,
-                SiteStatistics.total_trials_count,
-                # Use exists to check if site is saved
-                func.bool(UserSavedSite.id != None).label("is_saved")
-            )
-            .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-            .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
-            # Left join with UserSavedSite to check if the site is saved by this user
-            .outerjoin(
-                UserSavedSite, 
-                (UserSavedSite.site_id == KitsaSite.id) & 
-                (UserSavedSite.user_id == user_id)
-            )
-            .filter(
-                KitsaSiteNameLocation.latitude >= min_lat,
-                KitsaSiteNameLocation.latitude <= max_lat,
-                KitsaSiteNameLocation.longitude >= min_lon,
-                KitsaSiteNameLocation.longitude <= max_lon
-            )
-        )
-    
-    # Apply other filters
-    if filters:
-        if filters.get("state"):
-            stmt = stmt.filter(KitsaSiteNameLocation.state == filters["state"])
-        
-        if filters.get("city"):
-            stmt = stmt.filter(KitsaSiteNameLocation.city == filters["city"])
-        
-        if filters.get("conditions"):
-            for condition in filters["conditions"]:
-                logger.info(f"NOT IMPLEMENTED: Filtering by condition: {condition}")
-                pass
-
-        if filters.get("nlq"):
-            logger.info(f"NOT IMPLEMENTED: Filtering by nlq: {filters['nlq']}")
-            pass
-
-    limit = filters.get("limit", 10000) if filters else 10000
-    if limit:
-        logger.info(f"Limiting results to {limit}")
-        stmt = stmt.limit(limit)
-    
-    # Execute the query asynchronously
-    result = await db.execute(stmt)
-    return result.all()
-
 async def _generate_tile(z: int, x: int, y: int, sites):
-    """Generate vector tiles from site data"""
-    features = []
+    """Generate vector tiles from site data using shared thread pool for CPU-bound processing"""
     
-    for site in sites:
+    def process_site(site):
         if site.latitude is None or site.longitude is None:
-            continue
+            return None
             
-        # Start with basic properties - use dict literal for slightly better performance
+        # Create properties efficiently
         properties = {}
-        
-        # More efficient property population with fewer function calls
-        # Only add properties that have values
-        if getattr(site, 'id', None):
+        if site.id:
             properties["i"] = site.id
-        if getattr(site, 'kitsa_id', None):
+        if site.kitsa_id:
             properties["k"] = site.kitsa_id
-        if getattr(site, 'name', None):
+        if site.name:
             properties["n"] = site.name
         if getattr(site, 'city', None):
             properties["c"] = site.city
@@ -182,48 +84,46 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             properties["s"] = site.state
         if getattr(site, 'zip', None):
             properties["z"] = site.zip
-            
-        # More efficient stats check - avoid creating temporary list
-        has_stats = (getattr(site, 'recruiting_trials_count', None) or 
-                    getattr(site, 'unique_sponsors_count', None) or 
-                    getattr(site, 'unique_conditions_count', None) or 
-                    getattr(site, 'total_trials_count', None))
         
-        # Instead of string formatting, consider a more compact representation
-        if has_stats:
-            properties["x"] = f"{site.recruiting_trials_count or 0},{site.unique_sponsors_count or 0},{site.unique_conditions_count or 0},{site.total_trials_count or 0}"
+        # Add stats compactly
+        stats = [
+            getattr(site, 'recruiting_trials_count', 0) or 0,
+            getattr(site, 'unique_sponsors_count', 0) or 0,
+            getattr(site, 'unique_conditions_count', 0) or 0,
+            getattr(site, 'total_trials_count', 0) or 0
+        ]
+        
+        if any(stats):
+            properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
         
         if getattr(site, 'recruitment_status', None):
             properties["r"] = site.recruitment_status
-            
-        # Simpler check for is_saved attribute
+        
         if getattr(site, 'is_saved', False):
             properties["f"] = True
-            
-        feature = {
-            "g": {
-                "t": "Point",
-                "c": [float(site.longitude), float(site.latitude)]
+        
+        return {
+            "geometry": {
+                "type": "Point",
+                "coordinates": [float(site.longitude), float(site.latitude)]
             },
-            "p": properties
+            "properties": properties
         }
-        features.append(feature)
     
-    # Define the extent of the tile
-    extent = 4096
+    # Use the shared thread pool
+    features_or_none = list(THREAD_POOL.map(process_site, sites))
     
-    # Create the layer with "name" at the top level
-    layer = {
-        "name": "sites",
-        "features": features
-    }
+    # Filter out None values
+    features = [f for f in features_or_none if f is not None]
     
-    # This is critical - tell mapbox_vector_tile that we're providing geographic coordinates
-    # and let it handle the conversion to tile coordinates
+    # Create the tile
     tile_data = mapbox_vector_tile.encode(
-        layer,
+        {
+            "name": "sites",
+            "features": features
+        },
         quantize_bounds=mercantile.bounds(x, y, z),
-        extents=extent
+        extents=4096
     )
     
     return tile_data
@@ -254,6 +154,9 @@ def _clean_expired_cache():
 
 async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> bytes:
     """Get a tile from cache or generate it if not cached"""
+    # Add logging to help debug
+    logger.info(f"Getting tile z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
+    
     cache_key = _generate_cache_key(z, x, y, user_id, filters)
     
     # Clean expired cache entries periodically
@@ -270,14 +173,43 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
     
     # If not in cache or expired, generate the tile
     logger.info(f"Cache miss for tile z={z}, x={x}, y={y}, generating...")
-    sites = await _query_sites(db, z, x, y, user_id, filters)
-    tile_data = await _generate_tile(z, x, y, sites)
     
-    # Store in cache with expiry time
-    expiry_time = now + timedelta(seconds=CACHE_TTL)
-    TILE_CACHE[cache_key] = (tile_data, expiry_time)
+    # Get tile bounds
+    tile_bounds = mercantile.bounds(x, y, z)
+    min_lon, min_lat, max_lon, max_lat = tile_bounds
     
-    return tile_data
+    try:
+        # Use common filter processor to query sites
+        filter_processor = SiteFilterProcessor(db)
+        
+        # First process the filters to extract NLQ entities (only once)
+        processed_filters = await filter_processor.process_filters(filters)
+        
+        # Get the limit from processed filters safely, using 10000 as a default
+        limit = 10000
+        if processed_filters and "limit" in processed_filters:
+            limit = processed_filters["limit"]
+            
+        # Make the query with proper error handling, using processed_filters
+        sites = await filter_processor.query_sites(
+            processed_filters=processed_filters,
+            bounds=(min_lon, min_lat, max_lon, max_lat),
+            user_id=user_id,
+            limit=limit
+        )
+        
+        # Generate tile from sites
+        tile_data = await _generate_tile(z, x, y, sites)
+        
+        # Store in cache with expiry time
+        expiry_time = now + timedelta(seconds=CACHE_TTL)
+        TILE_CACHE[cache_key] = (tile_data, expiry_time)
+        
+        return tile_data
+    except Exception as e:
+        # Log the full exception to help with debugging
+        logger.error(f"Error generating tile: {str(e)}", exc_info=True)
+        raise
 
 async def handler(form: MapSiteListForm, db: DBSession):
     """Generate a Mapbox Vector Tile (MVT) for map display with caching"""
@@ -314,12 +246,18 @@ async def handler(form: MapSiteListForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-
+    from common.llm.config import initialize_llm_config
+    initialize_llm_config()
+    
     request = MapSiteListForm(
-        user_id = 1,
+        user_id=1,
         z=4,
         x=2,
         y=5,
+        filters={
+            "nlq": "find breast cancer trials",
+            "state": "CA"
+        }
     )
         
     result = test_handler(handler, request, stage='dev')
