@@ -1,24 +1,48 @@
 import logging
+from contextlib                 import asynccontextmanager
 from fastapi                    import FastAPI
 from fastapi.middleware.cors    import CORSMiddleware
-from fastapi.middleware.gzip    import GZipMiddleware  # Import GZip middleware
+from fastapi.middleware.gzip    import GZipMiddleware
 
 # Import routers
 from auth.auth_routes                   import auth_router
 from user.user_routes                   import user_router
 from map.map_routes                     import map_router
 from website_util.website_util_routes   import website_util_router
-# Import other routers as needed
 
-# Import database lifecycle management
-from common.db.lifecycle        import lifespan
-from common.models.api_models   import StandardResponse, ErrorResponse
+
+from common.db.lifecycle                import lifespan as db_lifespan  # Your existing DB lifespan
+from common.models.api_models           import StandardResponse, ErrorResponse
+from common.llm.config                  import initialize_llm_config
+
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Create FastAPI application with lifespan
+# Combined lifespan manager
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup: Initialize LLM configuration
+    try:
+        logger.info("Initializing LLM configuration")
+        initialize_llm_config()
+        logger.info("LLM configuration initialized successfully")
+    except Exception as e:
+        logger.error(f"Error initializing LLM configuration: {e}", exc_info=True)
+        # Don't raise - allow app to start even if LLM config fails
+    
+    # Next, use the existing database lifespan manager
+    # This properly handles DB init and cleanup without duplication
+    async with db_lifespan(app):
+        logger.info("Application startup complete")
+        yield  # This yields control to FastAPI
+    
+    # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
+    logger.info("Application shutdown complete")
+
+
+# Create FastAPI application with combined lifespan
 app = FastAPI(
     title="Kitsa API",
     description="Backend API for Kitsa platform",
