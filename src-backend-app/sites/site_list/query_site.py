@@ -8,7 +8,7 @@ from common.sqlalchemy_models.sites.metrics     import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
 from common.sqlalchemy_models.sites.helpers     import SiteConditions, SiteSponsors
 
-from map.site_list.entity_extraction            import extract_nlq_entities
+from sites.site_list.entity_extraction            import extract_nlq_entities
 
 logger = logging.getLogger(__name__)
 

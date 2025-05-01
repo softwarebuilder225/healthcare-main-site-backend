@@ -20,7 +20,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite
-from map.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
+from sites.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
 
 import concurrent.futures
 

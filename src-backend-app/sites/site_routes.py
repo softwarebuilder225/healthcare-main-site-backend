@@ -6,25 +6,22 @@ import json
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_optional_user_id
-
-
-from common.models.api_models    import StandardResponse, ResponseStatus
+from common.models.api_models   import StandardResponse, ResponseStatus
 
 
 # Import handlers
-from map.site_list.handler_map_site_list import handler as handler_map_site_list, MapSiteListForm
-from map.site_list.handler_site_list     import handler as handler_site_list, SiteListForm
-
-from map.site_info.handler_map_site_info import handler as handler_map_site_info, MapSiteInfoForm
+from sites.site_list.handler_map_site_list   import handler as handler_map_site_list, MapSiteListForm
+from sites.site_list.handler_site_list       import handler as handler_site_list, SiteListForm
+from sites.detail.handler_site_detail        import handler as handler_site_detail, SiteDetailRequest
 
 # Create router with prefix and tag
-map_router = APIRouter()
+sites_router = APIRouter()
 
 UserID = Annotated[int, Depends(get_optional_user_id)]
 
 
 # Site List Tile Route - GET with path parameters
-@map_router.get("/site_list/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
+@sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
 async def get_site_list(
     user_id: UserID,
     db: DBSession,
@@ -68,7 +65,7 @@ async def get_site_list(
     return await handler_map_site_list(form, db)
 
 
-@map_router.get("/site_list_table", summary="Get Paginated Site List")
+@sites_router.get("/site_list_table", summary="Get Paginated Site List")
 async def get_site_list_table(
     user_id: UserID,
     db: DBSession,
@@ -139,12 +136,18 @@ async def get_site_list_table(
 
 
 
-
-# Site Info Route
-@map_router.get("/site_info", summary="Get Main Site Card Info")
-async def site_info(request: MapSiteInfoForm):
+# Site Detail Route
+@sites_router.get("/detail", summary="Get Detailed Site Information")
+async def site_detail(
+    user_id: UserID,
+    db: DBSession,
+    site_id: str = Query(..., description="Kitsa ID of the Site to retrieve details for")
+):
     """
-    Find all information for a site to be displayed on the main site card when the site is clicked on the map.
-    - **kitsa_id**: Kitsa ID of the Site
+    Get comprehensive information about a specific site including locations, capabilities,
+    staff, therapeutic areas, operational info, statistics, and clinical trials.
+    
+    - **site_id**: The Kitsa ID of the site to retrieve detailed information for
     """
-    return await handler_map_site_info(request)
+    request = SiteDetailRequest(site_id=site_id)
+    return await handler_site_detail(request, db)
