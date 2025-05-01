@@ -46,11 +46,19 @@ class LLMEntityExtractor:
             # Parse the JSON response
             try:
                 extracted = json.loads(content)
+                print("********** Extracted Entities  **********")
+                print(extracted)
+                print("**********  **********")
                 
                 # Ensure we have the expected keys with lists
                 result = {
                     "conditions": extracted.get("conditions", []),
-                    "sponsors": extracted.get("sponsors", [])
+                    "sponsors": extracted.get("sponsors", []),
+                    # Add location entities
+                    "city": extracted.get("city", None),
+                    "state": extracted.get("state", None),
+                    "zip": extracted.get("zip", None),
+                    "country": extracted.get("country", None)
                 }
                 
                 logger.info(f"Successfully extracted entities: {result}")
@@ -68,7 +76,14 @@ class LLMEntityExtractor:
     
     def _fallback_extraction(self, content: str) -> Dict[str, List[str]]:
         """Fallback extraction method if JSON parsing fails."""
-        result = {"conditions": [], "sponsors": []}
+        result = {
+            "conditions": [], 
+            "sponsors": [],
+            "city": None,
+            "state": None,
+            "zip": None,
+            "country": None
+        }
         
         # Look for conditions section
         if "conditions" in content.lower():
@@ -83,6 +98,15 @@ class LLMEntityExtractor:
             # Extract words that might be sponsors
             words = [w.strip() for w in sponsors_text.replace("[", "").replace("]", "").replace("\"", "").replace("'", "").split(",")]
             result["sponsors"] = [w for w in words if w and w not in [":", "-", "none", "n/a"]]
+            
+        # Extract location entities if present
+        location_keys = ["city", "state", "zip", "country"]
+        for key in location_keys:
+            if key in content.lower():
+                key_text = content.lower().split(key)[1].split("\n")[0]
+                value = key_text.replace(":", "").strip().replace("\"", "").replace("'", "")
+                if value and value.lower() not in ["none", "n/a", "-"]:
+                    result[key] = value
             
         logger.info(f"Fallback extraction returned: {result}")
         return result

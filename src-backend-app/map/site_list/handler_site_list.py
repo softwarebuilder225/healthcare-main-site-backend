@@ -174,7 +174,7 @@ if __name__ == "__main__":
     request = SiteListForm(
         user_id=1,
         filters={
-            "nlq": "Show sites recruiting for breast cancer trials from pfizer",
+            "nlq": "Show sites recruiting for breast cancer trials from pfizer in minnesota, united states",
             # "conditions": ["breast cancer"],
             # "sponsors": ["Pfizer"],
             # "state": "CA"
