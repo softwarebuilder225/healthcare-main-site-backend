@@ -10,7 +10,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import text
-from common.utils.utils_alembic import create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints
+from common.utils.utils_alembic import create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints, create_postgis_location_index
 
 
 # revision identifiers, used by Alembic.
@@ -61,7 +61,9 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_groups'              , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tags'                , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'user_saved_sites'               , 'users')
-    create_index_if_not_exists('idx_users_user_saved_sites_group_id', 'user_saved_sites', ['group_id'], 'users')
+    create_index_if_not_exists('idx_users_user_saved_sites_group_id'    , 'user_saved_sites', ['group_id'], 'users')
+    create_index_if_not_exists('idx_user_saved_sites_user_id_site_id'   , 'user_saved_sites', ['user_id', 'site_id'], 'users')
+
 
     create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tag_association'     , 'users')
 
@@ -89,6 +91,9 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'site_relationships'             ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_organization_management'   ,'sites')
 
+
+    create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
+    
 
     create_indexes_for_unique_constraints(list_uq_idx, 'form_templates'                         ,'sites')
     create_index_if_not_exists('idx_form_templates_is_active', 'form_templates', ['is_active']  ,'sites')
