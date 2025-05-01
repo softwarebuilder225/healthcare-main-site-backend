@@ -168,11 +168,13 @@ async def handler(form: SiteListForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
+    from common.llm.config import initialize_llm_config
+    initialize_llm_config()
 
     request = SiteListForm(
         user_id=1,
         filters={
-            # "nlq": "find breast cancer trials",
+            "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": ["breast cancer"],
             # "sponsors": ["Pfizer"],
             # "state": "CA"

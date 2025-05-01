@@ -246,7 +246,9 @@ async def handler(form: MapSiteListForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-
+    from common.llm.config import initialize_llm_config
+    initialize_llm_config()
+    
     request = MapSiteListForm(
         user_id=1,
         z=4,

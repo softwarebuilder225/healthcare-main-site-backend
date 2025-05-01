@@ -1,14 +1,14 @@
 import logging
-import json
-from typing import List, Dict, Any, Optional, Tuple
+from typing     import List, Dict, Any, Optional, Tuple
 from sqlalchemy import select, func, or_, and_, cast, String
-from datetime import datetime
 
-from common.db.dependencies import DBSession
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
-from common.sqlalchemy_models.sites.metrics import SiteStatistics
-from common.sqlalchemy_models.user.saved_sites import UserSavedSite
-from common.sqlalchemy_models.sites.helpers import SiteConditions, SiteSponsors
+from common.db.dependencies                     import DBSession
+from common.sqlalchemy_models.sites.site        import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.metrics     import SiteStatistics
+from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
+from common.sqlalchemy_models.sites.helpers     import SiteConditions, SiteSponsors
+
+from map.site_list.entity_extraction            import extract_nlq_entities
 
 logger = logging.getLogger(__name__)
 
@@ -24,29 +24,12 @@ class SiteFilterProcessor:
         Extract entities from natural language query using a language model
         Returns extracted condition and sponsor names
         """
-        # This is a placeholder for the LLM integration
-        # You would implement your actual NLQ processing here
-        
+       
         logger.info(f"Processing NLQ: {nlq_text}")
         
-        # Simple keyword matching for now - you'd replace this with proper LLM calls
-        extracted = {}
+        # Use the external LLM entity extraction function
+        extracted = await extract_nlq_entities(nlq_text)
         
-        # Very basic extraction logic - in real implementation, use a proper LLM
-        nlq_lower = nlq_text.lower()
-        
-        # Example condition extraction - replace with actual LLM call
-        if "cancer" in nlq_lower:
-            extracted["conditions"] = ["cancer"]
-        elif "diabetes" in nlq_lower:
-            extracted["conditions"] = ["diabetes"]
-            
-        # Example sponsor extraction - replace with actual LLM call
-        if "pfizer" in nlq_lower:
-            extracted["sponsors"] = ["Pfizer"]
-        elif "merck" in nlq_lower:
-            extracted["sponsors"] = ["Merck"]
-            
         logger.info(f"Extracted entities from NLQ: {extracted}")
         return extracted
     
