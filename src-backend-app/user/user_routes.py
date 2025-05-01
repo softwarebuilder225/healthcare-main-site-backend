@@ -54,7 +54,6 @@ async def get_saved_sites(
     db: DBSession,
     page: int = 0, 
     limit: int = 20,
-    is_favorite: bool = None,
     group_id: int = None,
     tag_ids: str = None,
     search: str = None,
@@ -64,7 +63,6 @@ async def get_saved_sites(
     
     - **page**: Page number (0-based indexing)
     - **limit**: Number of items per page (max 100)
-    - **is_favorite**: Filter by favorite status
     - **group_id**: Filter by group ID
     - **tag_ids**: Comma-separated list of tag IDs
     - **search**: Search term for site name, notes, or tags
@@ -78,7 +76,6 @@ async def get_saved_sites(
         page=page,
         limit=limit,
         filters={
-            "is_favorite": is_favorite,
             "group_id": group_id,
             "tag_ids": processed_tag_ids,
             "search": search
