@@ -76,10 +76,18 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
     try:
         user_id = profile_data.user_id
         
-        # Check if user exists
+        # Fetch user, profile, and contact in a single transaction
         user_query = select(User).where(User.id == user_id)
-        result = await db.execute(user_query)
-        user = result.scalars().first()
+        profile_query = select(UserProfile).where(UserProfile.user_id == user_id)
+        contact_query = select(UserContact).where(UserContact.user_id == user_id)
+        
+        user_result = await db.execute(user_query)
+        profile_result = await db.execute(profile_query)
+        contact_result = await db.execute(contact_query)
+        
+        user = user_result.scalars().first()
+        existing_profile = profile_result.scalars().first()
+        existing_contact = contact_result.scalars().first()
         
         if not user:
             raise HTTPException(
@@ -89,8 +97,8 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
         
         # Separate data for each model
         user_data = {}
-        profile_model_data = {}  # Renamed to avoid confusion
-        contact_data = {}
+        profile_data_dict = {}
+        contact_data_dict = {}
         
         # Extract model-specific fields from request
         form_dict = profile_data.model_dump(exclude_unset=True)
@@ -98,8 +106,8 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
         # Map fields to their respective models
         field_mapping = {
             'user_data': ['name'],
-            'profile_model_data': ['date_of_birth', 'company_name'],
-            'contact_data': ['phone_primary', 'address_line1', 'address_line2', 
+            'profile_data_dict': ['date_of_birth', 'company_name'],
+            'contact_data_dict': ['phone_primary', 'address_line1', 'address_line2', 
                              'city', 'state', 'postal_code', 'country']
         }
 
@@ -108,65 +116,74 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
             for field in fields:
                 if field in form_dict and form_dict[field] is not None:
                     locals()[model_dict_name][field] = form_dict[field]
+
+        # Prepare changes - collect all statements to execute
+        statements = []
         
         # Update user if data exists
         if user_data:
-            await db.execute(
+            statements.append(
                 update(User)
                 .where(User.id == user_id)
                 .values(**user_data)
             )
-            
-        # More efficient upsert using SQLAlchemy's merge
-        if profile_model_data:
-            profile_model_data['user_id'] = user_id
-            profile_instance = UserProfile(**profile_model_data)
-            await db.merge(profile_instance)
-                
-        # Upsert to UserContact
-        if contact_data:
-            contact_data['user_id'] = user_id
-            contact_instance = UserContact(**contact_data)
-            await db.merge(contact_instance)
+        
+        # Handle profile update or insert
+        if profile_data_dict:
+            if existing_profile:
+                statements.append(
+                    update(UserProfile)
+                    .where(UserProfile.user_id == user_id)
+                    .values(**profile_data_dict)
+                )
+            else:
+                profile_data_dict['user_id'] = user_id
+                new_profile = UserProfile(**profile_data_dict)
+                db.add(new_profile)
+        
+        # Handle contact update or insert
+        if contact_data_dict:
+            if existing_contact:
+                statements.append(
+                    update(UserContact)
+                    .where(UserContact.user_id == user_id)
+                    .values(**contact_data_dict)
+                )
+            else:
+                contact_data_dict['user_id'] = user_id
+                new_contact = UserContact(**contact_data_dict)
+                db.add(new_contact)
+
+        # Execute all update statements
+        for statement in statements:
+            await db.execute(statement)
 
         # Commit all changes
         await db.commit()
         
-        # Fetch updated data for response
-        updated_user_query      = select(User).where(User.id == user_id)
-        updated_profile_query   = select(UserProfile).where(UserProfile.user_id == user_id)
-        updated_contact_query   = select(UserContact).where(UserContact.user_id == user_id)
-        
-        updated_user_result     = await db.execute(updated_user_query)
-        updated_profile_result  = await db.execute(updated_profile_query)
-        updated_contact_result  = await db.execute(updated_contact_query)
-        
-        updated_user    = updated_user_result.scalars().first()
-        updated_profile = updated_profile_result.scalars().first()
-        updated_contact = updated_contact_result.scalars().first()
-        
-        # Build response data
+        # Build response data using the submitted values rather than querying again
         response_data = {
             "user_id": user_id,
-            "name": updated_user.name if updated_user else None
+            "name": user_data.get("name") or user.name
         }
         
-        if updated_profile:
+        # Add profile data to response
+        if existing_profile or profile_data_dict:
             response_data.update({
-                "date_of_birth" : updated_profile.date_of_birth,
-                "company_name"  : updated_profile.company_name
+                "date_of_birth": profile_data_dict.get("date_of_birth") or 
+                                 (existing_profile.date_of_birth if existing_profile else None),
+                "company_name": profile_data_dict.get("company_name") or 
+                                (existing_profile.company_name if existing_profile else None)
             })
-            
-        if updated_contact:
-            response_data.update({
-                "phone_primary" : updated_contact.phone_primary,
-                "address_line1" : updated_contact.address_line1,
-                "address_line2" : updated_contact.address_line2,
-                "city"          : updated_contact.city,
-                "state"         : updated_contact.state,
-                "postal_code"   : updated_contact.postal_code,
-                "country"       : updated_contact.country
-            })
+        
+        # Add contact data to response
+        if existing_contact or contact_data_dict:
+            contact_fields = ['phone_primary', 'address_line1', 'address_line2', 
+                             'city', 'state', 'postal_code', 'country']
+            for field in contact_fields:
+                response_data[field] = contact_data_dict.get(field) or (
+                    getattr(existing_contact, field) if existing_contact else None
+                )
         
         # Return success response
         return StandardResponse(
@@ -194,7 +211,7 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     profile_data = UserProfileContactForm(
-        user_id=1,
+        user_id=4,
         name="John Doe",
         date_of_birth= "1990-01-01",
         company_name="Kitsa",
