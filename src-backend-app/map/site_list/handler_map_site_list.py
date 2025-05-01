@@ -27,7 +27,7 @@ import concurrent.futures
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-# Cache to store generated tiles
+# Cache to store generated tiles - WITHOUT any user-specific data
 # Key: hash of tile coordinates and filters, Value: (tile_data, expiry_time)
 TILE_CACHE = {}
 CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
@@ -99,8 +99,6 @@ async def _generate_tile(z: int, x: int, y: int, sites):
         if getattr(site, 'recruitment_status', None):
             properties["r"] = site.recruitment_status
         
-        if getattr(site, 'is_saved', False):
-            properties["f"] = True
         
         return {
             "geometry": {
@@ -116,24 +114,26 @@ async def _generate_tile(z: int, x: int, y: int, sites):
     # Filter out None values
     features = [f for f in features_or_none if f is not None]
     
-    # Create the tile
+    # Create the tile - UPDATE: Use the new signature with default_options
     tile_data = mapbox_vector_tile.encode(
         {
             "name": "sites",
             "features": features
         },
-        quantize_bounds=mercantile.bounds(x, y, z),
-        extents=4096
+        default_options={
+            "quantize_bounds": mercantile.bounds(x, y, z),
+            "extents": 4096
+        }
     )
     
     return tile_data
 
-def _generate_cache_key(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]]) -> str:
-    """Generate a unique cache key based on tile coordinates, user_id, and filters"""
+def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]]) -> str:
+    """Generate a unique cache key based on tile coordinates and filters (NOT user_id)"""
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
-    # Combine with tile coordinates and user_id
-    key_data = f"{z}:{x}:{y}:{user_id}:{filters_str}"
+    # Combine with tile coordinates but NOT user_id
+    key_data = f"{z}:{x}:{y}:{filters_str}"
     # Create a hash for the cache key
     return hashlib.md5(key_data.encode()).hexdigest()
 
@@ -152,12 +152,85 @@ def _clean_expired_cache():
         for key in sorted_keys[:len(TILE_CACHE) - MAX_CACHE_SIZE]:
             del TILE_CACHE[key]
 
-async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> bytes:
+# Modified _get_user_saved_sites_in_bounds function using PostGIS functions
+async def _get_user_saved_sites_in_bounds(db: DBSession, user_id: int, bounds: Tuple[float, float, float, float]) -> set:
+    """Get all site IDs saved by this user within the specified bounds using spatial index"""
+    if not user_id:
+        return set()
+    
+    min_lon, min_lat, max_lon, max_lat = bounds
+    
+    try:
+        # Create a bounding box for the query using PostGIS functions with explicit ST_Contains
+        bbox_query = (
+            select(UserSavedSite.site_id)
+            .distinct()
+            .join(
+                KitsaSiteNameLocation,
+                UserSavedSite.site_id == KitsaSiteNameLocation.site_id
+            )
+            .where(
+                UserSavedSite.user_id == user_id,
+                # Use ST_Contains explicitly instead of .contains() Python method
+                func.ST_Contains(
+                    func.ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326),
+                    func.ST_SetSRID(
+                        func.ST_MakePoint(
+                            KitsaSiteNameLocation.longitude, 
+                            KitsaSiteNameLocation.latitude
+                        ), 
+                        4326
+                    )
+                )
+            )
+        )
+        
+        result = await db.execute(bbox_query)
+        return {row[0] for row in result.all()}
+    except Exception as e:
+        logger.error(f"Error fetching saved sites: {str(e)}", exc_info=True)
+        return set()
+
+async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> bytes:
+    """Apply saved site status to a tile using external saved_sites data"""
+    if not saved_sites:
+        return tile_data
+        
+    try:
+        # Use a thread from the pool for this CPU-intensive task
+        def process_tile():
+            # Decode the tile
+            decoded_tile = mapbox_vector_tile.decode(tile_data)
+            
+            # Update features with saved status
+            if 'sites' in decoded_tile:
+                for feature in decoded_tile['sites']['features']:
+                    site_id = feature['properties'].get('i')
+                    if site_id in saved_sites:
+                        feature['properties']['f'] = True
+            
+            # Re-encode the tile with updated data - Fix for the KeyError and deprecated signature
+            return mapbox_vector_tile.encode(
+                {
+                    "name": "sites",
+                    "features": decoded_tile['sites']['features']
+                },
+                default_options={"extents": 4096}
+            )
+            
+        # Run in the thread pool
+        return await asyncio.get_event_loop().run_in_executor(THREAD_POOL, process_tile)
+    except Exception as e:
+        logger.error(f"Error applying saved status to tile: {str(e)}", exc_info=True)
+        return tile_data
+
+async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> Tuple[bytes, bool]:
     """Get a tile from cache or generate it if not cached"""
     # Add logging to help debug
     logger.info(f"Getting tile z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
     
-    cache_key = _generate_cache_key(z, x, y, user_id, filters)
+    # Generate cache key WITHOUT user_id
+    cache_key = _generate_cache_key(z, x, y, filters)
     
     # Clean expired cache entries periodically
     if len(TILE_CACHE) % 100 == 0:  # Clean every 100 requests
@@ -165,58 +238,76 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
     
     # Check if the tile is in the cache and not expired
     now = datetime.now()
+    is_cache_hit = False
+    
     if cache_key in TILE_CACHE:
         tile_data, expiry = TILE_CACHE[cache_key]
         if expiry > now:
             logger.info(f"Cache hit for tile z={z}, x={x}, y={y}")
-            return tile_data
+            is_cache_hit = True
+        else:
+            logger.info(f"Cache expired for tile z={z}, x={x}, y={y}")
+    else:
+        logger.info(f"Cache miss for tile z={z}, x={x}, y={y}")
     
     # If not in cache or expired, generate the tile
-    logger.info(f"Cache miss for tile z={z}, x={x}, y={y}, generating...")
-    
-    # Get tile bounds
-    tile_bounds = mercantile.bounds(x, y, z)
-    min_lon, min_lat, max_lon, max_lat = tile_bounds
-    
-    try:
-        # Use common filter processor to query sites
-        filter_processor = SiteFilterProcessor(db)
+    if not is_cache_hit:
+        # Get tile bounds
+        tile_bounds = mercantile.bounds(x, y, z)
+        min_lon, min_lat, max_lon, max_lat = tile_bounds
         
-        # First process the filters to extract NLQ entities (only once)
-        processed_filters = await filter_processor.process_filters(filters)
-        
-        # Get the limit from processed filters safely, using 10000 as a default
-        limit = 10000
-        if processed_filters and "limit" in processed_filters:
-            limit = processed_filters["limit"]
+        try:
+            # Use common filter processor to query sites
+            filter_processor = SiteFilterProcessor(db)
             
-        # Make the query with proper error handling, using processed_filters
-        sites = await filter_processor.query_sites(
-            processed_filters=processed_filters,
-            bounds=(min_lon, min_lat, max_lon, max_lat),
-            user_id=user_id,
-            limit=limit
-        )
+            # Process the filters to extract NLQ entities (only once)
+            processed_filters = await filter_processor.process_filters(filters)
+            
+            # Get the limit from processed filters safely, using 10000 as a default
+            limit = 10000
+            if processed_filters and "limit" in processed_filters:
+                limit = processed_filters["limit"]
+                
+            # Make the query with proper error handling, using processed_filters
+            # But WITHOUT user_id for the base tile
+            sites = await filter_processor.query_sites(
+                processed_filters=processed_filters,
+                bounds=(min_lon, min_lat, max_lon, max_lat),
+                user_id=None,  # Don't include user-specific saved status in cached tile
+                limit=limit
+            )
+            
+            # Generate tile from sites
+            tile_data = await _generate_tile(z, x, y, sites)
+            
+            # Store in cache with expiry time
+            expiry_time = now + timedelta(seconds=CACHE_TTL)
+            TILE_CACHE[cache_key] = (tile_data, expiry_time)
+        except Exception as e:
+            # Log the full exception to help with debugging
+            logger.error(f"Error generating tile: {str(e)}", exc_info=True)
+            raise
+    
+    # Always apply saved status for this specific user_id
+    if user_id:
+        # Get tile bounds for the saved sites query
+        tile_bounds = mercantile.bounds(x, y, z)
         
-        # Generate tile from sites
-        tile_data = await _generate_tile(z, x, y, sites)
+        # Get saved sites for this user within the tile bounds
+        saved_sites = await _get_user_saved_sites_in_bounds(db, user_id, tile_bounds)
         
-        # Store in cache with expiry time
-        expiry_time = now + timedelta(seconds=CACHE_TTL)
-        TILE_CACHE[cache_key] = (tile_data, expiry_time)
-        
-        return tile_data
-    except Exception as e:
-        # Log the full exception to help with debugging
-        logger.error(f"Error generating tile: {str(e)}", exc_info=True)
-        raise
+        if saved_sites:
+            # Apply saved status to the tile
+            tile_data = await _apply_saved_status_to_tile(tile_data, saved_sites)
+    
+    return tile_data, is_cache_hit
 
 async def handler(form: MapSiteListForm, db: DBSession):
     """Generate a Mapbox Vector Tile (MVT) for map display with caching"""
     try:
         # Get the tile from cache or generate it
-        # Pass user_id as a separate parameter
-        tile_data = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
+        # Always applying the latest saved status for the user
+        tile_data, is_cache_hit = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
         
         # For successful vector tile generation, return binary data with appropriate headers
         return Response(
@@ -224,7 +315,7 @@ async def handler(form: MapSiteListForm, db: DBSession):
             media_type="application/x-protobuf",
             headers={
                 "Cache-Control": "public, max-age=3600",
-                "X-Cache": "HIT" if _generate_cache_key(form.z, form.x, form.y, form.user_id, form.filters) in TILE_CACHE else "MISS"
+                "X-Cache": "HIT" if is_cache_hit else "MISS"
             }
         )
     except ValueError as e:
