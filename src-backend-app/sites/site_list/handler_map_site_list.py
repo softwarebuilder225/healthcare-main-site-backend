@@ -4,7 +4,9 @@ import mapbox_vector_tile
 import math
 import hashlib
 import json
+import os
 from functools import lru_cache
+
 
 import asyncio
 from datetime import datetime, timedelta
@@ -34,7 +36,9 @@ CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
 MAX_CACHE_SIZE = 1000  # Maximum number of tiles to cache
 
 # Create a single shared thread pool at module level
-THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=12)  # Adjust based on CPU count
+MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)  # Optimal for I/O bound tasks
+THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS)
+
 
 # Pydantic model for Map Site List requests
 class MapSiteListForm(BaseModel):
@@ -346,8 +350,8 @@ if __name__ == "__main__":
         x=2,
         y=5,
         filters={
-            "nlq": "find breast cancer trials",
-            "state": "CA"
+            "conditions": "breast cancer",
+            # "state": "CA"
         }
     )
         

@@ -1,6 +1,6 @@
 import logging
 from typing     import List, Dict, Any, Optional, Tuple
-from sqlalchemy import select, func, or_, and_, cast, String
+from sqlalchemy import select, func, or_, and_, cast, String, Boolean
 
 from common.db.dependencies                     import DBSession
 from common.sqlalchemy_models.sites.site        import KitsaSite, KitsaSiteNameLocation
@@ -55,15 +55,9 @@ class SiteFilterProcessor:
             SiteStatistics.unique_sponsors_count,
             SiteStatistics.unique_conditions_count,
             SiteStatistics.total_trials_count,
+            SiteStatistics.all_conditions,
+            SiteStatistics.all_sponsors,
         ]
-        
-        # Base query joining with site location and statistics
-        base_query = (
-            select(*base_fields)
-            .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-            # Left join with SiteStatistics to ensure we get all sites even if they don't have statistics
-            .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
-        )
         
         # If user_id is present, add information about saved sites (UserSavedSite)
         if user_id:
@@ -85,6 +79,20 @@ class SiteFilterProcessor:
                         UserSavedSite.user_id == user_id
                     )
                 )
+            )
+        else:
+            # Add is_saved = False when no user_id is provided
+            base_fields = base_fields + [
+                # Include is_saved as False when no user is logged in
+                func.cast(False, Boolean).label("is_saved")
+            ]
+            
+            # Base query joining with site location and statistics
+            base_query = (
+                select(*base_fields)
+                .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
+                # Left join with SiteStatistics to ensure we get all sites even if they don't have statistics
+                .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
             )
         
         return base_query
@@ -143,47 +151,45 @@ class SiteFilterProcessor:
         if country := processed_filters.get("country"):
             query = query.filter(func.lower(KitsaSiteNameLocation.country) == country.lower())
         
-        # Apply condition filters using ilike on SiteConditions table
+        # Apply condition filters - OPTIMIZED version using a single query
         if conditions := processed_filters.get("conditions"):
-            condition_subqueries = []
+            # Create a combined subquery with all conditions at once
+            condition_filters = []
             for condition in conditions:
-                # Create a subquery for each condition
-                condition_query = (
-                    select(SiteConditions.site_id)
-                    .where(
-                        or_(
-                            SiteConditions.condition_name.ilike(f"%{condition}%"),
-                            SiteConditions.normalized_name.ilike(f"%{condition}%")
-                        )
+                condition_filters.append(
+                    or_(
+                        SiteConditions.condition_name.ilike(f"%{condition}%"),
+                        SiteConditions.normalized_name.ilike(f"%{condition}%")
                     )
+                )
+                
+            if condition_filters:
+                condition_subquery = (
+                    select(SiteConditions.site_id)
+                    .where(or_(*condition_filters))
                     .group_by(SiteConditions.site_id)
                 )
-                condition_subqueries.append(condition_query.scalar_subquery())
-            
-            # Apply each condition subquery filter
-            for subquery in condition_subqueries:
-                query = query.filter(KitsaSite.id.in_(subquery))
+                query = query.filter(KitsaSite.id.in_(condition_subquery.scalar_subquery()))
         
-        # Apply sponsor filters using ilike on SiteSponsors table
+        # Apply sponsor filters - OPTIMIZED version using a single query
         if sponsors := processed_filters.get("sponsors"):
-            sponsor_subqueries = []
+            # Create a combined subquery with all sponsors at once
+            sponsor_filters = []
             for sponsor in sponsors:
-                # Create a subquery for each sponsor
-                sponsor_query = (
-                    select(SiteSponsors.site_id)
-                    .where(
-                        or_(
-                            SiteSponsors.sponsor_name.ilike(f"%{sponsor}%"),
-                            SiteSponsors.normalized_name.ilike(f"%{sponsor}%")
-                        )
+                sponsor_filters.append(
+                    or_(
+                        SiteSponsors.sponsor_name.ilike(f"%{sponsor}%"),
+                        SiteSponsors.normalized_name.ilike(f"%{sponsor}%")
                     )
+                )
+                
+            if sponsor_filters:
+                sponsor_subquery = (
+                    select(SiteSponsors.site_id)
+                    .where(or_(*sponsor_filters))
                     .group_by(SiteSponsors.site_id)
                 )
-                sponsor_subqueries.append(sponsor_query.scalar_subquery())
-            
-            # Apply each sponsor subquery filter
-            for subquery in sponsor_subqueries:
-                query = query.filter(KitsaSite.id.in_(subquery))
+                query = query.filter(KitsaSite.id.in_(sponsor_subquery.scalar_subquery()))
                 
         # Additional filters can be added here
         # For example, filtering by recruitment status
@@ -285,12 +291,15 @@ class SiteFilterProcessor:
         return result.all()
     
     async def count_filtered_sites(self, 
-                                  processed_filters: Optional[Dict[str, Any]] = None,
-                                  bounds: Optional[Tuple[float, float, float, float]] = None) -> int:
-        """Get total count of sites matching filters for pagination"""
-        # Start with a base query for the sites we want to count
+                                processed_filters: Optional[Dict[str, Any]] = None,
+                                bounds: Optional[Tuple[float, float, float, float]] = None) -> int:
+        """Get total count of sites matching filters for pagination using window functions"""
+        # Start with a base query that includes a window function for counting
         base_query = (
-            select(func.count(func.distinct(KitsaSite.id)))
+            select(
+                KitsaSite.id,
+                func.count().over().label('total_count')
+            )
             .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
             .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
         )
@@ -303,6 +312,12 @@ class SiteFilterProcessor:
         # Apply filters to base query
         base_query = await self.apply_filters(base_query, processed_filters)
         
-        # Execute the count query directly
+        # Limit to just one row since we're using a window function for the count
+        base_query = base_query.limit(1)
+        
+        # Execute the query and extract the count
         result = await self.db.execute(base_query)
-        return result.scalar_one()
+        row = result.first()
+        
+        # Return 0 if no results, otherwise return the total_count from the window function
+        return row.total_count if row else 0
