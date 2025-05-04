@@ -69,6 +69,8 @@ class SiteResponse(BaseModel):
     unique_conditions_count : Optional[int] = None
     total_trials_count      : Optional[int] = None
     is_saved                : Optional[bool] = None
+    all_sponsors            : Optional[List[str]] = None
+    all_conditions          : Optional[List[str]] = None
     
 class SiteListResponse(BaseModel):
     """Response model for the site list endpoint"""
@@ -138,6 +140,9 @@ async def handler(form: SiteListForm, db: DBSession):
                 "unique_sponsors_count"     : site.unique_sponsors_count,
                 "unique_conditions_count"   : site.unique_conditions_count,
                 "total_trials_count"        : site.total_trials_count,
+                "is_saved"                  : site.is_saved,
+                "all_sponsors"              : site.all_sponsors,
+                "all_conditions"            : site.all_conditions,
             }
            
                 
@@ -172,10 +177,10 @@ if __name__ == "__main__":
     initialize_llm_config()
 
     request = SiteListForm(
-        user_id=1,
+        user_id=None,
         filters={
-            "nlq": "Show sites recruiting for breast cancer trials from pfizer in minnesota, united states",
-            # "conditions": ["breast cancer"],
+            # "nlq": "Show sites recruiting for breast cancer trials from pfizer in minnesota, united states",
+            "conditions": ["breast cancer"],
             # "sponsors": ["Pfizer"],
             # "state": "CA"
         },

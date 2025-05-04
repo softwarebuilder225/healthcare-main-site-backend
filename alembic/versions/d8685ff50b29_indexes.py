@@ -10,7 +10,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import text
-from common.utils.utils_alembic import create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints, create_postgis_location_index
+from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints, 
+                                        create_postgis_location_index, create_lower_index_if_not_exists)
 
 
 # revision identifiers, used by Alembic.
@@ -80,6 +81,13 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
     create_index_if_not_exists('idx_sites_organization_id', 'sites', ['organization_id'], 'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
+    create_index_if_not_exists('idx_site_locations_lat_lon'         , 'site_locations'  , ['latitude', 'longitude'] , 'sites')
+    create_lower_index_if_not_exists('idx_site_locations_city'      , 'site_locations'  , 'city'                    , 'sites')
+    create_lower_index_if_not_exists('idx_site_locations_state'     , 'site_locations'  , 'state'                   , 'sites')
+    create_lower_index_if_not_exists('idx_site_locations_zip'       , 'site_locations'  , 'zip'                     , 'sites')
+    create_lower_index_if_not_exists('idx_site_locations_country'   , 'site_locations'  , 'country'                 , 'sites')
+
+
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_capabilities'              ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_staff_members'             ,'sites')
