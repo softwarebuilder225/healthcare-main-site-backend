@@ -62,10 +62,12 @@ def upgrade() -> None:
     
         # Sponsor statistics
         sa.Column('unique_sponsors_count'       , sa.Integer(), default=0, nullable=True),
+        sa.Column('all_sponsors'                , sa.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('top_sponsors_manual'         , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     
         # Condition statistics  
         sa.Column('unique_conditions_count'     , sa.Integer(), default=0, nullable=True),
+        sa.Column('all_conditions'              , sa.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('top_conditions_manual'       , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
 
         # Performance metrics   
