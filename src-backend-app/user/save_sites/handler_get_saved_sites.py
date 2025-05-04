@@ -150,8 +150,8 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                         "total_trials_count"        : saved_site.site.statistics.total_trials_count if saved_site.site and saved_site.site.statistics else None,
                         "unique_sponsors_count"     : saved_site.site.statistics.unique_sponsors_count if saved_site.site and saved_site.site.statistics else None,
                         "unique_conditions_count"   : saved_site.site.statistics.unique_conditions_count if saved_site.site and saved_site.site.statistics else None,
-                        "conditions"                : list(set([item["condition_name"] for item in saved_site.site.statistics.top_conditions_manual])) if saved_site.site and saved_site.site.statistics and saved_site.site.statistics.top_conditions_manual else [],
-                        "sponsors"                  : list(set([item["sponsor_name"] for item in saved_site.site.statistics.top_sponsors_manual])) if saved_site.site and saved_site.site.statistics and saved_site.site.statistics.top_sponsors_manual else [],
+                        "conditions"                : saved_site.site.statistics.all_conditions if saved_site.site and saved_site.site.statistics else None,
+                        "sponsors"                  : saved_site.site.statistics.all_sponsors if saved_site.site and saved_site.site.statistics else None,
                         "total_patients"            : saved_site.site.statistics.total_patients_manual if saved_site.site and saved_site.site.statistics else None
                     } if saved_site.site else None
                 },
