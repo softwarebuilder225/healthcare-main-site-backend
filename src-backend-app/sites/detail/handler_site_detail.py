@@ -119,6 +119,7 @@ class ClinicalTrialResponse(BaseModel):
     sponsors: Optional[List[str]] = None
     central_contacts: Optional[List[CentralContactResponse]] = None
     investigators: Optional[List[FacilityInvestigatorResponse]] = None
+    facility_contacts: Optional[List[SiteContactResponse]] = None  # Add facility contacts here
 
 
 class SiteDetailResponse(BaseModel):
@@ -129,6 +130,7 @@ class SiteDetailResponse(BaseModel):
     website_url: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
+    site_contacts: List[SiteContactResponse] = None
     
     # Related Information
     locations: List[SiteLocationResponse] = []
@@ -146,8 +148,6 @@ class SiteDetailResponse(BaseModel):
     # Clinical Trials
     clinical_trials: List[ClinicalTrialResponse] = []
     
-    # Site Contacts from CTGov
-    contacts: List[SiteContactResponse] = []
 
 
 async def handler(request: SiteDetailRequest, db: DBSession):
@@ -171,13 +171,13 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             website_url=site.website_url,
             phone=site.phone,
             email=site.email,
+            site_contacts=[],
             locations=[],
             capabilities=[],
             staff_members=[],
             media=[],
             therapeutic_areas=[],
             clinical_trials=[],
-            contacts=[]
         )
         
         # 2. Site Locations
@@ -365,7 +365,11 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                         ))
                     
                     # Get facility investigators for this study
+                    investigators_list = []
+                    facility_contacts_list = []  # Create a list for facility contacts
+                    
                     for facility_id in ctgov_facility_ids:
+                        # Get investigators
                         investigators_query = (
                             select(FacilityInvestigators)
                             .where(
@@ -376,11 +380,30 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                         investigators_result = await db.execute(investigators_query)
                         investigators = investigators_result.scalars().all()
                         
-                        investigators_list = []
                         for investigator in investigators:
                             investigators_list.append(FacilityInvestigatorResponse(
                                 role=investigator.role,
                                 name=investigator.name
+                            ))
+                        
+                        # Get facility contacts for this study/facility
+                        contacts_query = (
+                            select(FacilityContacts)
+                            .where(
+                                FacilityContacts.facility_id == facility_id,
+                                FacilityContacts.nct_id == study.nct_id  # If this column exists
+                            )
+                        )
+                        contacts_result = await db.execute(contacts_query)
+                        contacts = contacts_result.scalars().all()
+                        
+                        for contact in contacts:
+                            facility_contacts_list.append(SiteContactResponse(
+                                contact_type=contact.contact_type,
+                                name=contact.name,
+                                email=contact.email,
+                                phone=contact.phone,
+                                phone_extension=contact.phone_extension
                             ))
                     
                     # Create the clinical trial response
@@ -396,28 +419,12 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                         conditions=conditions,
                         sponsors=sponsors,
                         central_contacts=central_contacts_list,
-                        investigators=investigators_list
+                        investigators=investigators_list,
+                        facility_contacts=facility_contacts_list
                     )
                     
                     response.clinical_trials.append(trial_response)
             
-            # 10. Site Contacts from CTGov
-            for facility_id in ctgov_facility_ids:
-                contacts_query = (
-                    select(FacilityContacts)
-                    .where(FacilityContacts.facility_id == facility_id)
-                )
-                contacts_result = await db.execute(contacts_query)
-                contacts = contacts_result.scalars().all()
-                
-                for contact in contacts:
-                    response.contacts.append(SiteContactResponse(
-                        contact_type=contact.contact_type,
-                        name=contact.name,
-                        email=contact.email,
-                        phone=contact.phone,
-                        phone_extension=contact.phone_extension
-                    ))
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -438,7 +445,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        site_id="KS-07EE6170"
+        site_id="KS-9D5B1087"
     )
     
     result = test_handler(handler, request, stage='dev')
