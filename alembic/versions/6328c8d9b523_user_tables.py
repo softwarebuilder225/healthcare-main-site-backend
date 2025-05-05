@@ -134,8 +134,31 @@ def upgrade() -> None:
     ],
         schema='users'
     )
+    
+    # Create password reset tokens table
+    create_table_safely('password_reset_tokens',
+    [
+        sa.Column('id'          , sa.BigInteger()               , autoincrement=True, nullable=False),
+        sa.Column('user_id'     , sa.BigInteger()               , nullable=False),
+        sa.Column('token'       , sa.String(255)                , nullable=False),
+        sa.Column('expires_at'  , sa.DateTime(timezone=True)    , nullable=False),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('token', name='uq_users_password_reset_tokens'),
+        sa.UniqueConstraint('user_id', name='uq_users_password_reset_tokens_user_id')
+    ],
+        schema='users'
+    )
+    
 
 def downgrade():
+    op.drop_table('password_reset_tokens', schema='users')
     op.drop_table('oauth_state', schema='users')
     op.drop_table('verification_tokens', schema='users')
     op.drop_table('sessions', schema='users')
