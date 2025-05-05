@@ -96,8 +96,8 @@ if __name__ == "__main__":
 
     request = LoginRequest(
         email="rohit@kitsa.ai",
-        password="xxxxxx"
+        password="newPassword123"
     )
         
-    result = test_handler(handler, request, stage='stg')
+    result = test_handler(handler, request, stage='dev')
     print(result)

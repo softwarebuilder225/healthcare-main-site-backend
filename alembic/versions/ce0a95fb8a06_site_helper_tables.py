@@ -30,8 +30,8 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
-        sa.Column('condition_name', sa.String(255), nullable=False, index=True),
-        sa.Column('normalized_name', sa.String(255), nullable=False, index=True),
+        sa.Column('condition_name', sa.String(255), nullable=False),
+        sa.Column('normalized_name', sa.String(255), nullable=False),
         sa.Column('trial_count', sa.Integer(), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -51,8 +51,8 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
-        sa.Column('sponsor_name', sa.String(255), nullable=False, index=True),
-        sa.Column('normalized_name', sa.String(255), nullable=False, index=True),
+        sa.Column('sponsor_name', sa.String(255), nullable=False),
+        sa.Column('normalized_name', sa.String(255), nullable=False),
         sa.Column('agency_class', sa.String(50), nullable=True),
         sa.Column('trial_count', sa.Integer(), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

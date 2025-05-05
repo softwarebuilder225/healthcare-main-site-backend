@@ -46,6 +46,8 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'oauth_state'                    , 'users')
     create_index_if_not_exists('idx_users_oauth_state_expires', 'oauth_state', ['expires'], 'users')
 
+    create_indexes_for_unique_constraints(list_uq_idx, 'password_reset_tokens'          , 'users')
+
     create_indexes_for_unique_constraints(list_uq_idx, 'user_profile'                   , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'user_contact'                   , 'users')
 
@@ -108,6 +110,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_form_templates_category', 'form_templates', ['category']    ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'form_sections'                          ,'sites')
     create_index_if_not_exists('idx_form_sections_name', 'form_sections', ['name']              ,'sites')
+    create_index_if_not_exists('idx_form_sections_template_id', 'form_sections', ['template_id'],'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'form_fields'                            ,'sites')
     create_index_if_not_exists('idx_form_fields_field_type', 'form_fields', ['field_type']      ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'form_submissions'                       ,'sites')
@@ -115,6 +118,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_form_submissions_user_id', 'form_submissions', ['user_id']  ,'sites')
     create_index_if_not_exists('idx_form_submissions_status', 'form_submissions', ['status']    ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'form_submission_values'                 ,'sites')
+    create_index_if_not_exists('idx_form_submission_values_field_key', 'form_submission_values', ['field_key']    ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'form_attachments'                       ,'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_submitted_forms'                   ,'sites')
