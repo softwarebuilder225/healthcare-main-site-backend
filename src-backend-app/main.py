@@ -10,15 +10,24 @@ from user.user_routes                   import user_router
 from sites.site_routes                  import sites_router
 from website_util.website_util_routes   import website_util_router
 
-
 from common.db.lifecycle                import lifespan as db_lifespan  # Your existing DB lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
 from common.llm.config                  import initialize_llm_config
-
+from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
+from common.utils.config_settings        import get_settings
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# Get application settings
+settings = get_settings()
+
+# Initialize Sentry with environment from settings
+initialize_fastapi_backend_sentry(
+    env=settings.STAGE, 
+    traces_sample_rate=1.0 if settings.STAGE == "development" else 0.2
+)
 
 # Combined lifespan manager
 @asynccontextmanager
