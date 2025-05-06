@@ -23,11 +23,15 @@ logger = logging.getLogger(__name__)
 # Get application settings
 settings = get_settings()
 
-# Initialize Sentry with environment from settings
-initialize_fastapi_backend_sentry(
-    env=settings.STAGE, 
-    traces_sample_rate=1.0 if settings.STAGE == "development" else 0.2
-)
+# Initialize Sentry with environment from settings only if not running locally
+if not settings.RUN_LOCAL:
+    logger.info(f"Initializing Sentry in {settings.STAGE} environment")
+    initialize_fastapi_backend_sentry(
+        env=settings.STAGE, 
+        traces_sample_rate=1.0 if settings.STAGE == "development" else 0.2
+    )
+else:
+    logger.info("Skipping Sentry initialization in local development mode")
 
 # Combined lifespan manager
 @asynccontextmanager
