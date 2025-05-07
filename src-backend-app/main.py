@@ -112,7 +112,7 @@ if __name__ == "__main__":
         host="0.0.0.0", 
         port=8000, 
         reload=True,
-        timeout_keep_alive=65,  # Increased from default 5s to allow longer queries
-        limit_concurrency=100,  # Limit concurrent connections to prevent overloading DB
-        backlog=100             # Connection queue size
+        timeout_keep_alive=30,  # Increased from default 5s to allow longer queries
+        limit_concurrency=150,  # Limit concurrent connections to prevent overloading DB
+        backlog=200             # Connection queue size
     )
