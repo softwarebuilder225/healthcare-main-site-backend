@@ -267,8 +267,8 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             # Process the filters to extract NLQ entities (only once)
             processed_filters = await filter_processor.process_filters(filters)
             
-            # Get the limit from processed filters safely, using 10000 as a default
-            limit = 10000
+            # Get the limit from processed filters safely, using 500 as a default
+            limit = 500
             if processed_filters and "limit" in processed_filters:
                 limit = processed_filters["limit"]
                 
