@@ -18,6 +18,7 @@ from common.sqlalchemy_models.ctgov_clone import (
     Studies, Facilities, FacilityContacts, FacilityInvestigators,
     Conditions, Sponsors, CentralContacts
 )
+from common.sqlalchemy_models.sites.helpers import SiteConditions, SiteSponsors
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -138,6 +139,8 @@ class SiteDetailResponse(BaseModel):
     staff_members: List[SiteStaffMemberResponse] = []
     media: List[SiteMediaResponse] = []
     therapeutic_areas: List[TherapeuticAreaResponse] = []
+    all_conditions: Optional[List[Dict[str, Any]]] = None
+    all_sponsors: Optional[List[Dict[str, Any]]] = None
     
     # Operational Info
     operational_info: Optional[Dict[str, Any]] = None
@@ -177,6 +180,8 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             staff_members=[],
             media=[],
             therapeutic_areas=[],
+            all_conditions=[],
+            all_sponsors=[],
             clinical_trials=[],
         )
         
@@ -253,6 +258,23 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                 years_experience=site_ta.years_experience,
                 trial_count=site_ta.trial_count
             ))
+
+        #7 Conditions and Sponsors
+        all_conditions_query = (
+            select(SiteConditions.condition_name, SiteConditions.trial_count)
+            .where(SiteConditions.site_id == site.id)
+        )
+        all_conditions_result = await db.execute(all_conditions_query)
+        all_conditions = all_conditions_result.all()
+        response.all_conditions = [{"condition_name": condition_name, "trial_count": trial_count} for condition_name, trial_count in all_conditions]
+
+        all_sponsors_query = (
+            select(SiteSponsors.sponsor_name, SiteSponsors.trial_count)
+            .where(SiteSponsors.site_id == site.id)
+        )
+        all_sponsors_result = await db.execute(all_sponsors_query)
+        all_sponsors = all_sponsors_result.all()
+        response.all_sponsors = [{"sponser_name": sponser_name, "trial_count": trial_count} for sponser_name, trial_count in all_sponsors]
         
         # 7. Site Operational Info
         operational_query = select(SiteOperationalInfo).where(SiteOperationalInfo.site_id == site.id)
