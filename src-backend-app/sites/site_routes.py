@@ -10,9 +10,10 @@ from common.models.api_models   import StandardResponse, ResponseStatus
 
 
 # Import handlers
-from sites.site_list.handler_map_site_list   import handler as handler_map_site_list, MapSiteListForm
-from sites.site_list.handler_site_list       import handler as handler_site_list, SiteListForm
-from sites.detail.handler_site_detail        import handler as handler_site_detail, SiteDetailRequest
+from sites.site_list.handler_map_site_list          import handler as handler_map_site_list, MapSiteListForm
+from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
+from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
+from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
 
 # Create router with prefix and tag
 sites_router = APIRouter()
@@ -134,6 +135,42 @@ async def get_site_list_table(
     # Call the handler
     return await handler_site_list(form, db)
 
+
+# Featured Sites Route
+@sites_router.get("/featured_sites", summary="Get Featured Sites")
+async def get_featured_sites(
+    user_id         : UserID,
+    db              : DBSession,
+    feature_type    : Optional[str] = Query(None, description="Type of featured site (standard, spotlight, partner, etc.)"),
+    is_active       : Optional[bool] = Query(True, description="Whether to return only active featured sites"),
+    page            : int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit           : int = Query(10, ge=1, le=50, description="Number of results per page"),
+    sort_by         : Optional[str] = Query("display_order", description="Field to sort by"),
+    sort_dir        : Optional[str] = Query("asc", description="Sort direction (asc or desc)")
+):
+    """
+    Get a list of featured sites with optional filtering by feature type and active status.
+    
+    - **feature_type**: Optional filter for specific feature types (standard, spotlight, partner)
+    - **is_active**: Whether to return only active featured sites
+    - **page/limit**: Pagination controls
+    - **sort_by/sort_dir**: Sorting controls (defaults to display_order ascending)
+    """
+    # Create the request form
+    form = FeaturedSitesForm(
+        user_id=user_id,
+        feature_type=feature_type,
+        is_active=is_active,
+        pagination = {
+            "page"      : page,
+            "limit"     : limit,
+            "sort_by"   : sort_by,
+            "sort_dir"  : sort_dir
+        }
+    )
+    
+    # Call the handler
+    return await handler_featured_sites(form, db)
 
 
 # Site Detail Route

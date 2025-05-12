@@ -100,6 +100,7 @@ dd49a787896e - User Saved Sites
 887bacbb266e - Site Metrics
 ce0a95fb8a06 - Site Helper Tables
 
+4e46e3d94715 - Queries
 d8685ff50b29 - Indexes
 
 ## 4. Locally Test Python Code
