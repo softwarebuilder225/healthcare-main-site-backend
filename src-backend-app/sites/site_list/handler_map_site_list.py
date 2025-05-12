@@ -350,6 +350,7 @@ if __name__ == "__main__":
         x=2,
         y=5,
         filters={
+            "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             "conditions": "breast cancer",
             # "state": "CA"
         }

@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: ce0a95fb8a06
+Revises: 4e46e3d94715
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = 'ce0a95fb8a06'
+down_revision: Union[str, None] = '4e46e3d94715'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -69,6 +69,9 @@ def upgrade() -> None:
 
 
     create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tag_association'     , 'users')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'queries'              , 'kitsa')
+    create_indexes_for_unique_constraints(list_uq_idx, 'query_feedback'       , 'kitsa')
 
 
     # --------------------------------------------

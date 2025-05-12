@@ -1,4 +1,5 @@
 import logging
+import os
 from typing     import List, Dict, Any, Optional, Tuple
 from sqlalchemy import select, func, or_, and_, cast, String, Boolean
 
@@ -8,7 +9,7 @@ from common.sqlalchemy_models.sites.metrics     import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
 from common.sqlalchemy_models.sites.helpers     import SiteConditions, SiteSponsors
 
-from sites.site_list.entity_extraction            import extract_nlq_entities
+from common.nlq.entity_extraction               import extract_nlq_entities, get_or_create_nlq_result
 
 logger = logging.getLogger(__name__)
 
@@ -19,19 +20,39 @@ class SiteFilterProcessor:
         self.db = db
         self.processed_filters = None  # Add this to store processed filters
     
-    async def extract_nlq_entities(self, nlq_text: str) -> Dict[str, Any]:
+    async def run_extract_nlq_entities(self, nlq_text: str) -> Dict[str, Any]:
         """
-        Extract entities from natural language query using a language model
+        Extract entities from natural language query using cached results or LLM
         Returns extracted condition and sponsor names
         """
-       
         logger.info(f"Processing NLQ: {nlq_text}")
         
-        # Use the external LLM entity extraction function
-        extracted = await extract_nlq_entities(nlq_text)
+        # Get the model name from environment or use default
+        model_name = os.environ.get("WEBSITE_MAP_NLQ_LLM_MODEL", "groq/llama3-70b-8192")
         
-        logger.info(f"Extracted entities from NLQ: {extracted}")
-        return extracted
+        # Get cache duration from environment or use default (14 days)
+        cache_days = int(os.environ.get("NLQ_CACHE_DAYS", "14"))
+        
+        # Use the central extract_nlq_entities function with database caching
+        try:
+            extracted = await extract_nlq_entities(
+                nlq_text, 
+                db=self.db,  # Pass the DB session for caching
+                model_name=model_name,
+                cache_days=cache_days
+            )
+            logger.info(f"Extracted entities from NLQ: {extracted}")
+            return extracted
+        except Exception as e:
+            logger.error(f"Error in NLQ extraction: {str(e)}", exc_info=True)
+            # Fallback to direct LLM call if there's an error with caching
+            extracted = await extract_nlq_entities(
+                nlq_text,
+                db=None,  # No DB caching in fallback
+                model_name=model_name
+            )
+            logger.info(f"Fallback extraction from NLQ: {extracted}")
+            return extracted
     
     async def build_base_query(self, user_id: Optional[int] = None):
         """Build the base query with site information and statistics"""
@@ -118,18 +139,42 @@ class SiteFilterProcessor:
         # Process NLQ and convert it to structured filters
         if nlq := processed.get("nlq"):
             # Extract entities from natural language query
-            extracted = await self.extract_nlq_entities(nlq)
+            extracted = await self.run_extract_nlq_entities(nlq)
             
             # Add extracted conditions and sponsors to the filters
             if "conditions" in extracted:
-                if "conditions" not in processed:
+                # Convert conditions to list if it's a string
+                if "conditions" in processed:
+                    if isinstance(processed["conditions"], str):
+                        processed["conditions"] = [processed["conditions"]]
+                else:
                     processed["conditions"] = []
+                
+                # Now safely extend the list
                 processed["conditions"].extend(extracted.get("conditions", []))
                 
             if "sponsors" in extracted:
-                if "sponsors" not in processed:
+                # Convert sponsors to list if it's a string
+                if "sponsors" in processed:
+                    if isinstance(processed["sponsors"], str):
+                        processed["sponsors"] = [processed["sponsors"]]
+                else:
                     processed["sponsors"] = []
+                
+                # Now safely extend the list
                 processed["sponsors"].extend(extracted.get("sponsors", []))
+            
+            # Copy over additional location-related fields
+            location_fields = ["city", "state", "zip", "country"]
+            for field in location_fields:
+                if field in extracted and extracted[field] is not None:
+                    processed[field] = extracted[field]
+        
+        # Also ensure that conditions and sponsors are always lists for other filters
+        if "conditions" in processed and isinstance(processed["conditions"], str):
+            processed["conditions"] = [processed["conditions"]]
+        if "sponsors" in processed and isinstance(processed["sponsors"], str):
+            processed["sponsors"] = [processed["sponsors"]]
         
         return processed
         
@@ -140,16 +185,16 @@ class SiteFilterProcessor:
         
         # Apply location filters - make them case insensitive
         if state := processed_filters.get("state"):
-            query = query.filter(func.lower(KitsaSiteNameLocation.state) == state.lower())
+            query = query.filter(func.lower(KitsaSiteNameLocation.state) == func.lower(state))
         
         if city := processed_filters.get("city"):
-            query = query.filter(func.lower(KitsaSiteNameLocation.city) == city.lower())
+            query = query.filter(func.lower(KitsaSiteNameLocation.city) == func.lower(city))
             
         if zip_code := processed_filters.get("zip"):
-            query = query.filter(func.lower(KitsaSiteNameLocation.zip) == zip_code.lower())
+            query = query.filter(func.lower(KitsaSiteNameLocation.zip) == func.lower(zip_code))
 
         if country := processed_filters.get("country"):
-            query = query.filter(func.lower(KitsaSiteNameLocation.country) == country.lower())
+            query = query.filter(func.lower(KitsaSiteNameLocation.country) == func.lower(country))
         
         # Apply condition filters - OPTIMIZED version using a single query
         if conditions := processed_filters.get("conditions"):
