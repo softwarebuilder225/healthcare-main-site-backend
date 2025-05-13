@@ -29,12 +29,14 @@ async def get_site_list(
     z: int = Path(..., ge=0, le=22), 
     x: int = Path(..., ge=0), 
     y: int = Path(..., ge=0),
-    nlq         : Optional[str] = Query(None),
-    conditions  : Optional[str] = Query(None),
-    study_phase : Optional[str] = Query(None),
-    state       : Optional[str] = Query(None),
-    city        : Optional[str] = Query(None),
-    limit       : Optional[int] = Query(10000, ge=1, le=10000)
+    nlq                     : Optional[str] = Query(None),
+    conditions              : Optional[str] = Query(None),
+    sponsors                : Optional[str] = Query(None),
+    recruit_status          : Optional[str] = Query(None),
+    study_phase             : Optional[str] = Query(None),
+    state                   : Optional[str] = Query(None),
+    city                    : Optional[str] = Query(None),
+    limit                   : Optional[int] = Query(10000, ge=1, le=10000)
 ):
     """
     Get a vector tile for the requested map coordinates
@@ -43,6 +45,8 @@ async def get_site_list(
     - **x**: Tile X coordinate
     - **y**: Tile Y coordinate
     - **conditions**: Optional search query
+    - **sponsors**: Optional sponsor filter
+    - **recruit_status**: Optional trial recruitment status filter
     - **state**: Optional state filter
     - **city**: Optional city filter
     - **limit**: Maximum number of results
@@ -53,6 +57,10 @@ async def get_site_list(
         filters["nlq"] = nlq
     if conditions:
         filters["conditions"] = conditions
+    if sponsors:
+        filters["sponsors"] = sponsors
+    if recruit_status:
+        filters["recruit_status"] = recruit_status
     if study_phase:
         filters["study_phase"] = study_phase
     if state:
@@ -68,20 +76,20 @@ async def get_site_list(
 
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
 async def get_site_list_table(
-    user_id: UserID,
-    db: DBSession,
-    nlq: Optional[str] = Query(None, description="Natural language query for filtering sites"),
-    conditions: Optional[List[str]] = Query(None, description="List of medical conditions to filter by"),
-    sponsors: Optional[List[str]] = Query(None, description="List of sponsors to filter by"),
-    state: Optional[str] = Query(None, description="State/province to filter by"),
-    city: Optional[str] = Query(None, description="City to filter by"),
-    zip: Optional[str] = Query(None, description="ZIP/postal code to filter by"),
-    country: Optional[str] = Query(None, description="Country to filter by"),
-    recruitment_status: Optional[str] = Query(None, description="Recruitment status to filter by"),
-    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
-    limit: int = Query(20, ge=1, le=100, description="Number of results per page"),
-    sort_by: Optional[str] = Query("name", description="Field to sort by"),
-    sort_dir: Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
+    user_id                 : UserID,
+    db                      : DBSession,
+    nlq                     : Optional[str] = Query(None, description="Natural language query for filtering sites"),
+    conditions              : Optional[List[str]] = Query(None, description="List of medical conditions to filter by"),
+    sponsors                : Optional[List[str]] = Query(None, description="List of sponsors to filter by"),
+    recruit_status          : Optional[str] = Query(None, description="Trial recruitment status to filter by"),
+    state                   : Optional[str] = Query(None, description="State/province to filter by"),
+    city                    : Optional[str] = Query(None, description="City to filter by"),
+    zip                     : Optional[str] = Query(None, description="ZIP/postal code to filter by"),
+    country                 : Optional[str] = Query(None, description="Country to filter by"),
+    page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
+    sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
+    sort_dir                : Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
     z: Optional[int] = Query(None, ge=0, le=22, description="Optional map zoom level"),
     x: Optional[int] = Query(None, ge=0, description="Optional map tile X coordinate"),
     y: Optional[int] = Query(None, ge=0, description="Optional map tile Y coordinate")
@@ -92,8 +100,8 @@ async def get_site_list_table(
     - **nlq**: Natural language query (e.g., "breast cancer trials from Pfizer")
     - **conditions**: List of specific medical conditions
     - **sponsors**: List of trial sponsors
+    - **recruit_status**: Recruitment status of the trial
     - **state/city/zip/country**: Location filters
-    - **recruitment_status**: Filter by site recruitment status
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls
     - **z/x/y**: Optional map tile coordinates for geographic filtering
@@ -106,6 +114,8 @@ async def get_site_list_table(
         filters["conditions"] = conditions
     if sponsors:
         filters["sponsors"] = sponsors
+    if recruit_status:
+        filters["recruit_status"] = recruit_status
     if state:
         filters["state"] = state
     if city:
@@ -114,8 +124,6 @@ async def get_site_list_table(
         filters["zip"] = zip
     if country:
         filters["country"] = country
-    if recruitment_status:
-        filters["recruitment_status"] = recruitment_status
     
     # Create the request form
     form = SiteListForm(

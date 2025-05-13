@@ -62,7 +62,6 @@ class FeaturedSiteResponse(BaseModel):
     custom_image_url: Optional[str] = None
     is_active: bool
     is_saved: Optional[bool] = None
-    recruitment_status: Optional[str] = None
     recruiting_trials_count: Optional[int] = None
     unique_sponsors_count: Optional[int] = None
     unique_conditions_count: Optional[int] = None
@@ -104,7 +103,6 @@ async def build_base_query(user_id: Optional[int] = None):
         FeaturedSite.custom_image_url,
         FeaturedSite.is_active,
         # Include site statistics
-        SiteStatistics.recruitment_status,
         SiteStatistics.recruiting_trials_count,
         SiteStatistics.unique_sponsors_count,
         SiteStatistics.unique_conditions_count,

@@ -71,7 +71,6 @@ class SiteFilterProcessor:
             KitsaSiteNameLocation.latitude,
             KitsaSiteNameLocation.longitude,
             # Include the statistics we need
-            SiteStatistics.recruitment_status,
             SiteStatistics.recruiting_trials_count,
             SiteStatistics.unique_sponsors_count,
             SiteStatistics.unique_conditions_count,
@@ -238,8 +237,6 @@ class SiteFilterProcessor:
                 
         # Additional filters can be added here
         # For example, filtering by recruitment status
-        if recruitment_status := processed_filters.get("recruitment_status"):
-            query = query.filter(SiteStatistics.recruitment_status == recruitment_status)
         
         return query
     
