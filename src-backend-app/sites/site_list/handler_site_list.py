@@ -6,7 +6,7 @@ from fastapi import Depends
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 
-from sites.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
+from sites.site_list.query_site import SiteFilterProcessor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -32,7 +32,7 @@ class SiteListForm(BaseModel):
                     "nlq": "find sites for breast cancer", 
                     "conditions": ["breast cancer"],
                     "sponsors": ["Pfizer"],
-                    "recruit_status": "recruiting",
+                    "recruit_status": "RECRUITING",
                     "state": "CA",
                     "city": "San Francisco",
                     "zip": "94103",
@@ -167,7 +167,7 @@ async def handler(form: SiteListForm, db: DBSession):
             message =   "Sites retrieved successfully",
             data    =   {
                 **response.model_dump(),
-                "filters": processed_filters  # Include all filters (renamed from processed_filters) in the response
+                "filters": processed_filters
             }
         )
         
@@ -187,7 +187,8 @@ if __name__ == "__main__":
     request = SiteListForm(
         user_id=None,
         filters={
-             "nlq": "Show sites recruiting for breast cancer trials from pfizer",
+            #  "nlq": "Show sites recruiting for breast cancer trials from pfizer",
+            "recruit_status": "RECRUITING",
             # "conditions": ["breast cancer"],
             # "sponsors": ["Pfizer"],
             # "state": "CA"

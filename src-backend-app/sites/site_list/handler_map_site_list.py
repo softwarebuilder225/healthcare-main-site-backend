@@ -22,7 +22,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite
-from sites.site_list.query_site import SiteFilterProcessor  # Import the shared filtering module
+from sites.site_list.query_site import SiteFilterProcessor
 
 import concurrent.futures
 
@@ -56,9 +56,10 @@ class MapSiteListForm(BaseModel):
                 "x": 512,
                 "y": 512,
                 "filters": {
-                    "nlq": "find sites for breast cancer", 
+                    "nlq": "find sites recruiting for breast cancer", 
                     "conditions": ["breast cancer"],
                     "sponsors": ["Pfizer"],
+                    "recruit_status": "RECRUITING",
                     "state": "CA",
                     "city": "San Francisco",
                 }
@@ -141,7 +142,7 @@ def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]
 def _clean_expired_cache():
     """Remove expired entries from the cache"""
     now = datetime.now()
-    expired_keys = [k for k, (_, expiry) in TILE_CACHE.items() if expiry < now]
+    expired_keys = [k for k, (_, expiry, _) in TILE_CACHE.items() if expiry < now]
     for key in expired_keys:
         del TILE_CACHE[key]
     
@@ -319,14 +320,29 @@ async def handler(form: MapSiteListForm, db: DBSession):
         tile_data, is_cache_hit, processed_filters = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
         
         # For successful vector tile generation, return binary data with appropriate headers
+        response_headers = {
+            "Cache-Control": "public, max-age=3600",
+            "X-Cache": "HIT" if is_cache_hit else "MISS"
+        }
+        
+        # Add processed filters and valid recruitment statuses as headers if possible
+        if processed_filters:
+            try:
+                # Limit header size by only including key filter information
+                compact_filters = {k: v for k, v in processed_filters.items() 
+                                 if k in ['recruit_status', 'conditions', 'sponsors', 'city', 'state']}
+                filters_json = json.dumps(compact_filters)
+                
+                # Truncate if too long (HTTP headers have size limits)
+                if len(filters_json) < 4000:  # Keep under typical header size limits
+                    response_headers["X-Filters"] = filters_json
+            except:
+                pass
+            
         return Response(
             content=tile_data,
             media_type="application/x-protobuf",
-            headers={
-                "Cache-Control": "public, max-age=3600",
-                "X-Cache": "HIT" if is_cache_hit else "MISS",
-                "X-Filters": json.dumps(processed_filters)  # Include processed filters as a header
-            }
+            headers=response_headers
         )
     except ValueError as e:
         # For validation errors, return a StandardResponse
@@ -358,9 +374,9 @@ if __name__ == "__main__":
         x=2,
         y=5,
         filters={
-            "nlq": "Show sites recruiting for breast cancer trials from pfizer",
-            "conditions": "breast cancer",
-            # "state": "CA"
+            # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
+            # "conditions": "breast cancer",
+            "recruit_status": "RECRUITING"
         }
     )
         

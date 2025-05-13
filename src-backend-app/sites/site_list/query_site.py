@@ -4,14 +4,28 @@ from typing     import List, Dict, Any, Optional, Tuple
 from sqlalchemy import select, func, or_, and_, cast, String, Boolean
 
 from common.db.dependencies                     import DBSession
-from common.sqlalchemy_models.sites.site        import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.site        import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping
 from common.sqlalchemy_models.sites.metrics     import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
 from common.sqlalchemy_models.sites.helpers     import SiteConditions, SiteSponsors
+from common.sqlalchemy_models.ctgov_clone       import Facilities  # Added import for Facilities model
 
 from common.nlq.entity_extraction               import extract_nlq_entities, get_or_create_nlq_result
 
 logger = logging.getLogger(__name__)
+
+# Define valid recruitment status values
+VALID_RECRUITMENT_STATUSES = [
+    "TERMINATED",
+    "WITHDRAWN",
+    "ENROLLING_BY_INVITATION",
+    "RECRUITING",
+    "ACTIVE_NOT_RECRUITING",
+    "SUSPENDED", 
+    "COMPLETED",
+    "AVAILABLE",
+    "NOT_YET_RECRUITING"
+]
 
 class SiteFilterProcessor:
     """Common class to process filters for site queries for both map and list views"""
@@ -142,7 +156,7 @@ class SiteFilterProcessor:
             extracted = await self.run_extract_nlq_entities(nlq)
             
             # Add extracted conditions and sponsors to the filters
-            if "conditions" in extracted:
+            if "conditions" in extracted and extracted["conditions"] is not None:
                 # Convert conditions to list if it's a string
                 if "conditions" in processed:
                     if isinstance(processed["conditions"], str):
@@ -153,7 +167,7 @@ class SiteFilterProcessor:
                 # Now safely extend the list
                 processed["conditions"].extend(extracted.get("conditions", []))
                 
-            if "sponsors" in extracted:
+            if "sponsors" in extracted and extracted["sponsors"] is not None:
                 # Convert sponsors to list if it's a string
                 if "sponsors" in processed:
                     if isinstance(processed["sponsors"], str):
@@ -163,6 +177,13 @@ class SiteFilterProcessor:
                 
                 # Now safely extend the list
                 processed["sponsors"].extend(extracted.get("sponsors", []))
+            
+            # Extract recruitment status if present in NLQ
+            if "recruitment_status" in extracted:
+                recruit_status = extracted.get("recruitment_status")
+                if recruit_status and isinstance(recruit_status, str):
+                    # Uppercase for consistent matching
+                    processed["recruit_status"] = recruit_status.upper()
             
             # Copy over additional location-related fields
             location_fields = ["city", "state", "zip", "country"]
@@ -176,10 +197,13 @@ class SiteFilterProcessor:
         if "sponsors" in processed and isinstance(processed["sponsors"], str):
             processed["sponsors"] = [processed["sponsors"]]
         
+        if "recruit_status" in processed and processed["recruit_status"] is not None:
+            processed["recruit_status"] = processed["recruit_status"].upper()
+        
         return processed
         
     async def apply_filters(self, query, processed_filters: Optional[Dict[str, Any]] = None):
-        """Apply filters to query including location, conditions, sponsors, and NLQ"""
+        """Apply filters to query including location, conditions, sponsors, recruit status, and NLQ"""
         if not processed_filters:
             return query
         
@@ -235,10 +259,30 @@ class SiteFilterProcessor:
                     .group_by(SiteSponsors.site_id)
                 )
                 query = query.filter(KitsaSite.id.in_(sponsor_subquery.scalar_subquery()))
-                
-        # Additional filters can be added here
-        # For example, filtering by recruitment status
         
+        # Apply recruitment status filter - NEW
+        if recruit_status := processed_filters.get("recruit_status"):
+            # Validate recruitment status
+            if recruit_status.upper() in VALID_RECRUITMENT_STATUSES:
+                # Create subquery to find sites with specified recruitment status
+                recruit_subquery = (
+                    select(KitsaCtGovSiteMapping.site_id)
+                    .join(
+                        Facilities, 
+                        KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id
+                    )
+                    .where(
+                        # Case-insensitive comparison
+                        func.upper(Facilities.status) == recruit_status.upper()
+                    )
+                    .group_by(KitsaCtGovSiteMapping.site_id)
+                )
+                
+                # Apply the filter to the main query
+                query = query.filter(KitsaSite.id.in_(recruit_subquery.scalar_subquery()))
+            else:
+                logger.warning(f"Invalid recruitment status filter: {recruit_status}")
+                
         return query
     
     async def apply_pagination(self, query, page: int = 0, limit: int = 20):
