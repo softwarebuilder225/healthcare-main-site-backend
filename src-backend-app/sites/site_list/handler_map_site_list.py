@@ -225,8 +225,8 @@ async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> byt
         logger.error(f"Error applying saved status to tile: {str(e)}", exc_info=True)
         return tile_data
 
-async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> Tuple[bytes, bool]:
-    """Get a tile from cache or generate it if not cached"""
+async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> Tuple[bytes, bool, Dict[str, Any]]:
+    """Get a tile from cache or generate it if not cached, returns (tile_data, is_cache_hit, processed_filters)"""
     # Add logging to help debug
     logger.info(f"Getting tile z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
     
@@ -240,9 +240,10 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
     # Check if the tile is in the cache and not expired
     now = datetime.now()
     is_cache_hit = False
+    processed_filters = None
     
     if cache_key in TILE_CACHE:
-        tile_data, expiry = TILE_CACHE[cache_key]
+        tile_data, expiry, processed_filters = TILE_CACHE[cache_key]
         if expiry > now:
             logger.info(f"Cache hit for tile z={z}, x={x}, y={y}")
             is_cache_hit = True
@@ -264,6 +265,12 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             # Process the filters to extract NLQ entities (only once)
             processed_filters = await filter_processor.process_filters(filters)
             
+            # Add tile coordinates to processed_filters
+            processed_filters = processed_filters or {}
+            processed_filters["z"] = z
+            processed_filters["x"] = x
+            processed_filters["y"] = y
+            
             # Get the limit from processed filters safely, using 500 as a default
             limit = 500
             if processed_filters and "limit" in processed_filters:
@@ -281,9 +288,9 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             # Generate tile from sites
             tile_data = await _generate_tile(z, x, y, sites)
             
-            # Store in cache with expiry time
+            # Store in cache with expiry time and processed filters
             expiry_time = now + timedelta(seconds=CACHE_TTL)
-            TILE_CACHE[cache_key] = (tile_data, expiry_time)
+            TILE_CACHE[cache_key] = (tile_data, expiry_time, processed_filters)
         except Exception as e:
             # Log the full exception to help with debugging
             logger.error(f"Error generating tile: {str(e)}", exc_info=True)
@@ -301,14 +308,15 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             # Apply saved status to the tile
             tile_data = await _apply_saved_status_to_tile(tile_data, saved_sites)
     
-    return tile_data, is_cache_hit
+    return tile_data, is_cache_hit, processed_filters
 
 async def handler(form: MapSiteListForm, db: DBSession):
     """Generate a Mapbox Vector Tile (MVT) for map display with caching"""
     try:
         # Get the tile from cache or generate it
         # Always applying the latest saved status for the user
-        tile_data, is_cache_hit = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
+        # Note: Now also returns processed_filters
+        tile_data, is_cache_hit, processed_filters = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
         
         # For successful vector tile generation, return binary data with appropriate headers
         return Response(
@@ -316,7 +324,8 @@ async def handler(form: MapSiteListForm, db: DBSession):
             media_type="application/x-protobuf",
             headers={
                 "Cache-Control": "public, max-age=3600",
-                "X-Cache": "HIT" if is_cache_hit else "MISS"
+                "X-Cache": "HIT" if is_cache_hit else "MISS",
+                "X-Filters": json.dumps(processed_filters)  # Include processed filters as a header
             }
         )
     except ValueError as e:
@@ -325,7 +334,9 @@ async def handler(form: MapSiteListForm, db: DBSession):
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message=f"Invalid parameters for vector tile: {str(e)}",
-            data=None
+            data={
+                "filters": processed_filters if 'processed_filters' in locals() else None
+            }
         )
     except Exception as e:
         # For unexpected errors, return a StandardResponse

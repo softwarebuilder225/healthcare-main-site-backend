@@ -87,6 +87,13 @@ async def handler(form: SiteListForm, db: DBSession):
         # Process filters once (this will extract NLQ entities)
         processed_filters = await filter_processor.process_filters(form.filters)
         
+        # Add tile coordinates to processed_filters if provided
+        if form.z is not None and form.x is not None and form.y is not None:
+            processed_filters = processed_filters or {}
+            processed_filters["z"] = form.z
+            processed_filters["x"] = form.x
+            processed_filters["y"] = form.y
+            
         # Prepare bounds from tile coordinates if provided
         bounds = None
         if form.z is not None and form.x is not None and form.y is not None:
@@ -158,7 +165,10 @@ async def handler(form: SiteListForm, db: DBSession):
         return StandardResponse(
             status  =   ResponseStatus.SUCCESS,
             message =   "Sites retrieved successfully",
-            data    =   response.model_dump()
+            data    =   {
+                **response.model_dump(),
+                "filters": processed_filters  # Include all filters (renamed from processed_filters) in the response
+            }
         )
         
     except Exception as e:
