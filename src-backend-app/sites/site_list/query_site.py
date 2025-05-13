@@ -61,6 +61,7 @@ class SiteFilterProcessor:
         base_fields = [
             KitsaSite.id,
             KitsaSite.kitsa_id,
+            KitsaSite.profile_id,
             KitsaSiteNameLocation.id.label('location_id'),
             KitsaSiteNameLocation.name,
             KitsaSiteNameLocation.address,
