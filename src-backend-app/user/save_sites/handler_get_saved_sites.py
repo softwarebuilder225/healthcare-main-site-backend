@@ -145,7 +145,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                         "hours_of_operation": primary_location.hours_of_operation if primary_location else None
                     } if primary_location else None,
                     "statistics": {
-                        "recruitment_status"        : saved_site.site.statistics.recruitment_status if saved_site.site and saved_site.site.statistics else None,
                         "active_trials_count"       : saved_site.site.statistics.active_trials_count if saved_site.site and saved_site.site.statistics else None,
                         "total_trials_count"        : saved_site.site.statistics.total_trials_count if saved_site.site and saved_site.site.statistics else None,
                         "unique_sponsors_count"     : saved_site.site.statistics.unique_sponsors_count if saved_site.site and saved_site.site.statistics else None,

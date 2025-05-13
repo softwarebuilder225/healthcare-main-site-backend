@@ -32,11 +32,11 @@ class SiteListForm(BaseModel):
                     "nlq": "find sites for breast cancer", 
                     "conditions": ["breast cancer"],
                     "sponsors": ["Pfizer"],
+                    "recruit_status": "recruiting",
                     "state": "CA",
                     "city": "San Francisco",
                     "zip": "94103",
                     "country": "USA",
-                    "recruitment_status": "recruiting"
                 },
                 "pagination": {
                     "page": 1,
@@ -63,7 +63,6 @@ class SiteResponse(BaseModel):
     country                 : Optional[str] = None
     latitude                : Optional[float] = None
     longitude               : Optional[float] = None
-    recruitment_status      : Optional[str] = None
     recruiting_trials_count : Optional[int] = None
     unique_sponsors_count   : Optional[int] = None
     unique_conditions_count : Optional[int] = None
@@ -135,7 +134,6 @@ async def handler(form: SiteListForm, db: DBSession):
                 "country"   : site.country,
                 "latitude"  : float(site.latitude) if site.latitude else None,
                 "longitude"                 : float(site.longitude) if site.longitude else None,
-                "recruitment_status"        : site.recruitment_status,
                 "recruiting_trials_count"   : site.recruiting_trials_count,
                 "unique_sponsors_count"     : site.unique_sponsors_count,
                 "unique_conditions_count"   : site.unique_conditions_count,

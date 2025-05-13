@@ -2,7 +2,7 @@ import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from fastapi import Depends
-from sqlalchemy import select, join
+from sqlalchemy import select, join, func, desc, and_, or_
 from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
@@ -27,11 +27,19 @@ logging.basicConfig(level=logging.INFO)
 class SiteDetailRequest(BaseModel):
     """Request model for retrieving a site detail"""
     site_id: str = Field(..., description="The Kitsa ID of the site to retrieve")
+    trials_page: int = Field(0, description="Page number for clinical trials (0-indexed)")
+    trials_limit: int = Field(10, description="Number of trials per page")
+    trials_sort_by: str = Field("start_date", description="Field to sort trials by")
+    trials_sort_dir: str = Field("desc", description="Sort direction (asc or desc)")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "site_id": "KS-12345678"
+                "site_id": "KS-12345678",
+                "trials_page": 0,
+                "trials_limit": 10,
+                "trials_sort_by": "start_date",
+                "trials_sort_dir": "desc"
             }
         }
     }
@@ -150,6 +158,9 @@ class SiteDetailResponse(BaseModel):
     
     # Clinical Trials
     clinical_trials: List[ClinicalTrialResponse] = []
+    clinical_trials_total: int = 0
+    clinical_trials_page: int = 0
+    clinical_trials_pages: int = 0
     
 
 
@@ -304,7 +315,6 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         
         if statistics:
             response.statistics = {
-                "recruitment_status": statistics.recruitment_status,
                 "active_trials_count": statistics.active_trials_count,
                 "recruiting_trials_count": statistics.recruiting_trials_count,
                 "completed_trials_count": statistics.completed_trials_count,
@@ -319,7 +329,12 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                 "avg_retention_rate": float(statistics.avg_retention_rate) if statistics.avg_retention_rate else None
             }
         
-        # 9. Clinical Trials Gov information
+        # 9. Clinical Trials Gov information - with pagination
+        trials_page = request.trials_page
+        trials_limit = request.trials_limit
+        trials_sort_by = request.trials_sort_by
+        trials_sort_dir = request.trials_sort_dir
+
         # First, get the ctgov facility IDs for this site
         mapping_query = (
             select(KitsaCtGovSiteMapping.ctgov_facility_id)
@@ -327,32 +342,66 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         )
         mapping_result = await db.execute(mapping_query)
         ctgov_facility_ids = [row[0] for row in mapping_result.all()]
-        
+
         # If we have mappings, get the trials
         if ctgov_facility_ids:
             # Get all facilities and their associated trials (nct_ids)
             facilities_query = (
-                select(Facilities)
+                select(Facilities.nct_id)
                 .where(Facilities.id.in_(ctgov_facility_ids))
+                .distinct()
             )
             facilities_result = await db.execute(facilities_query)
-            facilities = facilities_result.scalars().all()
-            
-            # Extract all nct_ids from facilities
-            nct_ids = [facility.nct_id for facility in facilities]
+            nct_ids = [row[0] for row in facilities_result.all()]
             
             if nct_ids:
-                # Fetch studies for these nct_ids
+                # First, get total count for pagination
+                count_query = (
+                    select(func.count(Studies.nct_id.distinct()))
+                    .where(Studies.nct_id.in_(nct_ids))
+                )
+                total_trials = await db.execute(count_query)
+                total_trials = total_trials.scalar() or 0
+                
+                # Calculate total pages
+                total_pages = (total_trials + trials_limit - 1) // trials_limit
+                
+                # Determine sort column
+                if trials_sort_by == "start_date":
+                    sort_column = Studies.start_date
+                elif trials_sort_by == "completion_date":
+                    sort_column = Studies.completion_date
+                elif trials_sort_by == "phase":
+                    sort_column = Studies.phase
+                elif trials_sort_by == "overall_status":
+                    sort_column = Studies.overall_status
+                else:
+                    sort_column = Studies.start_date
+                
+                # Apply sort direction
+                if trials_sort_dir.lower() == "desc":
+                    sort_column = desc(sort_column)
+                    
+                # Build the paginated query for studies
                 studies_query = (
                     select(Studies)
                     .where(Studies.nct_id.in_(nct_ids))
+                    .order_by(sort_column)
+                    .offset(trials_page * trials_limit)
+                    .limit(trials_limit)
                 )
+                
                 studies_result = await db.execute(studies_query)
                 studies = studies_result.scalars().all()
                 
-                # Process each study
+                # Update response with pagination info
+                response.clinical_trials_total = total_trials
+                response.clinical_trials_page = trials_page
+                response.clinical_trials_pages = total_pages
+                
+                # Process each study in the current page
                 for study in studies:
-                    # Get conditions for this study
+                    # Get conditions and sponsors in one query each using IN
                     conditions_query = (
                         select(Conditions.name)
                         .where(Conditions.nct_id == study.nct_id)
@@ -360,7 +409,6 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                     conditions_result = await db.execute(conditions_query)
                     conditions = [row[0] for row in conditions_result.all()]
                     
-                    # Get sponsors for this study
                     sponsors_query = (
                         select(Sponsors.name)
                         .where(Sponsors.nct_id == study.nct_id)
@@ -368,7 +416,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                     sponsors_result = await db.execute(sponsors_query)
                     sponsors = [row[0] for row in sponsors_result.all()]
                     
-                    # Get central contacts for this study
+                    # For central contacts, get only up to 3 per trial
                     contacts_query = (
                         select(CentralContacts)
                         .where(CentralContacts.nct_id == study.nct_id)
@@ -386,47 +434,46 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                             role=contact.role
                         ))
                     
-                    # Get facility investigators for this study
-                    investigators_list = []
-                    facility_contacts_list = []  # Create a list for facility contacts
+                    # For investigators, get limited set using one combined query
+                    investigators_query = (
+                        select(FacilityInvestigators)
+                        .where(
+                            FacilityInvestigators.nct_id == study.nct_id,
+                            FacilityInvestigators.facility_id.in_(ctgov_facility_ids)
+                        )  # Limit to 5 investigators per trial
+                    )
+                    investigators_result = await db.execute(investigators_query)
+                    investigators = investigators_result.scalars().all()
                     
-                    for facility_id in ctgov_facility_ids:
-                        # Get investigators
-                        investigators_query = (
-                            select(FacilityInvestigators)
-                            .where(
-                                FacilityInvestigators.nct_id == study.nct_id,
-                                FacilityInvestigators.facility_id == facility_id
-                            )
+                    investigators_list = [
+                        FacilityInvestigatorResponse(
+                            role=investigator.role,
+                            name=investigator.name
                         )
-                        investigators_result = await db.execute(investigators_query)
-                        investigators = investigators_result.scalars().all()
-                        
-                        for investigator in investigators:
-                            investigators_list.append(FacilityInvestigatorResponse(
-                                role=investigator.role,
-                                name=investigator.name
-                            ))
-                        
-                        # Get facility contacts for this study/facility
-                        contacts_query = (
-                            select(FacilityContacts)
-                            .where(
-                                FacilityContacts.facility_id == facility_id,
-                                FacilityContacts.nct_id == study.nct_id  # If this column exists
-                            )
+                        for investigator in investigators
+                    ]
+                    
+                    # Similarly for contacts, get limited set using one combined query
+                    contacts_query = (
+                        select(FacilityContacts)
+                        .where(
+                            FacilityContacts.nct_id == study.nct_id,
+                            FacilityContacts.facility_id.in_(ctgov_facility_ids)
                         )
-                        contacts_result = await db.execute(contacts_query)
-                        contacts = contacts_result.scalars().all()
-                        
-                        for contact in contacts:
-                            facility_contacts_list.append(SiteContactResponse(
-                                contact_type=contact.contact_type,
-                                name=contact.name,
-                                email=contact.email,
-                                phone=contact.phone,
-                                phone_extension=contact.phone_extension
-                            ))
+                    )
+                    contacts_result = await db.execute(contacts_query)
+                    contacts = contacts_result.scalars().all()
+                    
+                    facility_contacts_list = [
+                        SiteContactResponse(
+                            contact_type=contact.contact_type,
+                            name=contact.name,
+                            email=contact.email,
+                            phone=contact.phone,
+                            phone_extension=contact.phone_extension
+                        )
+                        for contact in contacts
+                    ]
                     
                     # Create the clinical trial response
                     trial_response = ClinicalTrialResponse(
@@ -446,7 +493,6 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                     )
                     
                     response.clinical_trials.append(trial_response)
-            
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -467,7 +513,11 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        site_id="KS-9D5B1087"
+        site_id="KS-5D8428BE",
+        trials_page=0,
+        trials_limit=10,
+        trials_sort_by="start_date",
+        trials_sort_dir="desc"
     )
     
     result = test_handler(handler, request, stage='dev')

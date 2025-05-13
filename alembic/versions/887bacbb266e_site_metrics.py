@@ -54,7 +54,6 @@ def upgrade() -> None:
         sa.Column('site_id'                     , sa.BigInteger(), nullable=False),
 
         # Trial statistics
-        sa.Column('recruitment_status'          , sa.String(100)         , nullable=True),
         sa.Column('active_trials_count'         , sa.Integer(), default=0, nullable=True),
         sa.Column('recruiting_trials_count'     , sa.Integer(), default=0, nullable=True),
         sa.Column('completed_trials_count'      , sa.Integer(), default=0, nullable=True),

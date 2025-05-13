@@ -61,7 +61,6 @@ class MapSiteListForm(BaseModel):
                     "sponsors": ["Pfizer"],
                     "state": "CA",
                     "city": "San Francisco",
-                    "recruitment_status": "recruiting"
                 }
             }
         }
@@ -99,10 +98,6 @@ async def _generate_tile(z: int, x: int, y: int, sites):
         
         if any(stats):
             properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
-        
-        if getattr(site, 'recruitment_status', None):
-            properties["r"] = site.recruitment_status
-        
         
         return {
             "geometry": {
