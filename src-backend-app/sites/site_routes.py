@@ -186,13 +186,13 @@ async def get_featured_sites(
 async def site_detail(
     user_id: UserID,
     db: DBSession,
-    site_id: str = Query(..., description="Kitsa ID of the Site to retrieve details for")
+    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
 ):
     """
     Get comprehensive information about a specific site including locations, capabilities,
     staff, therapeutic areas, operational info, statistics, and clinical trials.
     
-    - **site_id**: The Kitsa ID of the site to retrieve detailed information for
+    - **profile_id**: The Profile ID of the site to retrieve detailed information for
     """
-    request = SiteDetailRequest(site_id=site_id)
+    request = SiteDetailRequest(profile_id=profile_id)
     return await handler_site_detail(request, db)
