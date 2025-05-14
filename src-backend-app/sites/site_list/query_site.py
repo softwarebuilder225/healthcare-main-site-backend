@@ -74,7 +74,6 @@ class SiteFilterProcessor:
         # Start with fields common to both map and list views
         base_fields = [
             KitsaSite.id,
-            KitsaSite.kitsa_id,
             KitsaSite.profile_id,
             KitsaSiteNameLocation.id.label('location_id'),
             KitsaSiteNameLocation.name,

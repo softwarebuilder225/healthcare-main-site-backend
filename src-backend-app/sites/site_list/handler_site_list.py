@@ -54,7 +54,7 @@ class SiteListForm(BaseModel):
 class SiteResponse(BaseModel):
     """Response model for a single site"""
     id                      : int
-    kitsa_id                : str
+    profile_id              : str
     name                    : str
     address                 : Optional[str] = None
     city                    : Optional[str] = None
@@ -131,15 +131,15 @@ async def handler(form: SiteListForm, db: DBSession):
         for site in sites:
             # Convert SQLAlchemy model to Pydantic model
             site_data = {
-                "id"        : site.id,
-                "kitsa_id"  : site.kitsa_id,
-                "name"      : site.name,
-                "address"   : site.address,
-                "city"      : site.city,
-                "state"     : site.state,
-                "zip"       : site.zip,
-                "country"   : site.country,
-                "latitude"  : float(site.latitude) if site.latitude else None,
+                "id"         : site.id,
+                "profile_id" : site.profile_id,
+                "name"       : site.name,
+                "address"    : site.address,
+                "city"       : site.city,
+                "state"      : site.state,
+                "zip"        : site.zip,
+                "country"    : site.country,
+                "latitude"   : float(site.latitude) if site.latitude else None,
                 "longitude"                 : float(site.longitude) if site.longitude else None,
                 "recruiting_trials_count"   : site.recruiting_trials_count,
                 "unique_sponsors_count"     : site.unique_sponsors_count,
