@@ -44,7 +44,7 @@ class FeaturedSitesForm(BaseModel):
 class FeaturedSiteResponse(BaseModel):
     """Response model for a single featured site"""
     id: int
-    kitsa_id: str
+    profile_id: str
     name: str
     address: Optional[str] = None
     city: Optional[str] = None
@@ -85,7 +85,7 @@ async def build_base_query(user_id: Optional[int] = None):
     # Start with fields common to both with and without user
     base_fields = [
         KitsaSite.id,
-        KitsaSite.kitsa_id,
+        KitsaSite.profile_id,
         KitsaSiteNameLocation.name,
         KitsaSiteNameLocation.address,
         KitsaSiteNameLocation.city,

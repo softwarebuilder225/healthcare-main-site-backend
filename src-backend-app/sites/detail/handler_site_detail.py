@@ -26,7 +26,7 @@ logging.basicConfig(level=logging.INFO)
 
 class SiteDetailRequest(BaseModel):
     """Request model for retrieving a site detail"""
-    site_id: str = Field(..., description="The Kitsa ID of the site to retrieve")
+    profile_id: str = Field(..., description="The Profile ID of the site to retrieve")
     trials_page: int = Field(0, description="Page number for clinical trials (0-indexed)")
     trials_limit: int = Field(10, description="Number of trials per page")
     trials_sort_by: str = Field("start_date", description="Field to sort trials by")
@@ -35,7 +35,7 @@ class SiteDetailRequest(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "site_id": "KS-12345678",
+                "profile_id": "84009-meridian-lincoln-nebraska-707545",
                 "trials_page": 0,
                 "trials_limit": 10,
                 "trials_sort_by": "start_date",
@@ -134,7 +134,6 @@ class ClinicalTrialResponse(BaseModel):
 class SiteDetailResponse(BaseModel):
     """Response model for the site detail endpoint"""
     # Site Details
-    kitsa_id: str
     profile_id: str
     website_url: Optional[str] = None
     phone: Optional[str] = None
@@ -166,21 +165,20 @@ class SiteDetailResponse(BaseModel):
 
 async def handler(request: SiteDetailRequest, db: DBSession):
     try:
-        # Query the site by kitsa_id
-        query = select(KitsaSite).where(KitsaSite.kitsa_id == request.site_id)
+        # Query the site by profile_id
+        query = select(KitsaSite).where(KitsaSite.profile_id == request.profile_id)
         result = await db.execute(query)
         site = result.scalars().first()
         
         if not site:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site with kitsa_id {request.site_id} not found",
+                message=f"Site with profile_id {request.profile_id} not found",
                 data=None
             )
         
         # Initialize the response with basic site details
         response = SiteDetailResponse(
-            kitsa_id=site.kitsa_id,
             profile_id=site.profile_id,
             website_url=site.website_url,
             phone=site.phone,
