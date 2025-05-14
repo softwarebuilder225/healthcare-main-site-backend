@@ -19,7 +19,7 @@ if stage == "dev":
 elif stage == "stg":
     allowed_origins = "'https://stg.kitsa.site'"
 elif stage == "prd":
-    allowed_origins = "'https://kitsa.site'"
+    allowed_origins = "'https://kitsa.com'"
 
 
 if stage in ['dev', 'stg', 'prd']:
