@@ -129,7 +129,6 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                 "site": {
                     "id": saved_site.site_id,
                     "name": site_name,
-                    "kitsa_id": saved_site.site.kitsa_id if saved_site.site else None,
                     "profile_id": saved_site.site.profile_id if saved_site.site else None,
                     "website_url": saved_site.site.website_url if saved_site.site else None,
                     "phone": saved_site.site.phone if saved_site.site else None,

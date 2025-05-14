@@ -78,8 +78,6 @@ async def _generate_tile(z: int, x: int, y: int, sites):
         properties = {}
         if site.id:
             properties["i"] = site.id
-        if site.kitsa_id:
-            properties["k"] = site.kitsa_id
         if site.profile_id:
             properties["p"] = site.profile_id
         if site.name:
