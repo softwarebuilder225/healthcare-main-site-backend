@@ -90,9 +90,10 @@ async def get_site_list_table(
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
     sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
     sort_dir                : Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
-    z: Optional[int] = Query(None, ge=0, le=22, description="Optional map zoom level"),
-    x: Optional[int] = Query(None, ge=0, description="Optional map tile X coordinate"),
-    y: Optional[int] = Query(None, ge=0, description="Optional map tile Y coordinate")
+    west                    : Optional[float] = Query(None, description="Western longitude boundary"),
+    south                   : Optional[float] = Query(None, description="Southern latitude boundary"),
+    east                    : Optional[float] = Query(None, description="Eastern longitude boundary"),
+    north                   : Optional[float] = Query(None, description="Northern latitude boundary")
 ):
     """
     Get a paginated list of sites with filtering options.
@@ -104,7 +105,7 @@ async def get_site_list_table(
     - **state/city/zip/country**: Location filters
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls
-    - **z/x/y**: Optional map tile coordinates for geographic filtering
+    - **west/south/east/north**: Map bounds for geographic filtering
     """
     # Build filters from query parameters
     filters = {}
@@ -125,6 +126,11 @@ async def get_site_list_table(
     if country:
         filters["country"] = country
     
+    # Create bounds if all coordinates are provided
+    bounds = None
+    if all(coord is not None for coord in [west, south, east, north]):
+        bounds = (west, south, east, north)
+    
     # Create the request form
     form = SiteListForm(
         user_id=user_id,
@@ -135,9 +141,7 @@ async def get_site_list_table(
             "sort_by": sort_by,
             "sort_dir": sort_dir
         },
-        z=z,
-        x=x,
-        y=y
+        bounds=bounds
     )
     
     # Call the handler
