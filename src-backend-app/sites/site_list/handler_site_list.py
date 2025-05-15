@@ -19,10 +19,11 @@ class SiteListForm(BaseModel):
     user_id: Optional[int] = Field(None, description="User ID for personalized results")
     filters: Optional[Dict[str, Any]] = Field(None, description="Filters to apply to the site list")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
-    # Optional tile coordinates to maintain consistency with map view
-    z: Optional[int] = Field(None, ge=0, le=22, description="Map zoom level (optional)")
-    x: Optional[int] = Field(None, ge=0, description="Map tile X coordinate (optional)")
-    y: Optional[int] = Field(None, ge=0, description="Map tile Y coordinate (optional)")
+    # Optional bounds parameters for geographic filtering
+    bounds: Optional[tuple[float, float, float, float]] = Field(
+        None, 
+        description="Map bounds as (west, south, east, north) coordinates"
+    )
     
     model_config = {
         "json_schema_extra": {
@@ -44,9 +45,7 @@ class SiteListForm(BaseModel):
                     "sort_by": "name",
                     "sort_dir": "asc"
                 },
-                "z": 10,
-                "x": 163,
-                "y": 395
+                "bounds": [-122.51, 37.70, -122.35, 37.81]  # San Francisco area
             }
         }
     }
@@ -87,22 +86,11 @@ async def handler(form: SiteListForm, db: DBSession):
         # Process filters once (this will extract NLQ entities)
         processed_filters = await filter_processor.process_filters(form.filters)
         
-        # Add tile coordinates to processed_filters if provided
-        if form.z is not None and form.x is not None and form.y is not None:
-            processed_filters = processed_filters or {}
-            processed_filters["z"] = form.z
-            processed_filters["x"] = form.x
-            processed_filters["y"] = form.y
-            
-        # Prepare bounds from tile coordinates if provided
-        bounds = None
-        if form.z is not None and form.x is not None and form.y is not None:
-            # Import mercantile library here to avoid unnecessary dependency in other contexts
-            import mercantile
-            tile_bounds = mercantile.bounds(form.x, form.y, form.z)
-            min_lon, min_lat, max_lon, max_lat = tile_bounds
-            bounds = (min_lon, min_lat, max_lon, max_lat)
-            logger.info(f"Using bounds from tile coordinates: {bounds}")
+        # Use bounds directly from form if provided
+        bounds = form.bounds
+        
+        if bounds:
+            logger.info(f"Using provided bounds: {bounds}")
         
         # Count total matching sites (for pagination) using processed filters and bounds
         total_sites = await filter_processor.count_filtered_sites(
