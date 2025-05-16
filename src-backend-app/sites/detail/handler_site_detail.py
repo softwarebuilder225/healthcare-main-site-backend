@@ -134,6 +134,7 @@ class ClinicalTrialResponse(BaseModel):
 class SiteDetailResponse(BaseModel):
     """Response model for the site detail endpoint"""
     # Site Details
+    site_id: int
     profile_id: str
     website_url: Optional[str] = None
     phone: Optional[str] = None
@@ -179,6 +180,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         
         # Initialize the response with basic site details
         response = SiteDetailResponse(
+            site_id=site.id,
             profile_id=site.profile_id,
             website_url=site.website_url,
             phone=site.phone,
@@ -511,7 +513,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        site_id="KS-5D8428BE",
+        profile_id="abiodun-akinwun-kansas-cit-kansas-66c6a1",
         trials_page=0,
         trials_limit=10,
         trials_sort_by="start_date",
