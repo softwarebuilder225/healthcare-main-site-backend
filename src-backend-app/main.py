@@ -42,12 +42,23 @@ async def lifespan(app: FastAPI):
         initialize_llm_config()
         logger.info("LLM configuration initialized successfully")
     except Exception as e:
-        logger.error(f"Error initializing LLM configuration: {e}", exc_info=True)
+        logger.error(f"Error initializing LLM configuration: {e}")
         # Don't raise - allow app to start even if LLM config fails
     
-    # Next, use the existing database lifespan manager
+    # Use the existing database lifespan manager
     # This properly handles DB init and cleanup without duplication
     async with db_lifespan(app):
+        # Store Redis availability in the app state
+        try:
+            from common.cache.redis_config import get_redis_client
+            redis = await get_redis_client()
+            await redis.ping()
+            app.state.redis_available = True
+            logger.info("Redis is available")
+        except Exception as e:
+            app.state.redis_available = False
+            logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
+            
         logger.info("Application startup complete")
         yield  # This yields control to FastAPI
     
