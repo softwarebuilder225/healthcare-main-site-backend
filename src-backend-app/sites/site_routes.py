@@ -7,6 +7,7 @@ import json
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_optional_user_id
 from common.models.api_models   import StandardResponse, ResponseStatus
+from common.cache.redis_dependencies import RedisSession
 
 
 # Import handlers
@@ -26,6 +27,7 @@ UserID = Annotated[int, Depends(get_optional_user_id)]
 async def get_site_list(
     user_id: UserID,
     db: DBSession,
+    redis: RedisSession,
     z: int = Path(..., ge=0, le=22), 
     x: int = Path(..., ge=0), 
     y: int = Path(..., ge=0),
@@ -71,7 +73,7 @@ async def get_site_list(
         filters["limit"] = limit
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None)
-    return await handler_map_site_list(form, db)
+    return await handler_map_site_list(form, db, redis)
 
 
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")

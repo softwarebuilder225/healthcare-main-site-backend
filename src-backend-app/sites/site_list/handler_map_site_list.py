@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from shapely.geometry import Point
 
 from common.db.dependencies import DBSession
+from common.cache.redis_dependencies import RedisSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
@@ -29,11 +30,8 @@ import concurrent.futures
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-# Cache to store generated tiles - WITHOUT any user-specific data
-# Key: hash of tile coordinates and filters, Value: (tile_data, expiry_time)
-TILE_CACHE = {}
-CACHE_TTL = 3600  # Cache lifetime in seconds (1 hour)
-MAX_CACHE_SIZE = 1000  # Maximum number of tiles to cache
+# Cache TTL in seconds (7 days)
+CACHE_TTL = 604800  # 7 days
 
 # Create a single shared thread pool at module level
 MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)  # Optimal for I/O bound tasks
@@ -133,24 +131,9 @@ def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
     # Combine with tile coordinates but NOT user_id
-    key_data = f"{z}:{x}:{y}:{filters_str}"
-    # Create a hash for the cache key
-    return hashlib.md5(key_data.encode()).hexdigest()
-
-def _clean_expired_cache():
-    """Remove expired entries from the cache"""
-    now = datetime.now()
-    expired_keys = [k for k, (_, expiry, _) in TILE_CACHE.items() if expiry < now]
-    for key in expired_keys:
-        del TILE_CACHE[key]
-    
-    # If cache is too large, remove oldest entries
-    if len(TILE_CACHE) > MAX_CACHE_SIZE:
-        # Sort by expiry time (oldest first)
-        sorted_keys = sorted(TILE_CACHE.keys(), key=lambda k: TILE_CACHE[k][1])
-        # Remove oldest entries until we're back to the maximum size
-        for key in sorted_keys[:len(TILE_CACHE) - MAX_CACHE_SIZE]:
-            del TILE_CACHE[key]
+    key_data = f"tile:{z}:{x}:{y}:{filters_str}"
+    # Return the cache key
+    return key_data
 
 # Modified _get_user_saved_sites_in_bounds function using PostGIS functions
 async def _get_user_saved_sites_in_bounds(db: DBSession, user_id: int, bounds: Tuple[float, float, float, float]) -> set:
@@ -224,34 +207,42 @@ async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> byt
         logger.error(f"Error applying saved status to tile: {str(e)}", exc_info=True)
         return tile_data
 
-async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], db: DBSession) -> Tuple[bytes, bool, Dict[str, Any]]:
-    """Get a tile from cache or generate it if not cached, returns (tile_data, is_cache_hit, processed_filters)"""
-    # Add logging to help debug
+async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], 
+                           db: DBSession, redis: RedisSession) -> Tuple[bytes, bool, Dict[str, Any]]:
+    """Get a tile from Redis cache or generate it if not cached"""
     logger.info(f"Getting tile z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
     
     # Generate cache key WITHOUT user_id
     cache_key = _generate_cache_key(z, x, y, filters)
     
-    # Clean expired cache entries periodically
-    if len(TILE_CACHE) % 100 == 0:  # Clean every 100 requests
-        _clean_expired_cache()
-    
-    # Check if the tile is in the cache and not expired
-    now = datetime.now()
+    # Check if the tile is in Redis cache
     is_cache_hit = False
     processed_filters = None
+    tile_data = None
     
-    if cache_key in TILE_CACHE:
-        tile_data, expiry, processed_filters = TILE_CACHE[cache_key]
-        if expiry > now:
+    # Try to get from cache first - but handle Redis being unavailable
+    try:
+        # Remove redundant ping - just try the get operation directly
+        cached_data = await redis.get(cache_key)
+        if cached_data:
+            # Deserialize the cached data
+            cached_dict = json.loads(cached_data)
+            tile_data = cached_dict.get('tile_data')
+            processed_filters = cached_dict.get('processed_filters')
+            
+            # The tile_data is stored as a base64 string in JSON
+            import base64
+            tile_data = base64.b64decode(tile_data)
+            
             logger.info(f"Cache hit for tile z={z}, x={x}, y={y}")
             is_cache_hit = True
         else:
-            logger.info(f"Cache expired for tile z={z}, x={x}, y={y}")
-    else:
-        logger.info(f"Cache miss for tile z={z}, x={x}, y={y}")
+            logger.info(f"Cache miss for tile z={z}, x={x}, y={y}")
+    except Exception as e:
+        # Handle Redis connection issues gracefully
+        logger.warning(f"Redis cache unavailable, falling back to direct generation: {str(e)}")
     
-    # If not in cache or expired, generate the tile
+    # If not in cache or Redis unavailable, generate the tile
     if not is_cache_hit:
         # Get tile bounds
         tile_bounds = mercantile.bounds(x, y, z)
@@ -287,16 +278,33 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             # Generate tile from sites
             tile_data = await _generate_tile(z, x, y, sites)
             
-            # Store in cache with expiry time and processed filters
-            expiry_time = now + timedelta(seconds=CACHE_TTL)
-            TILE_CACHE[cache_key] = (tile_data, expiry_time, processed_filters)
+            # Store in Redis cache with expiry time - with proper error handling
+            try:
+                # Remove redundant ping - just try the setex operation directly
+                
+                # We need to serialize the processed_filters and encode the binary tile_data for storage
+                import base64
+                cache_value = {
+                    'tile_data': base64.b64encode(tile_data).decode('utf-8'),
+                    'processed_filters': processed_filters
+                }
+                await redis.setex(
+                    cache_key,
+                    CACHE_TTL,
+                    json.dumps(cache_value)
+                )
+                logger.info(f"Stored tile in cache: {cache_key}")
+            except Exception as e:
+                # Just log the Redis error but continue - application still functions
+                logger.warning(f"Could not store tile in Redis cache: {str(e)}")
+                
         except Exception as e:
             # Log the full exception to help with debugging
             logger.error(f"Error generating tile: {str(e)}", exc_info=True)
             raise
     
     # Always apply saved status for this specific user_id
-    if user_id:
+    if user_id and tile_data:
         # Get tile bounds for the saved sites query
         tile_bounds = mercantile.bounds(x, y, z)
         
@@ -309,13 +317,14 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
     
     return tile_data, is_cache_hit, processed_filters
 
-async def handler(form: MapSiteListForm, db: DBSession):
-    """Generate a Mapbox Vector Tile (MVT) for map display with caching"""
+async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
+    """Generate a Mapbox Vector Tile (MVT) for map display with Redis caching"""
     try:
         # Get the tile from cache or generate it
         # Always applying the latest saved status for the user
-        # Note: Now also returns processed_filters
-        tile_data, is_cache_hit, processed_filters = await _get_cached_tile(form.z, form.x, form.y, form.user_id, form.filters, db)
+        tile_data, is_cache_hit, processed_filters = await _get_cached_tile(
+            form.z, form.x, form.y, form.user_id, form.filters, db, redis
+        )
         
         # For successful vector tile generation, return binary data with appropriate headers
         response_headers = {
