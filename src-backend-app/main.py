@@ -9,6 +9,7 @@ from auth.auth_routes                   import auth_router
 from user.user_routes                   import user_router
 from sites.site_routes                  import sites_router
 from website_util.website_util_routes   import website_util_router
+from organization.organization_routes   import org_router  # New organization router
 
 from common.db.lifecycle                import lifespan as db_lifespan  # Your existing DB lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -103,8 +104,7 @@ app.include_router(auth_router          , prefix="/auth", tags=["authentication"
 app.include_router(user_router          , prefix="/user", tags=["user"])
 app.include_router(sites_router         , prefix="/site" , tags=["site"])
 app.include_router(website_util_router  , prefix="/website_util", tags=["website_util"])
-
-
+app.include_router(org_router           , prefix="/organization", tags=["organization"])
 
 # Root endpoint
 @app.get("/")

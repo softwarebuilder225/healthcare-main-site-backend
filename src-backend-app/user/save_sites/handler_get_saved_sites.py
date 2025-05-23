@@ -11,6 +11,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite, SavedSiteTag, SavedSiteGroup
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
+from common.utils.pagination import create_paginated_response
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -191,10 +192,13 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         }
         
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Saved sites retrieved successfully",
-            data=response_data
+        return create_paginated_response(
+            items=sites_data,
+            total_items=total_count,
+            page=page,
+            limit=limit,
+            resource_name="saved_sites",
+            message="Saved sites retrieved successfully"
         )
         
     except SQLAlchemyError as dbe:

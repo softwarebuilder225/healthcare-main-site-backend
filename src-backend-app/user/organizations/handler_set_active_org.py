@@ -1,0 +1,117 @@
+import logging
+from fastapi import HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy.future import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import and_, update
+
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
+from common.sqlalchemy_models.user.user import User
+
+# Set up logging
+logger = logging.getLogger(__name__)
+
+# Define request model
+class SetActiveOrgForm(BaseModel):
+    """Set active organization request model"""
+    org_id: int
+    user_id: int  # Added by system, not from request
+
+
+async def handler(data: SetActiveOrgForm, db: DBSession):
+    """
+    Set a user's active organization.
+    User can only set active organization to one they are a member of.
+    """
+    try:
+        user_id = data.user_id
+        org_id = data.org_id
+        
+        # Check if user exists
+        user_query = select(User).where(User.id == user_id)
+        user_result = await db.execute(user_query)
+        user = user_result.scalars().first()
+        
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"User with ID {user_id} not found"
+            )
+        
+        # Check if organization exists
+        org_query = select(Organization).where(Organization.id == org_id)
+        org_result = await db.execute(org_query)
+        org = org_result.scalars().first()
+        
+        if not org:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Organization with ID {org_id} not found"
+            )
+        
+        # Check if user is a member of the organization
+        membership_query = select(OrganizationMember).where(
+            and_(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.org_id == org_id
+            )
+        )
+        membership_result = await db.execute(membership_query)
+        membership = membership_result.scalars().first()
+        
+        if not membership:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"You are not a member of the organization with ID {org_id}"
+            )
+        
+        # Reset is_primary flag for all user's organization memberships
+        reset_query = update(OrganizationMember).where(
+            OrganizationMember.user_id == user_id
+        ).values(is_primary=False)
+        
+        await db.execute(reset_query)
+        
+        # Set the new active organization
+        set_primary_query = update(OrganizationMember).where(
+            and_(
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.org_id == org_id
+            )
+        ).values(is_primary=True)
+        
+        await db.execute(set_primary_query)
+        await db.commit()
+        
+        # Get user's role in the organization for the response
+        role = membership.role
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Active organization set successfully",
+            data={
+                "user_id": user_id,
+                "org_id": org_id,
+                "org_name": org.name,
+                "role": role.value
+            }
+        )
+        
+    except SQLAlchemyError as dbe:
+        await db.rollback()
+        logger.error(f"Database error setting active organization: {str(dbe)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error occurred while setting active organization"
+        )
+    except Exception as e:
+        await db.rollback()
+        if isinstance(e, HTTPException):
+            raise
+        logger.error(f"Unexpected error setting active organization: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while setting active organization"
+        )
