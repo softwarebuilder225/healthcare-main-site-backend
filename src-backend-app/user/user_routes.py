@@ -1,6 +1,6 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
-from typing import Annotated
+from typing import Annotated, Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id
@@ -11,6 +11,11 @@ from user.profile.handler_put_user_profile          import handler as put_profil
 from user.save_sites.handler_get_saved_sites        import handler as get_saved_sites_handler, GetSavedSiteForm
 from user.save_sites.handler_put_saved_sites        import handler as put_saved_sites_handler, SaveSiteForm
 from user.data_deletion.handler_user_data_deletion  import handler as data_deletion_handler, UserDataDeletionForm
+
+# Import new organization-related handlers
+from user.organizations.handler_get_active_org      import handler as get_active_org_handler
+from user.organizations.handler_set_active_org      import handler as set_active_org_handler, SetActiveOrgForm
+from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +88,45 @@ async def get_saved_sites(
     )
     
     return await get_saved_sites_handler(form, db)
+
+
+# --------------------------------------
+# Organizations - Active Organization
+# --------------------------------------
+@user_router.get("/organizations/active")
+async def get_active_organization(user_id: UserID, db: DBSession):
+    """Get the user's currently active organization"""
+    return await get_active_org_handler(user_id, db)
+
+@user_router.put("/organizations/active")
+async def set_active_organization(
+    org_data: SetActiveOrgForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """Set the user's active organization"""
+    org_data.user_id = user_id
+    return await set_active_org_handler(org_data, db)
+
+@user_router.get("/organizations")
+async def get_user_organizations(
+    user_id: UserID,
+    db: DBSession,
+    name: Optional[str] = None,
+    org_type: Optional[str] = None
+):
+    """
+    Get all organizations the user is a member of
+    
+    - **name**: Filter by name (partial match)
+    - **org_type**: Filter by organization type
+    """
+    search_params = {
+        "user_id": user_id,
+        "name": name,
+        "org_type": org_type
+    }
+    return await get_user_orgs_handler(search_params, db)
 
 
 # --------------------------------------

@@ -33,7 +33,7 @@ def upgrade() -> None:
     )
     
     organization_role_type = ENUM(
-        'admin', 'member', 'viewer',
+        'superadmin', 'admin', 'member', 'viewer',
         name='organizationroletype',
         schema='users',
         create_type=False,
@@ -43,7 +43,7 @@ def upgrade() -> None:
     create_table_safely('organizations',
     [
         sa.Column('id'          , sa.BigInteger()               , autoincrement=True, nullable=False),
-        sa.Column('org_uq_id'   , sa.String(255)                , nullable=False),
+        sa.Column('org_id'      , sa.String(255)                , nullable=False),
         sa.Column('org_type'    , org_type                      , nullable=False),
         sa.Column('name'        , sa.String(255)                , nullable=False),
         sa.Column('description' , sa.Text()                     , nullable=True),
@@ -67,7 +67,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('org_uq_id', name='uq_users_orgs'),
+        sa.UniqueConstraint('org_id', name='uq_users_orgs'),
     ],
         schema='users'
     )
