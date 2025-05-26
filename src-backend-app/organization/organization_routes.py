@@ -75,9 +75,9 @@ async def get_organizations(
 
 @org_router.put("/update_org/{org_uq_id}")
 async def update_organization(
+    user_id: UserID, 
     org_uq_id: str,
     org_data: UpdateOrgForm,
-    user_id: UserID, 
     db: DBSession
 ):
     """Update an organization - requires Admin or higher in the organization"""
@@ -90,42 +90,42 @@ async def update_organization(
 # -----------------------------------------
 @org_router.post("/add_user/{org_uq_id}")
 async def add_user_to_org(
-    org_uq_id: str,
-    user_data: AddUserToOrgForm,
-    user_id: UserID, 
-    db: DBSession
+    user_id     : UserID, 
+    org_uq_id   : str,
+    user_data   : AddUserToOrgForm,
+    db          : DBSession
 ):
     """Add a user to organization - requires Admin or higher in the organization"""
     user_data.org_uq_id = org_uq_id
-    user_data.user_id = user_id
+    user_data.user_id   = user_id
     return await add_user_handler(user_data, db)
 
 @org_router.put("/update_user_role/{org_uq_id}/{target_user_id}")
 async def update_user_role(
-    org_uq_id: str,
-    target_user_id: int,
-    role_data: UpdateUserRoleForm,
-    user_id: UserID, 
-    db: DBSession
+    user_id         : UserID, 
+    org_uq_id       : str,
+    target_user_id  : int,
+    role_data       : UpdateUserRoleForm,
+    db              : DBSession
 ):
     """Update a user's role in organization - requires Admin or higher in the organization"""
-    role_data.org_uq_id = org_uq_id
-    role_data.target_user_id = target_user_id
-    role_data.updated_by_user_id = user_id
+    role_data.user_id           = user_id
+    role_data.org_uq_id         = org_uq_id
+    role_data.target_user_id    = target_user_id
     return await update_role_handler(role_data, db)
 
 @org_router.delete("/remove_user/{org_uq_id}/{target_user_id}")
 async def remove_user_from_org(
-    org_uq_id: str,
-    target_user_id: int,
-    user_id: UserID, 
-    db: DBSession
+    user_id         : UserID, 
+    org_uq_id       : str,
+    target_user_id  : int,
+    db              : DBSession
 ):
     """Remove a user from organization - requires Admin or higher in the organization"""
     removal_data = RemoveUserFromOrgForm(
-        org_uq_id=org_uq_id,
-        target_user_id=target_user_id,
-        removed_by_user_id=user_id
+        user_id         = user_id,
+        org_uq_id       = org_uq_id,
+        target_user_id  = target_user_id,
     )
     return await remove_user_handler(removal_data, db)
 
