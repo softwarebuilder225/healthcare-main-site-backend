@@ -23,7 +23,7 @@ class AddUserToOrgForm(BaseModel):
     
     # Added by system, not from request
     org_id: int = Field(None, description="Organization ID - Added by system")
-    added_by_user_id: int = Field(None, description="ID of user adding the member - Added by system")
+    user_id: int = Field(None, description="ID of user adding the member - Added by system")
     
     model_config = {
         "use_enum_values": False,
@@ -131,7 +131,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
     Only organization admins, Kitsa admins, or Kitsa superadmins can add users.
     """
     try:
-        user_id = data.added_by_user_id
+        user_id = data.user_id
         org_id = data.org_id
         
         # Check if organization exists

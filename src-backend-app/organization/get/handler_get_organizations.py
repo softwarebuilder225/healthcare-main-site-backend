@@ -22,7 +22,7 @@ logging.basicConfig(
 class GetOrganizationsForm(BaseModel):
     """Request parameters for retrieving organizations"""
     user_id     : int = Field(..., description="User ID making the request")
-    org_id      : Optional[str] = Field(None, description="Specific organization ID to fetch (partial match allowed)")
+    org_uq_id   : Optional[str] = Field(None, description="Specific organization ID to fetch (partial match allowed)")
     name        : Optional[str] = Field(None, description="Filter by name (partial match)")
     org_type    : Optional[str] = Field(None, description="Filter by organization type")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
@@ -32,7 +32,7 @@ class GetOrganizationsForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "org_id": None,
+                "org_uq_id": None,
                 "name": "Research",
                 "org_type": "SMO",
                 "page": 0,
@@ -60,8 +60,8 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
         )
     
     # Apply filters if provided
-    if form.org_id:
-        query = query.where(Organization.org_id.ilike(f"%{form.org_id}%"))
+    if form.org_uq_id:
+        query = query.where(Organization.org_uq_id.ilike(f"%{form.org_uq_id}%"))
 
     if form.name:
         query = query.where(Organization.name.ilike(f"%{form.name}%"))
@@ -89,7 +89,7 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
     for org in organizations:
         org_dict = {
             "id": org.id,
-            "org_id": org.org_id,
+            "org_uq_id": org.org_uq_id,
             "name": org.name,
             "org_type": org.org_type.value,
             "description": org.description,
@@ -190,7 +190,7 @@ if __name__ == "__main__":
     request = GetOrganizationsForm(
         user_id=5,
         name=None,
-        org_id='123',
+        org_uq_id='123',
         org_type='smo',
         page=0,  # Changed from offset to page
         limit=10
