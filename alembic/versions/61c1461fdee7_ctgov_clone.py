@@ -103,7 +103,7 @@ def upgrade():
     # Create facilities table early as it's referenced by other tables
     op.create_table(
         'facilities',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('status', sa.String()),
         sa.Column('name', sa.String()),
@@ -121,7 +121,7 @@ def upgrade():
     # Create design_groups table early as it's referenced by other tables
     op.create_table(
         'design_groups',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('group_type', sa.String()),
         sa.Column('title', sa.String()),
@@ -134,7 +134,7 @@ def upgrade():
     # Create interventions table early as it's referenced by other tables
     op.create_table(
         'interventions',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('intervention_type', sa.String()),
         sa.Column('name', sa.String()),
@@ -147,7 +147,7 @@ def upgrade():
     # Create remaining tables
     op.create_table(
         'id_information',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('id_source', sa.String()),
         sa.Column('id_value', sa.String()),
@@ -161,7 +161,7 @@ def upgrade():
     
     op.create_table(
         'keywords',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('name', sa.String()),
         sa.Column('downcase_name', sa.String()),
@@ -172,7 +172,7 @@ def upgrade():
     
     op.create_table(
         'facility_contacts',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('facility_id', sa.Integer()),
         sa.Column('contact_type', sa.String()),
@@ -188,7 +188,7 @@ def upgrade():
     
     op.create_table(
         'eligibilities',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('sampling_method', sa.String()),
         sa.Column('gender', sa.String()),
@@ -209,7 +209,7 @@ def upgrade():
     
     op.create_table(
         'design_outcomes',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('outcome_type', sa.String()),
         sa.Column('measure', sa.Text()),
@@ -223,7 +223,7 @@ def upgrade():
     
     op.create_table(
         'brief_summaries',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('description', sa.Text()),
         sa.PrimaryKeyConstraint('id'),
@@ -233,7 +233,7 @@ def upgrade():
     
     op.create_table(
         'browse_conditions',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('mesh_term', sa.String()),
         sa.Column('downcase_mesh_term', sa.String()),
@@ -245,7 +245,7 @@ def upgrade():
     
     op.create_table(
         'sponsors',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('agency_class', sa.String()),
         sa.Column('lead_or_collaborator', sa.String()),
@@ -257,7 +257,7 @@ def upgrade():
     
     op.create_table(
         'central_contacts',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('contact_type', sa.String()),
         sa.Column('name', sa.String()),
@@ -272,7 +272,7 @@ def upgrade():
     
     op.create_table(
         'browse_interventions',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('mesh_term', sa.String()),
         sa.Column('downcase_mesh_term', sa.String()),
@@ -284,7 +284,7 @@ def upgrade():
     
     op.create_table(
         'conditions',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('name', sa.String()),
         sa.Column('downcase_name', sa.String()),
@@ -295,7 +295,7 @@ def upgrade():
     
     op.create_table(
         'design_group_interventions',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('design_group_id', sa.Integer()),
         sa.Column('intervention_id', sa.Integer()),
@@ -308,7 +308,7 @@ def upgrade():
     
     op.create_table(
         'facility_investigators',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('facility_id', sa.Integer()),
         sa.Column('role', sa.String()),
@@ -321,7 +321,7 @@ def upgrade():
     
     op.create_table(
         'designs',
-        sa.Column('id', sa.Integer(), autoincrement=True),
+        sa.Column('id', sa.Integer(), autoincrement=False),
         sa.Column('nct_id', sa.String()),
         sa.Column('allocation', sa.String()),
         sa.Column('intervention_model', sa.String()),
