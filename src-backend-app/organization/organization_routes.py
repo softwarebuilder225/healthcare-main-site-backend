@@ -39,61 +39,50 @@ async def create_organization(
     org_data.user_id = user_id
     return await create_org_handler(org_data, db)
 
-@org_router.get("get_all_orgs")
+@org_router.get("get_orgs")
 async def get_organizations(
     user_id: UserID, 
     db: DBSession,
+    org_id: Optional[str] = None,
     name: Optional[str] = None,
     org_type: Optional[str] = None,
-    limit: int = 50,
-    page: int = 0  # Changed from offset to page
+    page: int = 0,
+    limit: int = 50
 ):
     """
-    Get all organizations with optional filtering
-    
+    Get organizations with optional filtering - Kitsa Admin / Super admin see all, others see their own organizations
+
+    - **user_id**: ID of the user making the request
+    - **org_id**: Filter by organization ID (partial match allowed)
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type
-    - **limit**: Max number of results to return
     - **page**: Page number (0-based)
+    - **limit**: Max number of results to return
     """
     
     # Create the form object with the request parameters
     form = GetOrganizationsForm(
-        user_id=user_id,
-        name=name,
-        org_type=org_type,
-        limit=limit,
-        page=page  # Changed from offset to page
+        user_id     = user_id,
+        org_id      = org_id,
+        name        = name,
+        org_type    = org_type,
+        page        = page,
+        limit       = limit
     )
     
     return await get_orgs_handler(form, db)
 
-@org_router.get("/{org_id}")
-async def get_organization(
-    org_id: int,
-    user_id: UserID, 
-    db: DBSession
-):
-    """Get a specific organization by ID"""
-    
-    # Create the form object with the specific org_id
-    form = GetOrganizationsForm(
-        user_id=user_id,
-        org_id=org_id
-    )
-    
-    return await get_orgs_handler(form, db)
 
-@org_router.put("/{org_id}")
+@org_router.put("/update_org/{org_id}")
 async def update_organization(
-    org_id: int,
+    org_id: str,
     org_data: UpdateOrgForm,
     user_id: UserID, 
     db: DBSession
 ):
     """Update an organization - requires Admin or higher in the organization"""
     org_data.org_id = org_id
-    org_data.updated_by_user_id = user_id
+    org_data.user_id = user_id
     return await update_org_handler(org_data, db)
 
 # -----------------------------------------
