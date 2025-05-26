@@ -17,24 +17,23 @@ logger = logging.getLogger(__name__)
 # Define update request model
 class UpdateOrgForm(BaseModel):
     """Organization update request model"""
-    name: Optional[str] = Field(None, min_length=2, max_length=255, description="Organization name")
-    description: Optional[str] = Field(None, description="Organization description")
-    website: Optional[str] = Field(None, description="Organization website URL")
-    logo_url: Optional[str] = Field(None, description="URL to organization logo")
-    
+    name        : Optional[str] = Field(None, min_length=2, max_length=255, description="Organization name")
+    description : Optional[str] = Field(None, description="Organization description")
+    website     : Optional[str] = Field(None, description="Organization website URL")
+    logo_url    : Optional[str] = Field(None, description="URL to organization logo")
+
     # Address fields
-    address1: Optional[str] = Field(None, description="Address line 1")
-    address2: Optional[str] = Field(None, description="Address line 2")
-    city: Optional[str] = Field(None, description="City")
-    state: Optional[str] = Field(None, description="State/Province")
-    postal_code: Optional[str] = Field(None, description="Postal/ZIP code")
-    country: Optional[str] = Field(None, description="Country")
-    phone: Optional[str] = Field(None, description="Contact phone number")
-    email: Optional[str] = Field(None, description="Contact email address")
+    address1    : Optional[str] = Field(None, description="Address line 1")
+    address2    : Optional[str] = Field(None, description="Address line 2")
+    city        : Optional[str] = Field(None, description="City")
+    state       : Optional[str] = Field(None, description="State/Province")
+    postal_code : Optional[str] = Field(None, description="Postal/ZIP code")
+    country     : Optional[str] = Field(None, description="Country")
+    phone       : Optional[str] = Field(None, description="Contact phone number")
+    email       : Optional[str] = Field(None, description="Contact email address")
     
-    # Added by system, not from request
-    org_id: int = Field(None, description="Organization ID to update - Added by system")
-    updated_by_user_id: int = Field(None, description="User ID making the update - Added by system")
+    user_id     : int = Field(..., description="User ID making the request - Added by system")
+    org_id      : str = Field(None, description="Organization ID to update")
     
     model_config = {
         "from_attributes": True,
@@ -63,11 +62,11 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
     Only organization admins, Kitsa admins, or Kitsa superadmins can update an organization.
     """
     try:
-        user_id = org_data.updated_by_user_id
+        user_id = org_data.user_id
         org_id = org_data.org_id
         
         # Check if organization exists
-        org_query = select(Organization).where(Organization.id == org_id)
+        org_query = select(Organization).where(Organization.org_id == org_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
         
@@ -107,7 +106,7 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
         if not has_permission:
             org_admin_query = select(OrganizationMember).where(
                 and_(
-                    OrganizationMember.org_id == org_id,
+                    OrganizationMember.org_id == org.id,
                     OrganizationMember.user_id == user_id,
                     OrganizationMember.role == OrganizationRoleType.ADMIN
                 )
@@ -125,8 +124,22 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 detail="You don't have permission to update this organization. Organization admin or Kitsa admin/superadmin role required."
             )
         
-        # Convert Pydantic model to dict, excluding unset fields and IDs
-        update_data = {k: v for k, v in org_data.model_dump(exclude={"org_id", "updated_by_user_id"}).items() if v is not None}
+        update_data = {
+            field: getattr(org_data, field) 
+            for field in ['name', 
+                          'description', 
+                          'website', 
+                          'logo_url', 
+                          'address1', 
+                          'address2', 
+                          'city', 
+                          'state', 
+                          'postal_code', 
+                          'country', 
+                          'phone', 
+                          'email']
+            if getattr(org_data, field) is not None
+        }
         
         # If there's nothing to update, return early
         if not update_data:
@@ -141,12 +154,12 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
             )
         
         # Update organization
-        update_stmt = update(Organization).where(Organization.id == org_id).values(**update_data)
+        update_stmt = update(Organization).where(Organization.org_id == org_id).values(**update_data)
         await db.execute(update_stmt)
         await db.commit()
         
         # Fetch updated organization to return in response
-        updated_org_query = select(Organization).where(Organization.id == org_id)
+        updated_org_query = select(Organization).where(Organization.org_id == org_id)
         updated_org_result = await db.execute(updated_org_query)
         updated_org = updated_org_result.scalars().first()
         
@@ -193,3 +206,27 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while updating organization"
         )
+    
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = UpdateOrgForm(
+        user_id=5,
+        org_id='demo-org-245',
+        name='Updated Organization Name',
+        description='Updated description of the organization',
+        website='https://updated-example.org',
+        logo_url='https://updated-example.org/logo.png',
+        address1='456 New Street',
+        address2='Suite 200',
+        city='San Francisco',
+        state='CA',
+        postal_code='94107',
+        country='USA',
+        phone='+19876543210',
+        email='updated@example.org'
+    )
+    
+    result = test_handler(handler, request, stage='dev')
+    print(result)
