@@ -33,7 +33,7 @@ class UpdateOrgForm(BaseModel):
     email       : Optional[str] = Field(None, description="Contact email address")
     
     user_id     : int = Field(..., description="User ID making the request - Added by system")
-    org_id      : str = Field(None, description="Organization ID to update")
+    org_uq_id   : str = Field(None, description="Organization ID to update")
     
     model_config = {
         "from_attributes": True,
@@ -62,18 +62,18 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
     Only organization admins, Kitsa admins, or Kitsa superadmins can update an organization.
     """
     try:
-        user_id = org_data.user_id
-        org_id = org_data.org_id
-        
+        user_id     = org_data.user_id
+        org_uq_id   = org_data.org_uq_id
+
         # Check if organization exists
-        org_query = select(Organization).where(Organization.org_id == org_id)
+        org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
         
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_id} not found"
+                detail=f"Organization with ID {org_uq_id} not found"
             )
         
         # Check user permissions - three cases:
@@ -154,12 +154,12 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
             )
         
         # Update organization
-        update_stmt = update(Organization).where(Organization.org_id == org_id).values(**update_data)
+        update_stmt = update(Organization).where(Organization.org_uq_id == org_uq_id).values(**update_data)
         await db.execute(update_stmt)
         await db.commit()
         
         # Fetch updated organization to return in response
-        updated_org_query = select(Organization).where(Organization.org_id == org_id)
+        updated_org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
         updated_org_result = await db.execute(updated_org_query)
         updated_org = updated_org_result.scalars().first()
         
@@ -169,7 +169,7 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
             message="Organization updated successfully",
             data={
                 "id": updated_org.id,
-                "org_id": updated_org.org_id,
+                "org_uq_id": updated_org.org_uq_id,
                 "name": updated_org.name,
                 "org_type": updated_org.org_type.value,
                 "description": updated_org.description,
@@ -213,7 +213,7 @@ if __name__ == "__main__":
 
     request = UpdateOrgForm(
         user_id=5,
-        org_id='demo-org-245',
+        org_uq_id='demo-org-245',
         name='Updated Organization Name',
         description='Updated description of the organization',
         website='https://updated-example.org',

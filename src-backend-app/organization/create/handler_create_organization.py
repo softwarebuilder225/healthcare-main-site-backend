@@ -22,7 +22,7 @@ class CreateOrgForm(BaseModel):
     user_id     : int = Field(..., description="User ID of the creator - Added by system, not from request")
     name        : str = Field(..., min_length=2, max_length=255, description="Organization name")
     org_type    : OrgType = Field(..., description="Organization type (e.g., RESEARCH, HOSPITAL, SMO)")
-    org_id      : Optional[str] = Field(None, description="Custom organization ID (UUID will be generated if not provided)")
+    org_uq_id   : Optional[str] = Field(None, description="Custom organization ID (UUID will be generated if not provided)")
     description : Optional[str] = Field(None, description="Organization description")
     website     : Optional[str] = Field(None, description="Organization website URL")
     logo_url    : Optional[str] = Field(None, description="URL to organization logo")
@@ -44,7 +44,7 @@ class CreateOrgForm(BaseModel):
             "example": {
                 "name": "Demo Organization",
                 "org_type": "RESEARCH",
-                "org_id": "demo-org-123",
+                "org_uq_id": "demo-org-123",
                 "description": "A demo research organization",
                 "website": "https://demo.org",
                 "logo_url": "https://demo.org/logo.png",
@@ -100,22 +100,22 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             )
         
         # Generate a unique ID for the organization
-        if org_data.org_id:
-            org_id = org_data.org_id
+        if org_data.org_uq_id:
+            org_uq_id = org_data.org_uq_id
             
             # Check if an organization with this ID already exists
-            existing_org_query = select(Organization).where(Organization.org_id == org_id)
+            existing_org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
             existing_org_result = await db.execute(existing_org_query)
             existing_org = existing_org_result.scalars().first()
             
             if existing_org:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Organization with ID '{org_id}' already exists"
+                    detail=f"Organization with Unique ID '{org_uq_id}' already exists"
                 )
         else:
-            org_id = str(uuid.uuid4())
-        
+            org_uq_id = str(uuid.uuid4())
+
         # Ensure org_type is properly converted to enum object
         if isinstance(org_data.org_type, str):
             try:
@@ -131,7 +131,7 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         # Create new organization
         print("Creating new organization...")
         new_org = Organization(
-            org_id      =org_id,
+            org_uq_id   =org_uq_id,
             org_type    =org_type,
             name        =org_data.name,
             description =org_data.description,
@@ -156,7 +156,7 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Organization created successfully",
             data={
-                "org_id"    : new_org.org_id,
+                "org_uq_id" : new_org.org_uq_id,
                 "name"      : new_org.name,
                 "org_type"  : new_org.org_type.value,
             }
@@ -184,7 +184,7 @@ if __name__ == "__main__":
     profile_data = CreateOrgForm(
         user_id=5,
         name="Demo Org",
-        org_id="demo-org-123",
+        org_uq_id="demo-org-789",
         org_type= 'smo',
         description="A demo organization",
         website="https://demo.org",

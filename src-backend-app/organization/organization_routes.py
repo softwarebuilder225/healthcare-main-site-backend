@@ -13,10 +13,10 @@ from organization.update.handler_update_organization    import handler as update
 from organization.users.handler_admin_update_user       import handler as admin_update_user_handler , AdminUpdateUserForm
 from organization.users.handler_get_org_users           import handler as get_users_handler
 from organization.users.handler_manage_org_users        import (
-            handler_add_user            as add_user_handler     , AddUserToOrgForm,
-            handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
-            handler_remove_user         as remove_user_handler  , RemoveUserFromOrgForm
-)
+                                                               handler_add_user            as add_user_handler     , AddUserToOrgForm,
+                                                               handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
+                                                               handler_remove_user         as remove_user_handler  , RemoveUserFromOrgForm
+                                                            )
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ async def create_organization(
 async def get_organizations(
     user_id: UserID, 
     db: DBSession,
-    org_id: Optional[str] = None,
+    org_uq_id: Optional[str] = None,
     name: Optional[str] = None,
     org_type: Optional[str] = None,
     page: int = 0,
@@ -53,7 +53,7 @@ async def get_organizations(
     Get organizations with optional filtering - Kitsa Admin / Super admin see all, others see their own organizations
 
     - **user_id**: ID of the user making the request
-    - **org_id**: Filter by organization ID (partial match allowed)
+    - **org_uq_id**: Filter by organization unique ID (partial match allowed)
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type
     - **page**: Page number (0-based)
@@ -63,7 +63,7 @@ async def get_organizations(
     # Create the form object with the request parameters
     form = GetOrganizationsForm(
         user_id     = user_id,
-        org_id      = org_id,
+        org_uq_id   = org_uq_id,
         name        = name,
         org_type    = org_type,
         page        = page,
@@ -73,57 +73,57 @@ async def get_organizations(
     return await get_orgs_handler(form, db)
 
 
-@org_router.put("/update_org/{org_id}")
+@org_router.put("/update_org/{org_uq_id}")
 async def update_organization(
-    org_id: str,
+    org_uq_id: str,
     org_data: UpdateOrgForm,
     user_id: UserID, 
     db: DBSession
 ):
     """Update an organization - requires Admin or higher in the organization"""
-    org_data.org_id = org_id
+    org_data.org_uq_id = org_uq_id
     org_data.user_id = user_id
     return await update_org_handler(org_data, db)
 
 # -----------------------------------------
 # Organization User Management
 # -----------------------------------------
-@org_router.post("/{org_id}/users")
+@org_router.post("/add_user/{org_uq_id}")
 async def add_user_to_org(
-    org_id: int,
+    org_uq_id: str,
     user_data: AddUserToOrgForm,
     user_id: UserID, 
     db: DBSession
 ):
     """Add a user to organization - requires Admin or higher in the organization"""
-    user_data.org_id = org_id
-    user_data.added_by_user_id = user_id
+    user_data.org_uq_id = org_uq_id
+    user_data.user_id = user_id
     return await add_user_handler(user_data, db)
 
-@org_router.put("/{org_id}/users/{target_user_id}")
+@org_router.put("/update_user_role/{org_uq_id}/{target_user_id}")
 async def update_user_role(
-    org_id: int,
+    org_uq_id: str,
     target_user_id: int,
     role_data: UpdateUserRoleForm,
     user_id: UserID, 
     db: DBSession
 ):
     """Update a user's role in organization - requires Admin or higher in the organization"""
-    role_data.org_id = org_id
+    role_data.org_uq_id = org_uq_id
     role_data.target_user_id = target_user_id
     role_data.updated_by_user_id = user_id
     return await update_role_handler(role_data, db)
 
-@org_router.delete("/{org_id}/users/{target_user_id}")
+@org_router.delete("/remove_user/{org_uq_id}/{target_user_id}")
 async def remove_user_from_org(
-    org_id: int,
+    org_uq_id: str,
     target_user_id: int,
     user_id: UserID, 
     db: DBSession
 ):
     """Remove a user from organization - requires Admin or higher in the organization"""
     removal_data = RemoveUserFromOrgForm(
-        org_id=org_id,
+        org_uq_id=org_uq_id,
         target_user_id=target_user_id,
         removed_by_user_id=user_id
     )
@@ -132,11 +132,11 @@ async def remove_user_from_org(
 # -----------------------------------------
 # Get all users for all organizations
 # -----------------------------------------
-@org_router.get("/users")
+@org_router.get("/get_org_users")
 async def get_all_users(
     user_id: UserID,
     db: DBSession,
-    org_id: Optional[int] = None,
+    org_uq_id: Optional[str] = None,
     role: Optional[str] = None,
     email: Optional[str] = None,
     name: Optional[str] = None,
@@ -147,8 +147,8 @@ async def get_all_users(
     Get all users across organizations with optional filtering
     - Kitsa admin or higher required for all users
     - Organization admins can see users in their organization
-    
-    - **org_id**: Filter by organization ID
+
+    - **org_uq_id**: Filter by organization unique ID
     - **role**: Filter by role (admin, member, viewer, superadmin)
     - **email**: Filter by email (partial match)
     - **name**: Filter by name (partial match)
@@ -157,7 +157,7 @@ async def get_all_users(
     """
    
     search_params = {
-        "org_id": org_id,
+        "org_uq_id": org_uq_id,
         "role": role,
         "email": email,
         "name": name,
@@ -170,7 +170,7 @@ async def get_all_users(
 # -----------------------------------------
 # Admin User Management
 # -----------------------------------------
-@org_router.put("/users/{target_user_id}")
+@org_router.put("/update_user_profile/{target_user_id}")
 async def admin_update_user(
     target_user_id: int,
     user_data: AdminUpdateUserForm,
