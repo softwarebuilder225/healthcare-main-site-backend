@@ -5,13 +5,12 @@ from fastapi import Depends
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.utils.pagination import get_pagination_dict
 
 from sites.site_list.query_site import SiteFilterProcessor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
-
-
 
 
 class SiteListForm(BaseModel):
@@ -40,7 +39,7 @@ class SiteListForm(BaseModel):
                     "country": "USA",
                 },
                 "pagination": {
-                    "page": 1,
+                    "page": 0,
                     "limit": 20,
                     "sort_by": "name",
                     "sort_dir": "asc"
@@ -69,14 +68,6 @@ class SiteResponse(BaseModel):
     is_saved                : Optional[bool] = None
     all_sponsors            : Optional[List[str]] = None
     all_conditions          : Optional[List[str]] = None
-    
-class SiteListResponse(BaseModel):
-    """Response model for the site list endpoint"""
-    sites       : List[SiteResponse]
-    total       : int
-    page        : int
-    limit       : int
-    total_pages : int
 
 async def handler(form: SiteListForm, db: DBSession):
     try:
@@ -98,26 +89,27 @@ async def handler(form: SiteListForm, db: DBSession):
             bounds=bounds
         )
         
-        # Calculate total pages (when page starts from 0, we need one less page)
-        total_pages = (total_sites + form.pagination.limit - 1) // form.pagination.limit
-        if total_sites == 0:
-            total_pages = 0
+        # Get pagination parameters
+        page = form.pagination.page
+        limit = form.pagination.limit
+        sort_by = form.pagination.sort_by
+        sort_dir = form.pagination.sort_dir
         
         # Query sites with processed filters, bounds, and pagination
         sites = await filter_processor.query_sites(
             processed_filters=processed_filters,
             bounds=bounds,
             user_id=form.user_id,
-            page=form.pagination.page,
-            limit=form.pagination.limit,
-            sort_by=form.pagination.sort_by,
-            sort_dir=form.pagination.sort_dir
+            page=page,
+            limit=limit,
+            sort_by=sort_by,
+            sort_dir=sort_dir
         )
         
         # Transform results to response format
         site_responses = []
         for site in sites:
-            # Convert SQLAlchemy model to Pydantic model
+            # Convert SQLAlchemy model directly to a dictionary
             site_data = {
                 "id"         : site.id,
                 "profile_id" : site.profile_id,
@@ -138,24 +130,23 @@ async def handler(form: SiteListForm, db: DBSession):
                 "all_conditions"            : site.all_conditions,
             }
            
-                
-            site_responses.append(SiteResponse(**site_data))
-            
-        # Create pagination response
-        response = SiteListResponse(
-            sites       =   site_responses,
-            total       =   total_sites,
-            page        =   form.pagination.page,
-            limit       =   form.pagination.limit,
-            total_pages =   total_pages
+            site_responses.append(site_data)
+        
+        # Get pagination metadata as a dictionary
+        pagination = get_pagination_dict(
+            total_count=total_sites,
+            page=page,
+            limit=limit
         )
         
+        # Return clean JSON response
         return StandardResponse(
-            status  =   ResponseStatus.SUCCESS,
-            message =   "Sites retrieved successfully",
-            data    =   {
-                **response.model_dump(),
-                "filters": processed_filters
+            status=ResponseStatus.SUCCESS,
+            message="Sites retrieved successfully",
+            data={
+                "sites": site_responses,
+                "filters": processed_filters,
+                "pagination": pagination
             }
         )
         
@@ -184,11 +175,7 @@ if __name__ == "__main__":
         pagination={
             "page": 0,
             "limit": 2
-        },
-        # Optional tile coordinates (San Francisco area at zoom level 10)
-        z=4,
-        x=3,
-        y=5
+        }
     )
         
     result = test_handler(handler, request, stage='dev')

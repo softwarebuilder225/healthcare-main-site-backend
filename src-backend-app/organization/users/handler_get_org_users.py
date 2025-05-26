@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.utils.pagination import create_paginated_response
+from common.utils.pagination import get_pagination_dict
 
 # Import the permissions check function
 from organization.users.handler_manage_org_users import check_permissions
@@ -209,10 +209,13 @@ async def get_users_for_organization(org_id: int, search_params: Dict[str, Any],
     count_result = await db.execute(count_query)
     total_count = count_result.scalar()
     
-    # Apply pagination
+    # Get pagination parameters
+    page = search_params.get("page", 0)
     limit = search_params.get("limit", 50)
-    offset = search_params.get("offset", 0)
-    query = query.limit(limit).offset(offset)
+    
+    # Apply pagination directly with page
+    offset = page * limit  # Calculate offset from page
+    query = query.offset(offset).limit(limit)
     
     # Execute query
     result = await db.execute(query)
@@ -239,13 +242,21 @@ async def get_users_for_organization(org_id: int, search_params: Dict[str, Any],
         for user, role in users_with_roles
     ]
     
-    return create_paginated_response(
-        items=users_data,
-        total_items=total_count,
-        page=search_params.get("offset", 0) // search_params.get("limit", 50),
-        limit=search_params.get("limit", 50),
+    # Get pagination metadata using the standard function
+    pagination = get_pagination_dict(
+        total_count=total_count,
+        page=page,
+        limit=limit
+    )
+    
+    # Return a clean response
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
         message="Organization users retrieved successfully",
-        wrapper_key="users"
+        data={
+            "users": users_data,
+            "pagination": pagination
+        }
     )
 
 async def get_users_for_user_admin_orgs(user_id: int, search_params: Dict[str, Any], db: DBSession):
@@ -265,13 +276,23 @@ async def get_users_for_user_admin_orgs(user_id: int, search_params: Dict[str, A
     
     if not admin_org_ids:
         # User is not an admin of any organization
-        return create_paginated_response(
-            items=[],
-            total_items=0,
-            page=search_params.get("offset", 0) // search_params.get("limit", 50),
-            limit=search_params.get("limit", 50),
+        page = search_params.get("page", 0)
+        limit = search_params.get("limit", 50)
+        
+        # Use standard pagination function
+        pagination = get_pagination_dict(
+            total_count=0,
+            page=page,
+            limit=limit
+        )
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
             message="No organizations found where you are an admin",
-            wrapper_key="users"
+            data={
+                "users": [],
+                "pagination": pagination
+            }
         )
     
     # Build query to get users across all these organizations
@@ -373,10 +394,13 @@ async def get_users_for_user_admin_orgs(user_id: int, search_params: Dict[str, A
     count_result = await db.execute(count_query)
     total_count = count_result.scalar()
     
-    # Apply pagination
+    # Get pagination parameters
+    page = search_params.get("page", 0)
     limit = search_params.get("limit", 50)
-    offset = search_params.get("offset", 0)
-    query = query.limit(limit).offset(offset)
+    
+    # Apply pagination directly with page
+    offset = page * limit  # Calculate offset from page
+    query = query.offset(offset).limit(limit)
     
     # Execute query
     result = await db.execute(query)
@@ -398,13 +422,21 @@ async def get_users_for_user_admin_orgs(user_id: int, search_params: Dict[str, A
         for user, role, org_id, org_name in users_with_data
     ]
     
-    return create_paginated_response(
-        items=users_data,
-        total_items=total_count,
-        page=search_params.get("offset", 0) // search_params.get("limit", 50),
-        limit=search_params.get("limit", 50),
+    # Get pagination metadata using the standard function
+    pagination = get_pagination_dict(
+        total_count=total_count,
+        page=page,
+        limit=limit
+    )
+    
+    # Return a clean response
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
         message="Users retrieved successfully",
-        wrapper_key="users"
+        data={
+            "users": users_data,
+            "pagination": pagination
+        }
     )
 
 async def get_all_users(search_params: Dict[str, Any], db: DBSession):
@@ -482,10 +514,13 @@ async def get_all_users(search_params: Dict[str, Any], db: DBSession):
     count_result = await db.execute(count_query)
     total_count = count_result.scalar()
     
-    # Apply pagination
+    # Get pagination parameters
+    page = search_params.get("page", 0)
     limit = search_params.get("limit", 50)
-    offset = search_params.get("offset", 0)
-    query = query.limit(limit).offset(offset)
+    
+    # Apply pagination directly with page
+    offset = page * limit  # Calculate offset from page
+    query = query.offset(offset).limit(limit)
     
     # Execute query
     result = await db.execute(query)
@@ -514,11 +549,19 @@ async def get_all_users(search_params: Dict[str, Any], db: DBSession):
     # Convert map to list
     users_data = list(users_map.values())
     
-    return create_paginated_response(
-        items=users_data,
-        total_items=total_count,
-        page=search_params.get("offset", 0) // search_params.get("limit", 50),
-        limit=search_params.get("limit", 50),
+    # Get pagination metadata using the standard function
+    pagination = get_pagination_dict(
+        total_count=total_count,
+        page=page,
+        limit=limit
+    )
+    
+    # Return a clean response
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
         message="All users retrieved successfully",
-        wrapper_key="users"
+        data={
+            "users": users_data,
+            "pagination": pagination
+        }
     )

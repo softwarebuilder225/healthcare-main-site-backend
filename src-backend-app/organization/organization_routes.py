@@ -46,7 +46,7 @@ async def get_organizations(
     name: Optional[str] = None,
     org_type: Optional[str] = None,
     limit: int = 50,
-    offset: int = 0
+    page: int = 0  # Changed from offset to page
 ):
     """
     Get all organizations with optional filtering
@@ -54,7 +54,7 @@ async def get_organizations(
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type
     - **limit**: Max number of results to return
-    - **offset**: Offset for pagination
+    - **page**: Page number (0-based)
     """
     
     # Create the form object with the request parameters
@@ -63,7 +63,7 @@ async def get_organizations(
         name=name,
         org_type=org_type,
         limit=limit,
-        offset=offset
+        page=page  # Changed from offset to page
     )
     
     return await get_orgs_handler(form, db)
@@ -152,7 +152,7 @@ async def get_all_users(
     email: Optional[str] = None,
     name: Optional[str] = None,
     limit: int = 50,
-    offset: int = 0
+    page: int = 0  # Already using page
 ):
     """
     Get all users across organizations with optional filtering
@@ -164,7 +164,7 @@ async def get_all_users(
     - **email**: Filter by email (partial match)
     - **name**: Filter by name (partial match)
     - **limit**: Max number of results to return
-    - **offset**: Offset for pagination
+    - **page**: Page number (0-based)
     """
    
     search_params = {
@@ -173,7 +173,7 @@ async def get_all_users(
         "email": email,
         "name": name,
         "limit": limit,
-        "offset": offset,
+        "page": page,  # Pass page directly instead of converting to offset
         "user_id": user_id  # Current user making the request
     }
     return await get_users_handler(search_params, db)

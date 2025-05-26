@@ -10,7 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.utils.pagination import create_paginated_response
+from common.utils.pagination import get_pagination_dict
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -205,14 +205,21 @@ async def get_all_organizations(form: GetOrganizationsForm, db: DBSession):
         for org in organizations
     ]
     
-    # Replace wrapper_key with resource_name
-    return create_paginated_response(
-        items=orgs_data,
-        total_items=total_count,
-        page=form.page,  # Using page directly
-        limit=form.limit,
-        resource_name="organizations",
-        message="Organizations retrieved successfully"
+    # Get pagination metadata as a dictionary
+    pagination = get_pagination_dict(
+        total_count=total_count,
+        page=form.page,
+        limit=form.limit
+    )
+    
+    # Return clean JSON response
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
+        message="Organizations retrieved successfully",
+        data={
+            "organizations": orgs_data,
+            "pagination": pagination
+        }
     )
 
 async def get_user_organizations(user_id: int, form: GetOrganizationsForm, db: DBSession):
@@ -301,13 +308,21 @@ async def get_user_organizations(user_id: int, form: GetOrganizationsForm, db: D
         })
     
     # Replace wrapper_key with resource_name
-    return create_paginated_response(
-        items=orgs_with_roles,
-        total_items=total_count,
-        page=form.page,  # Using page directly
-        limit=form.limit,
-        resource_name="organizations",
-        message="User organizations retrieved successfully"
+    # Get pagination metadata as a dictionary
+    pagination = get_pagination_dict(
+        total_count=total_count,
+        page=form.page,
+        limit=form.limit
+    )
+    
+    # Return clean JSON response
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
+        message="User organizations retrieved successfully",
+        data={
+            "organizations": orgs_with_roles,
+            "pagination": pagination
+        }
     )
 
 def create_org_response(org: Organization):

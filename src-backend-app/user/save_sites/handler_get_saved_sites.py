@@ -11,7 +11,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite, SavedSiteTag, SavedSiteGroup
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
-from common.utils.pagination import create_paginated_response
+from common.utils.pagination import get_pagination_dict
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -178,27 +178,21 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         has_next = page < total_pages - 1  # Adjusted for 0-based indexing
         has_prev = page > 0
         
-        # Streamlined response with pagination info
-        response_data = {
-            "saved_sites": sites_data,
-            "pagination": {
-                "total_sites": total_count,
-                "total_pages": total_pages,
-                "current_page": page,
-                "page_size": limit,
-                "has_next": has_next,
-                "has_prev": has_prev
-            }
-        }
-        
-        
-        return create_paginated_response(
-            items=sites_data,
-            total_items=total_count,
+        # Get pagination metadata as a dictionary
+        pagination = get_pagination_dict(
+            total_count=total_count,
             page=page,
-            limit=limit,
-            resource_name="saved_sites",
-            message="Saved sites retrieved successfully"
+            limit=limit
+        )
+        
+        # Return clean JSON response
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Saved sites retrieved successfully",
+            data={
+                "saved_sites": sites_data,
+                "pagination": pagination
+            }
         )
         
     except SQLAlchemyError as dbe:
