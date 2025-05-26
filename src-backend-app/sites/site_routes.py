@@ -38,7 +38,7 @@ async def get_site_list(
     study_phase             : Optional[str] = Query(None),
     state                   : Optional[str] = Query(None),
     city                    : Optional[str] = Query(None),
-    limit                   : Optional[int] = Query(10000, ge=1, le=10000)
+    limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
     """
     Get a vector tile for the requested map coordinates
