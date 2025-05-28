@@ -11,7 +11,7 @@ from organization.create.handler_create_organization    import handler as create
 from organization.get.handler_get_organizations         import handler as get_orgs_handler          , GetOrganizationsForm
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
 from organization.users.handler_admin_update_user       import handler as admin_update_user_handler , AdminUpdateUserForm
-from organization.users.handler_get_org_users           import handler as get_users_handler
+from organization.users.handler_get_org_users           import handler as get_users_handler, GetOrgUsersForm
 from organization.users.handler_manage_org_users        import (
                                                                handler_add_user            as add_user_handler     , AddUserToOrgForm,
                                                                handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
@@ -141,7 +141,7 @@ async def get_all_users(
     email: Optional[str] = None,
     name: Optional[str] = None,
     limit: int = 50,
-    page: int = 0  # Already using page
+    page: int = 0
 ):
     """
     Get all users across organizations with optional filtering
@@ -156,16 +156,18 @@ async def get_all_users(
     - **page**: Page number (0-based)
     """
    
-    search_params = {
-        "org_uq_id": org_uq_id,
-        "role": role,
-        "email": email,
-        "name": name,
-        "limit": limit,
-        "page": page,  # Pass page directly instead of converting to offset
-        "user_id": user_id  # Current user making the request
-    }
-    return await get_users_handler(search_params, db)
+    # Create the form object with the request parameters
+    form = GetOrgUsersForm(
+        user_id     = user_id,
+        org_uq_id   = org_uq_id,
+        role        = role,
+        email       = email,
+        name        = name,
+        limit       = limit,
+        page        = page
+    )
+    
+    return await get_users_handler(form, db)
 
 # -----------------------------------------
 # Admin User Management
