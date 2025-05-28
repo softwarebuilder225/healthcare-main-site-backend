@@ -12,8 +12,6 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
 
-# Import permission check
-from organization.users.handler_manage_org_users import check_permissions
 
 # Set up logging
 logger = logging.getLogger(__name__)
