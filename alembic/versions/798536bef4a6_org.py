@@ -101,7 +101,7 @@ def upgrade() -> None:
         sa.Column('user_id'         , sa.BigInteger()               , nullable=False),
         sa.Column('role'            , organization_role_type        , server_default='member', nullable=False),
         sa.Column('permissions'     , postgresql.JSONB(astext_type=sa.Text()), server_default='{}', nullable=True),
-        sa.Column('is_primary'      , sa.Boolean()                  , server_default='false', nullable=False),
+        sa.Column('is_active'       , sa.Boolean()                  , server_default='false', nullable=False),
         sa.Column('created_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'      , sa.BigInteger()               , nullable=True),
         sa.Column('updated_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
