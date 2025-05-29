@@ -4,6 +4,7 @@ from typing import Dict, Any, Optional, List
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, or_, func
+from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -13,12 +14,28 @@ from common.sqlalchemy_models.user.user import User
 # Set up logging
 logger = logging.getLogger(__name__)
 
-async def handler(search_params: Dict[str, Any], db: DBSession):
+class GetUserOrgsForm(BaseModel):
+    """Request parameters for retrieving user organizations"""
+    user_id: int            = Field(..., description="User ID making the request")
+    name: Optional[str]     = Field(None, description="Filter by organization name (partial match)")
+    org_type: Optional[str] = Field(None, description="Filter by organization type")
+    
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "user_id": 1,
+                "name": "Kitsa",
+                "org_type": "startup"
+            }
+        }
+    }
+
+async def handler(form: GetUserOrgsForm, db: DBSession):
     """
     Get organizations that the user is a member of.
     """
     try:
-        user_id = search_params.get("user_id")
+        user_id = form.user_id
         
         # Check if user exists
         user_query = select(User).where(User.id == user_id)
@@ -35,7 +52,7 @@ async def handler(search_params: Dict[str, Any], db: DBSession):
         query = select(
             Organization,
             OrganizationMember.role,
-            OrganizationMember.is_primary
+            OrganizationMember.is_active
         ).join(
             OrganizationMember,
             and_(
@@ -45,17 +62,15 @@ async def handler(search_params: Dict[str, Any], db: DBSession):
         )
         
         # Apply filters if provided
-        name_filter = search_params.get("name")
-        if name_filter:
-            query = query.where(Organization.name.ilike(f"%{name_filter}%"))
+        if form.name:
+            query = query.where(Organization.name.ilike(f"%{form.name}%"))
         
-        org_type_filter = search_params.get("org_type")
-        if org_type_filter:
+        if form.org_type:
             # Handle both string and enum
-            if isinstance(org_type_filter, str):
-                query = query.where(Organization.org_type == OrgType(org_type_filter))
+            if isinstance(form.org_type, str):
+                query = query.where(Organization.org_type == OrgType(form.org_type))
             else:
-                query = query.where(Organization.org_type == org_type_filter)
+                query = query.where(Organization.org_type == form.org_type)
         
         # Execute query
         result = await db.execute(query)
@@ -65,23 +80,21 @@ async def handler(search_params: Dict[str, Any], db: DBSession):
         orgs_data = [
             {
                 "id": org.id,
-                "org_id": org.org_id,
+                "org_uq_id": org.org_uq_id,
                 "name": org.name,
                 "org_type": org.org_type.value,
-                "description": org.description,
-                "website": org.website,
                 "logo_url": org.logo_url,
                 "role": role.value,
-                "is_active": is_primary
+                "is_active": is_active
             }
-            for org, role, is_primary in orgs_with_roles
+            for org, role, is_active in orgs_with_roles
         ]
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="User organizations retrieved successfully",
             data={
-                "organizations": orgs_data
+                "orgs": orgs_data
             }
         )
         
@@ -99,3 +112,15 @@ async def handler(search_params: Dict[str, Any], db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred retrieving organizations"
         )
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = GetUserOrgsForm(
+        user_id=2,
+        # name="Kitsa",
+        org_type="smo"
+    )
+    
+    result = test_handler(handler, request, stage='dev')
+    print(result)

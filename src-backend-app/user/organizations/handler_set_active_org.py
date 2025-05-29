@@ -67,22 +67,22 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 detail=f"You are not a member of the organization with ID {org_id}"
             )
         
-        # Reset is_primary flag for all user's organization memberships
+        # Reset is_active flag for all user's organization memberships
         reset_query = update(OrganizationMember).where(
             OrganizationMember.user_id == user_id
-        ).values(is_primary=False)
+        ).values(is_active=False)
         
         await db.execute(reset_query)
         
         # Set the new active organization
-        set_primary_query = update(OrganizationMember).where(
+        set_active_query = update(OrganizationMember).where(
             and_(
                 OrganizationMember.user_id == user_id,
                 OrganizationMember.org_id == org_id
             )
-        ).values(is_primary=True)
+        ).values(is_active=True)
         
-        await db.execute(set_primary_query)
+        await db.execute(set_active_query)
         await db.commit()
         
         # Get user's role in the organization for the response
@@ -115,3 +115,12 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while setting active organization"
         )
+    
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    profile_data = SetActiveOrgForm(
+        user_id=1,
+        org_id=1  # Example organization ID
+    )
+    result = test_handler(handler, profile_data, stage='dev')
+    print(result)

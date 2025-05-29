@@ -42,7 +42,7 @@ async def handler(user_id: int, db: DBSession):
             and_(
                 OrganizationMember.org_id == Organization.id,
                 OrganizationMember.user_id == user_id,
-                OrganizationMember.is_primary == True
+                OrganizationMember.is_active == True
             )
         )
         
@@ -53,6 +53,7 @@ async def handler(user_id: int, db: DBSession):
             # No active organization set, get all user's organizations
             orgs_query = select(
                 OrganizationMember.org_id,
+                Organization.org_uq_id,
                 Organization.name
             ).join(
                 Organization,
@@ -80,13 +81,14 @@ async def handler(user_id: int, db: DBSession):
                 status=ResponseStatus.SUCCESS,
                 message="No active organization set. Please select from available organizations.",
                 data={
-                    "active_organization": None,
-                    "available_organizations": [
+                    "active_org": None,
+                    "available_orgs": [
                         {
-                            "id": org_id,
-                            "name": name
+                            "org_id": org_id,
+                            "org_uq_id": org_uq_id,
+                            "org_name": name
                         }
-                        for org_id, name in orgs
+                        for org_id, org_uq_id, name in orgs
                     ]
                 }
             )
@@ -98,7 +100,7 @@ async def handler(user_id: int, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Active organization retrieved successfully",
             data={
-                "active_organization": {
+                "active_org": {
                     "id": org_id,
                     "name": name,
                     "org_type": org_type.value,
@@ -124,3 +126,9 @@ async def handler(user_id: int, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while getting active organization"
         )
+    
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    user_id = 2
+    result = test_handler(handler, user_id, stage='dev')
+    print(result)

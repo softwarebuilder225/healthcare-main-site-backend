@@ -15,7 +15,7 @@ from user.data_deletion.handler_user_data_deletion  import handler as data_delet
 # Import new organization-related handlers
 from user.organizations.handler_get_active_org      import handler as get_active_org_handler
 from user.organizations.handler_set_active_org      import handler as set_active_org_handler, SetActiveOrgForm
-from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler
+from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler, GetUserOrgsForm
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +93,12 @@ async def get_saved_sites(
 # --------------------------------------
 # Organizations - Active Organization
 # --------------------------------------
-@user_router.get("/organizations/active")
+@user_router.get("/org/get_active")
 async def get_active_organization(user_id: UserID, db: DBSession):
     """Get the user's currently active organization"""
     return await get_active_org_handler(user_id, db)
 
-@user_router.put("/organizations/active")
+@user_router.put("/org/update_active")
 async def set_active_organization(
     org_data: SetActiveOrgForm,
     user_id: UserID,
@@ -108,25 +108,23 @@ async def set_active_organization(
     org_data.user_id = user_id
     return await set_active_org_handler(org_data, db)
 
-@user_router.get("/organizations")
+@user_router.post("/get_orgs")
 async def get_user_organizations(
+    form: GetUserOrgsForm,
     user_id: UserID,
-    db: DBSession,
-    name: Optional[str] = None,
-    org_type: Optional[str] = None
+    db: DBSession
 ):
     """
     Get all organizations the user is a member of
     
+    Request body should contain:
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type
     """
-    search_params = {
-        "user_id": user_id,
-        "name": name,
-        "org_type": org_type
-    }
-    return await get_user_orgs_handler(search_params, db)
+    # Set the user_id from the authenticated user
+    form.user_id = user_id
+    
+    return await get_user_orgs_handler(form, db)
 
 
 # --------------------------------------
