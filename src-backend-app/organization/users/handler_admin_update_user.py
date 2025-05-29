@@ -2,7 +2,7 @@ import logging
 from fastapi import HTTPException, status
 from typing import Optional, Dict, Any
 from datetime import date
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, update
@@ -11,6 +11,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.utils.util_user_permissions import check_kitsa_user_permissions
 
 
 # Set up logging
@@ -20,34 +21,67 @@ logger = logging.getLogger(__name__)
 class AdminUpdateUserForm(BaseModel):
     """Admin user update request model"""
     # User fields
-    name: Optional[str] = Field(None, description="User's display name")
-    email: Optional[EmailStr] = Field(None, description="User's email address")
-    is_email_verified: Optional[bool] = Field(None, description="Whether email is verified")
-    
+    name                : Optional[str]      = Field(None, description="User's display name")
+
     # Profile fields
-    date_of_birth: Optional[date] = Field(None, description="User's date of birth")
-    company_name: Optional[str] = Field(None, description="User's company or organization name")
-    
+    date_of_birth       : Optional[date]     = Field(None, description="User's date of birth")
+    company_name        : Optional[str]      = Field(None, description="User's company or organization name")
+
     # Contact fields
-    phone_primary: Optional[str] = Field(None, description="Primary contact phone number")
-    address_line1: Optional[str] = Field(None, description="Address line 1")
-    address_line2: Optional[str] = Field(None, description="Address line 2")
-    city: Optional[str] = Field(None, description="City")
-    state: Optional[str] = Field(None, description="State/Province")
-    postal_code: Optional[str] = Field(None, description="Postal/ZIP code")
-    country: Optional[str] = Field(None, description="Country")
-    
+    phone_primary       : Optional[str]      = Field(None, description="Primary contact phone number")
+    address_line1       : Optional[str]      = Field(None, description="Address line 1")
+    address_line2       : Optional[str]      = Field(None, description="Address line 2")
+    city                : Optional[str]      = Field(None, description="City")
+    state               : Optional[str]      = Field(None, description="State/Province")
+    postal_code         : Optional[str]      = Field(None, description="Postal/ZIP code")
+    country             : Optional[str]      = Field(None, description="ISO 3166-3 alpha-3 country code (e.g., USA, CAN, GBR)")
+
     # Added by system, not from request
-    target_user_id: int = Field(None, description="ID of user to update - Added by system")
-    updated_by_user_id: int = Field(None, description="ID of admin making the update - Added by system")
+    target_user_id      : int                = Field(None, description="ID of user to update - Added by system")
+    user_id             : int                = Field(None, description="ID of admin making the update - Added by system")
+
+    @field_validator('date_of_birth')
+    @classmethod
+    def validate_date_of_birth(cls, v):
+        if v is None:
+            return v
+            
+        # Check if date is in the future
+        if v > date.today():
+            raise ValueError("Date of birth cannot be in the future")
+            
+        # Check if user is at least 18 years old
+        today = date.today()
+        age = today.year - v.year - ((today.month, today.day) < (v.month, v.day))
+        if age < 18:
+            raise ValueError("User must be at least 18 years old")
+            
+        # Check if date is reasonable (e.g., not too far in the past)
+        if age > 120:
+            raise ValueError("Please enter a valid date of birth")
+            
+        return v
     
+    @field_validator('country')
+    @classmethod
+    def validate_country_code(cls, v):
+        if v is None:
+            return v
+            
+        # Convert to uppercase for consistency
+        v = v.upper()
+        
+        # Basic validation - 3 character ISO code
+        if len(v) != 3 or not v.isalpha():
+            raise ValueError("Country must be a valid ISO 3166-3 alpha-3 code (3 letters)") 
+               
+        return v
+
     model_config = {
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
                 "name": "John Doe",
-                "email": "john.doe@example.com",
-                "is_email_verified": True,
                 "date_of_birth": "1990-01-01",
                 "company_name": "Example Corp",
                 "phone_primary": "+12345678901",
@@ -69,13 +103,13 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
     Superadmins can only be updated by other superadmins.
     """
     try:
-        admin_user_id = user_data.updated_by_user_id
-        target_user_id = user_data.target_user_id
+        admin_user_id   = user_data.user_id
+        target_user_id  = user_data.target_user_id
         
         # Check if target user exists
-        target_user_query = select(User).where(User.id == target_user_id)
-        target_user_result = await db.execute(target_user_query)
-        target_user = target_user_result.scalars().first()
+        target_user_query   = select(User).where(User.id == target_user_id)
+        target_user_result  = await db.execute(target_user_query)
+        target_user         = target_user_result.scalars().first()
         
         if not target_user:
             raise HTTPException(
@@ -83,51 +117,16 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
                 detail=f"User with ID {target_user_id} not found"
             )
         
-        # Check if admin has appropriate permissions
-        # Find Kitsa organization
-        kitsa_org_query = select(Organization).where(Organization.org_type == OrgType.KITSA)
-        kitsa_result = await db.execute(kitsa_org_query)
-        kitsa_org = kitsa_result.scalars().first()
         
-        if not kitsa_org:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Kitsa organization not found in the system"
-            )
+        # Check if admin has appropriate permissions using standardized function
+        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(admin_user_id, 1, db, False)
         
-        # Check if admin user is Kitsa admin/superadmin
-        admin_check_query = select(OrganizationMember).where(
-            and_(
-                OrganizationMember.org_id == kitsa_org.id,
-                OrganizationMember.user_id == admin_user_id,
-                OrganizationMember.role.in_([OrganizationRoleType.ADMIN, OrganizationRoleType.SUPERADMIN])
-            )
-        )
-        admin_check_result = await db.execute(admin_check_query)
-        admin_member = admin_check_result.scalars().first()
-        
-        if not admin_member:
+        if not is_kitsa_admin and not is_kitsa_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to update user profiles. Kitsa admin or higher role required."
             )
         
-        # Check if target user is a superadmin (only superadmins can update superadmins)
-        target_kitsa_query = select(OrganizationMember).where(
-            and_(
-                OrganizationMember.org_id == kitsa_org.id,
-                OrganizationMember.user_id == target_user_id,
-                OrganizationMember.role == OrganizationRoleType.SUPERADMIN
-            )
-        )
-        target_kitsa_result = await db.execute(target_kitsa_query)
-        target_is_superadmin = target_kitsa_result.scalars().first()
-        
-        if target_is_superadmin and admin_member.role != OrganizationRoleType.SUPERADMIN:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only superadmins can update superadmin user profiles"
-            )
         
         # Proceed with update - separate data into user, profile, and contact models
         user_update_data = {}
@@ -137,13 +136,7 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
         # Extract fields for each model
         if user_data.name is not None:
             user_update_data["name"] = user_data.name
-        
-        if user_data.email is not None:
-            user_update_data["email"] = user_data.email
-        
-        if user_data.is_email_verified is not None:
-            user_update_data["is_email_verified"] = user_data.is_email_verified
-        
+                
         if user_data.date_of_birth is not None:
             profile_update_data["date_of_birth"] = user_data.date_of_birth
         
@@ -258,3 +251,27 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while updating user profile"
         )
+    
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    request = AdminUpdateUserForm(
+        user_id = 5,
+        target_user_id=1,
+        name= "Rohit Banga",
+        date_of_birth= "1992-02-02",
+        company_name= "Tech Solutions Inc.",
+        phone_primary= "+1234567890",
+        address_line1= "456 Elm St",
+        address_line2= "Suite 300",
+        city= "Los Angeles",
+        state= "CA",
+        postal_code= "90001",
+        country= "USA"      
+
+    )
+    
+    result = test_handler(handler, request, stage='dev')
+    print(result)
