@@ -184,5 +184,5 @@ async def admin_update_user(
     Only superadmins can update superadmin profiles
     """
     user_data.target_user_id = target_user_id
-    user_data.updated_by_user_id = user_id
+    user_data.user_id = user_id
     return await admin_update_user_handler(user_data, db)

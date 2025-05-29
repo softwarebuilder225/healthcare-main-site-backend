@@ -105,30 +105,32 @@ async def get_filtered_users(
     
     for row in raw_data:
         
-        user, role, org_id, org_name = row
+        user, role, org_id, org_uq_id, org_name = row
         
         # Handle users without organizations
         if org_id is None:
-            org_id = "no_org"
-            org_name = "No Organization"
+            org_id    = "no_org"
+            org_uq_id = "no_org_uq_id"
+            org_name  = "No Organization"
         
         # Initialize organization if not exists
         if org_id not in organizations_map:
             organizations_map[org_id] = {
-                "id": org_id,
-                "name": org_name,
-                "users": []
+                "org_id"    : org_id,
+                "org_uq_id" : org_uq_id,
+                "name"      : org_name,
+                "users"     : []
             }
         
         # Add user to organization (avoid duplicates)
-        user_exists = any(u["id"] == user.id for u in organizations_map[org_id]["users"])
+        user_exists = any(u["user_id"] == user.id for u in organizations_map[org_id]["users"])
         if not user_exists:
             organizations_map[org_id]["users"].append({
-                "id": user.id,
-                "name": user.name,
-                "email": user.email,
-                "role": role.value if role else None,
-                "is_email_verified": user.is_email_verified
+                "user_id"           : user.id,
+                "name"              : user.name,
+                "email"             : user.email,
+                "role"              : role.value if role else None,
+                "is_email_verified" : user.is_email_verified
             })
     
     # Convert map to list
@@ -172,6 +174,7 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 User,
                 OrganizationMember.role,
                 Organization.id.label("org_id"),
+                Organization.org_uq_id.label("org_uq_id"),
                 Organization.name.label("org_name")
             ).outerjoin(
                 OrganizationMember,
@@ -224,6 +227,7 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 User, 
                 OrganizationMember.role,
                 Organization.id.label("org_id"),
+                Organization.org_uq_id.label("org_uq_id"),
                 Organization.name.label("org_name")
             ).join(
                 OrganizationMember,
@@ -260,9 +264,9 @@ if __name__ == "__main__":
     request = GetOrgUsersForm(
         user_id=5,
         # org_uq_id="kitsa",
-        role="admin",
-        email="gmail.com",
-        name="Banga",
+        # role="admin",
+        # email="gmail.com",
+        # name="Banga",
         page=0,
         limit=10
     )

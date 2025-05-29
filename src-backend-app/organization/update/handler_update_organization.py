@@ -10,6 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
+from common.utils.util_user_permissions import check_kitsa_user_permissions
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -76,48 +77,9 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 detail=f"Organization with ID {org_uq_id} not found"
             )
         
-        # Check user permissions - three cases:
-        # 1. User is a Kitsa admin/superadmin
-        # 2. User is an admin of the organization being updated
-        # 3. User doesn't have permissions
+        # Check user permissions using standardized function
+        has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org.id, db)
         
-        has_permission = False
-        
-        # Case 1: Check if user is a Kitsa admin/superadmin
-        kitsa_org_query = select(Organization).where(Organization.org_type == OrgType.KITSA)
-        kitsa_result = await db.execute(kitsa_org_query)
-        kitsa_org = kitsa_result.scalars().first()
-        
-        if kitsa_org:
-            kitsa_admin_query = select(OrganizationMember).where(
-                and_(
-                    OrganizationMember.org_id == kitsa_org.id,
-                    OrganizationMember.user_id == user_id,
-                    OrganizationMember.role.in_([OrganizationRoleType.ADMIN, OrganizationRoleType.SUPERADMIN])
-                )
-            )
-            kitsa_admin_result = await db.execute(kitsa_admin_query)
-            is_kitsa_admin = kitsa_admin_result.scalars().first()
-            
-            if is_kitsa_admin:
-                has_permission = True
-        
-        # Case 2: Check if user is an admin of the organization being updated
-        if not has_permission:
-            org_admin_query = select(OrganizationMember).where(
-                and_(
-                    OrganizationMember.org_id == org.id,
-                    OrganizationMember.user_id == user_id,
-                    OrganizationMember.role == OrganizationRoleType.ADMIN
-                )
-            )
-            org_admin_result = await db.execute(org_admin_query)
-            is_org_admin = org_admin_result.scalars().first()
-            
-            if is_org_admin:
-                has_permission = True
-        
-        # Case 3: User doesn't have permissions
         if not has_permission:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -214,7 +176,7 @@ if __name__ == "__main__":
     request = UpdateOrgForm(
         user_id=5,
         org_uq_id='demo-org-245',
-        name='Updated Organization Name',
+        name='Organization Name',
         description='Updated description of the organization',
         website='https://updated-example.org',
         logo_url='https://updated-example.org/logo.png',
