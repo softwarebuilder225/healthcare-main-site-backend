@@ -24,7 +24,7 @@ UserID = Annotated[int, Depends(get_optional_user_id)]
 
 # Site List Tile Route - GET with path parameters
 @sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
-async def get_site_list(
+async def get_site_list_mvt(
     user_id: UserID,
     db: DBSession,
     redis: RedisSession,
@@ -80,7 +80,68 @@ async def get_site_list(
     if limit and limit != 10000:
         filters["limit"] = limit
         
-    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None)
+    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
+    return await handler_map_site_list(form, db, redis)
+
+# New GeoJSON Route
+@sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
+async def get_site_list_geojson(
+    user_id: UserID,
+    db: DBSession,
+    redis: RedisSession,
+    z: int = Path(..., ge=0, le=22), 
+    x: int = Path(..., ge=0), 
+    y: int = Path(..., ge=0),
+    nlq                     : Optional[str] = Query(None),
+    conditions              : Optional[str] = Query(None),
+    sponsors                : Optional[str] = Query(None),
+    recruit_status          : Optional[str] = Query(None),
+    study_phase             : Optional[str] = Query(None),
+    state                   : Optional[str] = Query(None),
+    city                    : Optional[str] = Query(None),
+    facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
+    nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
+    limit                   : Optional[int] = Query(500, ge=1, le=500)
+):
+    """
+    Get GeoJSON for the requested map coordinates
+    
+    - **z**: Zoom level
+    - **x**: Tile X coordinate
+    - **y**: Tile Y coordinate
+    - **conditions**: Optional search query
+    - **sponsors**: Optional sponsor filter
+    - **recruit_status**: Optional trial recruitment status filter
+    - **state**: Optional state filter
+    - **city**: Optional city filter
+    - **facility_name**: Optional facility name filter (partial match)
+    - **nct_id**: Optional NCT ID filter (partial match)
+    - **limit**: Maximum number of results
+    """
+    # Create simple filters dict from query parameters
+    filters = {}
+    if nlq:
+        filters["nlq"] = nlq
+    if conditions:
+        filters["conditions"] = conditions
+    if sponsors:
+        filters["sponsors"] = sponsors
+    if recruit_status:
+        filters["recruit_status"] = recruit_status
+    if study_phase:
+        filters["study_phase"] = study_phase
+    if state:
+        filters["state"] = state
+    if city:
+        filters["city"] = city
+    if facility_name:
+        filters["facility_name"] = facility_name
+    if nct_id:
+        filters["nct_id"] = nct_id
+    if limit and limit != 10000:
+        filters["limit"] = limit
+        
+    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
     return await handler_map_site_list(form, db, redis)
 
 

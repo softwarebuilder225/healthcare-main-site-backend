@@ -45,6 +45,7 @@ class MapSiteListForm(BaseModel):
     y: int = Field(..., ge=0, description="Y coordinate of the map tile")
     user_id: Optional[int] = Field(default=None, description="User ID for personalized results")
     filters: Optional[Dict[str, Any]] = Field(default=None, description="Filters to apply to the site list")
+    format: str = Field(default="geojson", description="Output format: 'mvt' for vector tiles or 'geojson' for GeoJSON")
     
     model_config = {
         "json_schema_extra": {
@@ -53,6 +54,7 @@ class MapSiteListForm(BaseModel):
                 "z": 10,
                 "x": 512,
                 "y": 512,
+                "format": "geojson",
                 "filters": {
                     "nlq": "find sites recruiting for breast cancer", 
                     "conditions": ["breast cancer"],
@@ -128,13 +130,68 @@ async def _generate_tile(z: int, x: int, y: int, sites):
     
     return tile_data
 
-def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]]) -> str:
-    """Generate a unique cache key based on tile coordinates and filters (NOT user_id)"""
+async def _generate_geojson(z: int, x: int, y: int, sites):
+    """Generate GeoJSON from site data using the same property names as MVT"""
+    
+    def process_site(site):
+        if site.latitude is None or site.longitude is None:
+            return None
+            
+        # Create properties with SAME names as MVT for consistency
+        properties = {}
+        if site.id:
+            properties["i"] = site.id
+        if site.profile_id:
+            properties["p"] = site.profile_id
+        if site.name:
+            properties["n"] = site.name
+        if getattr(site, 'city', None):
+            properties["c"] = site.city
+        if getattr(site, 'state', None):
+            properties["s"] = site.state
+        if getattr(site, 'zip', None):
+            properties["z"] = site.zip
+        
+        # Add stats compactly (same as MVT)
+        stats = [
+            getattr(site, 'recruiting_trials_count', 0) or 0,
+            getattr(site, 'unique_sponsors_count', 0) or 0,
+            getattr(site, 'unique_conditions_count', 0) or 0,
+            getattr(site, 'total_trials_count', 0) or 0
+        ]
+        
+        if any(stats):
+            properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
+        
+        return {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [float(site.longitude), float(site.latitude)]
+            },
+            "properties": properties
+        }
+    
+    # Use the shared thread pool
+    features_or_none = list(THREAD_POOL.map(process_site, sites))
+    
+    # Filter out None values
+    features = [f for f in features_or_none if f is not None]
+    
+    # Create GeoJSON FeatureCollection
+    geojson = {
+        "type": "FeatureCollection",
+        "features": features
+    }
+    
+    return json.dumps(geojson)
+
+def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]], format: str = "geojson") -> str:
+    """Generate a unique cache key based on tile coordinates, filters, and format"""
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
-    # Combine with tile coordinates but NOT user_id
-    key_data = f"tile:{z}:{x}:{y}:{filters_str}"
-    # Return the cache key
+    # Include format in cache key
+    key_data = f"tile:{format}:{z}:{x}:{y}:{filters_str}"
     return key_data
 
 # Modified _get_user_saved_sites_in_bounds function using PostGIS functions
@@ -194,7 +251,7 @@ async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> byt
                     if site_id in saved_sites:
                         feature['properties']['f'] = True
             
-            # Re-encode the tile with updated data - Fix for the KeyError and deprecated signature
+            # Re-encode the tile with updated data
             return mapbox_vector_tile.encode(
                 {
                     "name": "sites",
@@ -209,42 +266,64 @@ async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> byt
         logger.error(f"Error applying saved status to tile: {str(e)}", exc_info=True)
         return tile_data
 
-async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], 
-                           db: DBSession, redis: RedisSession) -> Tuple[bytes, bool, Dict[str, Any]]:
-    """Get a tile from Redis cache or generate it if not cached"""
-    logger.info(f"Getting tile z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
+async def _apply_saved_status_to_geojson(geojson_str: str, saved_sites: set) -> str:
+    """Apply saved site status to GeoJSON"""
+    if not saved_sites:
+        return geojson_str
+        
+    try:
+        def process_geojson():
+            geojson = json.loads(geojson_str)
+            
+            # Update features with saved status (using same property name as MVT)
+            for feature in geojson.get('features', []):
+                site_id = feature['properties'].get('i')
+                if site_id in saved_sites:
+                    feature['properties']['f'] = True
+            
+            return json.dumps(geojson)
+            
+        # Run in the thread pool
+        return await asyncio.get_event_loop().run_in_executor(THREAD_POOL, process_geojson)
+    except Exception as e:
+        logger.error(f"Error applying saved status to GeoJSON: {str(e)}", exc_info=True)
+        return geojson_str
+
+async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], 
+                          format: str, db: DBSession, redis: RedisSession) -> Tuple[any, bool, Dict[str, Any]]:
+    """Get data from Redis cache or generate it if not cached (supports both MVT and GeoJSON)"""
+    logger.info(f"Getting {format} z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
     
-    # Generate cache key WITHOUT user_id
-    cache_key = _generate_cache_key(z, x, y, filters)
+    # Generate cache key WITHOUT user_id but WITH format
+    cache_key = _generate_cache_key(z, x, y, filters, format)
     
-    # Check if the tile is in Redis cache
+    # Check if the data is in Redis cache
     is_cache_hit = False
     processed_filters = None
-    tile_data = None
+    data = None
     
-    # Try to get from cache first - but handle Redis being unavailable
+    # Try to get from cache first
     try:
-        # Remove redundant ping - just try the get operation directly
         cached_data = await redis.get(cache_key)
         if cached_data:
             # Deserialize the cached data
             cached_dict = json.loads(cached_data)
-            tile_data = cached_dict.get('tile_data')
+            data = cached_dict.get('data')
             processed_filters = cached_dict.get('processed_filters')
             
-            # The tile_data is stored as a base64 string in JSON
-            import base64
-            tile_data = base64.b64decode(tile_data)
+            # For MVT, decode from base64
+            if format == "mvt":
+                import base64
+                data = base64.b64decode(data)
             
-            logger.info(f"Cache hit for tile z={z}, x={x}, y={y}")
+            logger.info(f"Cache hit for {format} z={z}, x={x}, y={y}")
             is_cache_hit = True
         else:
-            logger.info(f"Cache miss for tile z={z}, x={x}, y={y}")
+            logger.info(f"Cache miss for {format} z={z}, x={x}, y={y}")
     except Exception as e:
-        # Handle Redis connection issues gracefully
         logger.warning(f"Redis cache unavailable, falling back to direct generation: {str(e)}")
     
-    # If not in cache or Redis unavailable, generate the tile
+    # If not in cache or Redis unavailable, generate the data
     if not is_cache_hit:
         # Get tile bounds
         tile_bounds = mercantile.bounds(x, y, z)
@@ -268,45 +347,48 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
             if processed_filters and "limit" in processed_filters:
                 limit = processed_filters["limit"]
                 
-            # Make the query with proper error handling, using processed_filters
-            # But WITHOUT user_id for the base tile
+            # Make the query with proper error handling
             sites = await filter_processor.query_sites(
                 processed_filters=processed_filters,
                 bounds=(min_lon, min_lat, max_lon, max_lat),
-                user_id=None,  # Don't include user-specific saved status in cached tile
+                user_id=None,  # Don't include user-specific saved status in cached data
                 limit=limit
             )
             
-            # Generate tile from sites
-            tile_data = await _generate_tile(z, x, y, sites)
+            # Generate data based on format
+            if format == "mvt":
+                data = await _generate_tile(z, x, y, sites)
+            else:  # geojson
+                data = await _generate_geojson(z, x, y, sites)
             
-            # Store in Redis cache with expiry time - with proper error handling
+            # Store in Redis cache with expiry time
             try:
-                # Remove redundant ping - just try the setex operation directly
-                
-                # We need to serialize the processed_filters and encode the binary tile_data for storage
-                import base64
                 cache_value = {
-                    'tile_data': base64.b64encode(tile_data).decode('utf-8'),
                     'processed_filters': processed_filters
                 }
+                
+                # For MVT, encode as base64
+                if format == "mvt":
+                    import base64
+                    cache_value['data'] = base64.b64encode(data).decode('utf-8')
+                else:
+                    cache_value['data'] = data
+                    
                 await redis.setex(
                     cache_key,
                     CACHE_TTL,
                     json.dumps(cache_value)
                 )
-                logger.info(f"Stored tile in cache: {cache_key}")
+                logger.info(f"Stored {format} in cache: {cache_key}")
             except Exception as e:
-                # Just log the Redis error but continue - application still functions
-                logger.warning(f"Could not store tile in Redis cache: {str(e)}")
+                logger.warning(f"Could not store {format} in Redis cache: {str(e)}")
                 
         except Exception as e:
-            # Log the full exception to help with debugging
-            logger.error(f"Error generating tile: {str(e)}", exc_info=True)
+            logger.error(f"Error generating {format}: {str(e)}", exc_info=True)
             raise
     
     # Always apply saved status for this specific user_id
-    if user_id and tile_data:
+    if user_id and data:
         # Get tile bounds for the saved sites query
         tile_bounds = mercantile.bounds(x, y, z)
         
@@ -314,61 +396,68 @@ async def _get_cached_tile(z: int, x: int, y: int, user_id: Optional[int], filte
         saved_sites = await _get_user_saved_sites_in_bounds(db, user_id, tile_bounds)
         
         if saved_sites:
-            # Apply saved status to the tile
-            tile_data = await _apply_saved_status_to_tile(tile_data, saved_sites)
+            # Apply saved status based on format
+            if format == "mvt":
+                data = await _apply_saved_status_to_tile(data, saved_sites)
+            else:  # geojson
+                data = await _apply_saved_status_to_geojson(data, saved_sites)
     
-    return tile_data, is_cache_hit, processed_filters
+    return data, is_cache_hit, processed_filters
 
 async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
-    """Generate a Mapbox Vector Tile (MVT) for map display with Redis caching"""
+    """Generate Mapbox Vector Tile (MVT) or GeoJSON for map display with Redis caching"""
     try:
-        # Get the tile from cache or generate it
-        # Always applying the latest saved status for the user
-        tile_data, is_cache_hit, processed_filters = await _get_cached_tile(
-            form.z, form.x, form.y, form.user_id, form.filters, db, redis
+        # Get the data from cache or generate it
+        data, is_cache_hit, processed_filters = await _get_cached_data(
+            form.z, form.x, form.y, form.user_id, form.filters, form.format, db, redis
         )
         
-        # For successful vector tile generation, return binary data with appropriate headers
+        # Set response headers
         response_headers = {
             "Cache-Control": "public, max-age=3600",
             "X-Cache": "HIT" if is_cache_hit else "MISS"
         }
         
-        # Add processed filters and valid recruitment statuses as headers if possible
+        # Add processed filters as headers if possible
         if processed_filters:
             try:
-                # Limit header size by only including key filter information
                 compact_filters = {k: v for k, v in processed_filters.items() 
                                  if k in ['recruit_status', 'conditions', 'sponsors', 'city', 'state']}
                 filters_json = json.dumps(compact_filters)
                 
-                # Truncate if too long (HTTP headers have size limits)
-                if len(filters_json) < 4000:  # Keep under typical header size limits
+                if len(filters_json) < 4000:
                     response_headers["X-Filters"] = filters_json
             except:
                 pass
+        
+        # Return appropriate response based on format
+        if form.format == "mvt":
+            return Response(
+                content=data,
+                media_type="application/x-protobuf",
+                headers=response_headers
+            )
+        else:  # geojson
+            return Response(
+                content=data,
+                media_type="application/json",
+                headers=response_headers
+            )
             
-        return Response(
-            content=tile_data,
-            media_type="application/x-protobuf",
-            headers=response_headers
-        )
     except ValueError as e:
-        # For validation errors, return a StandardResponse
-        logger.error(f"Validation error generating tile: {str(e)}")
+        logger.error(f"Validation error generating {form.format}: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Invalid parameters for vector tile: {str(e)}",
+            message=f"Invalid parameters for {form.format}: {str(e)}",
             data={
                 "filters": processed_filters if 'processed_filters' in locals() else None
             }
         )
     except Exception as e:
-        # For unexpected errors, return a StandardResponse
-        logger.error(f"Error generating tile: {str(e)}")
+        logger.error(f"Error generating {form.format}: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message="Error generating map tile",
+            message=f"Error generating map data",
             data=None
         )
 
@@ -382,15 +471,16 @@ if __name__ == "__main__":
         z=4,
         x=2,
         y=5,
+        format="geojson",
         filters={
             # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": "breast cancer",
-            "recruit_status": "RECRUITING",
-            "conditions": ["Tumors"],
-            "sponsors": ["Corcept"],
-            "state": "Illinois",
-            "nct_id": "NCT02762981",
-            "facility_name": "01",            
+            # "recruit_status": "RECRUITING",
+            "conditions": ["cancer"],
+            # "sponsors": ["Corcept"],
+            # "state": "Illinois",
+            "nct_id": "NCT06906341",
+            # "facility_name": "01",            
         }
     )
         
