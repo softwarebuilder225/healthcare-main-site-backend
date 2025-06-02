@@ -12,6 +12,7 @@ from common.sqlalchemy_models.user.saved_sites import UserSavedSite, SavedSiteTa
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.utils.pagination import get_pagination_dict
+from common.utils.site_filter_processor import SiteFilterProcessor
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -31,7 +32,16 @@ class GetSavedSiteForm(BaseModel):
                 "filters": {
                     "group_id": 123,
                     "tag_ids": [456, 789],
-                    "search": "cancer research"
+                    "search": "cancer research",
+                    # New trial-centric filters
+                    "nlq": "find breast cancer trials from Pfizer",
+                    "conditions": ["breast cancer"],
+                    "sponsors": ["Pfizer"],
+                    "recruit_status": "RECRUITING",
+                    "state": "CA",
+                    "city": "San Francisco",
+                    "facility_name": "Mayo Clinic",
+                    "nct_id": "NCT04567890"
                 }
             }
         }
@@ -39,7 +49,7 @@ class GetSavedSiteForm(BaseModel):
 
 async def handler(form: GetSavedSiteForm, db: DBSession):
     """
-    Get all saved sites for a user with pagination and filtering
+    Get all saved sites for a user with pagination and advanced filtering
     
     Args:
         form (GetSavedSiteForm): Form containing user_id, pagination, and filter parameters
@@ -51,132 +61,118 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         limit = form.limit
         filters = form.filters or {}
         
-        # Start building the base query
-        base_query = select(UserSavedSite).where(UserSavedSite.user_id == user_id)
+        # Create filter processor instance
+        filter_processor = SiteFilterProcessor(db)
+        
+        # Process filters (this will extract NLQ entities and normalize filters)
+        processed_filters = await filter_processor.process_filters(filters)
+        
+        # Count total matching saved sites
+        total_count = await filter_processor.count_filtered_sites(
+            processed_filters=processed_filters,
+            user_id=user_id,
+            for_saved_sites=True
+        )
+        
+        # Query saved sites with all filters applied
+        saved_sites = await filter_processor.query_sites(
+            processed_filters=processed_filters,
+            user_id=user_id,
+            page=page,
+            limit=limit,
+            sort_by="saved_at",  # Default sort by when saved
+            sort_dir="desc",
+            for_saved_sites=True
+        )
+        
+        # Now we need to get the tags and groups for these saved sites
+        # Get the saved site IDs to fetch tags and groups
+        saved_site_ids = [site.saved_site_id for site in saved_sites]
+        
+        if saved_site_ids:
+            # Fetch tags for these saved sites
+            tags_query = select(UserSavedSite).options(
+                joinedload(UserSavedSite.tags),
+                joinedload(UserSavedSite.group)
+            ).where(UserSavedSite.id.in_(saved_site_ids))
             
-        if filters.get("group_id"):
-            base_query = base_query.filter(UserSavedSite.group_id == filters["group_id"])
-            
-        if filters.get("tag_ids"):
-            # This requires a more complex query with joins
-            # For simplicity, we'll filter post-query for tags
-            tag_ids = set(filters["tag_ids"])
+            tags_result = await db.execute(tags_query)
+            saved_sites_with_tags = {
+                saved_site.id: saved_site 
+                for saved_site in tags_result.unique().scalars().all()
+            }
         else:
-            tag_ids = None
+            saved_sites_with_tags = {}
         
-        # Get total count for pagination info (with filters applied)
-        count_query = base_query
-        count_result = await db.execute(count_query)
-        all_items = count_result.scalars().all()
-        
-        # Apply tag filtering if needed (post-query)
-        if tag_ids:
-            filtered_items = [item for item in all_items if 
-                             any(tag.id in tag_ids for tag in item.tags)]
-            total_count = len(filtered_items)
-        else:
-            total_count = len(all_items)
-        
-        # Add pagination and fetch with relationships
-        full_query = base_query.options(
-            joinedload(UserSavedSite.site).joinedload(KitsaSite.locations),
-            joinedload(UserSavedSite.site).joinedload(KitsaSite.statistics),
-            joinedload(UserSavedSite.group),
-            joinedload(UserSavedSite.tags)
-        ).offset(page * limit).limit(limit)
-        
-        result = await db.execute(full_query)
-        # Add unique() call to deduplicate rows from collection joins
-        saved_sites = result.unique().scalars().all()
-        
-        # Apply tag filtering post-query if needed
-        if tag_ids:
-            saved_sites = [site for site in saved_sites if 
-                          any(tag.id in tag_ids for tag in site.tags)]
-            
-        # Apply text search if provided
-        if filters.get("search"):
-            search_term = filters["search"].lower()
-            saved_sites = [site for site in saved_sites if
-                          (site.notes and search_term in site.notes.lower()) or
-                          any(search_term in tag.name.lower() for tag in site.tags) or
-                          (site.site and site.site.locations and any(
-                              search_term in loc.name.lower() for loc in site.site.locations
-                          ))]
+        # Apply tag filtering post-query if needed (for complex tag logic)
+        if tag_ids := processed_filters.get("tag_ids"):
+            tag_ids_set = set(tag_ids)
+            filtered_sites = []
+            for site in saved_sites:
+                saved_site_with_tags = saved_sites_with_tags.get(site.saved_site_id)
+                if saved_site_with_tags and any(tag.id in tag_ids_set for tag in saved_site_with_tags.tags):
+                    filtered_sites.append(site)
+            saved_sites = filtered_sites
+            # Recalculate total count for tag filtering
+            all_saved_sites = await filter_processor.query_sites(
+                processed_filters={k: v for k, v in processed_filters.items() if k != "tag_ids"},
+                user_id=user_id,
+                for_saved_sites=True
+            )
+            total_count = sum(1 for site in all_saved_sites 
+                            if saved_sites_with_tags.get(site.saved_site_id) and 
+                            any(tag.id in tag_ids_set for tag in saved_sites_with_tags.get(site.saved_site_id).tags))
         
         # Format the response
         sites_data = []
         for saved_site in saved_sites:
-            # Get site name and location information from primary location
-            site_name = "Unknown Site"
-            primary_location = None
+            saved_site_with_tags = saved_sites_with_tags.get(saved_site.saved_site_id)
             
-            if saved_site.site and saved_site.site.locations:
-                for location in saved_site.site.locations:
-                    if location.is_primary:
-                        primary_location = location
-                        site_name = location.name
-                        break
-                
-                # If no primary location found, use the first one
-                if not primary_location and saved_site.site.locations:
-                    primary_location = saved_site.site.locations[0]
-                    site_name = primary_location.name
-            
-            # Extract site details
+            # Extract site details - now we have all the data from the query
             site_data = {
-                "id": saved_site.id,
+                "id": saved_site.saved_site_id,
                 "site_id": saved_site.site_id,
                 "site": {
                     "id": saved_site.site_id,
-                    "name": site_name,
-                    "profile_id": saved_site.site.profile_id if saved_site.site else None,
-                    "website_url": saved_site.site.website_url if saved_site.site else None,
-                    "phone": saved_site.site.phone if saved_site.site else None,
-                    "email": saved_site.site.email if saved_site.site else None,
+                    "name": saved_site.name,
+                    "profile_id": saved_site.profile_id,
                     "location": {
-                        "name": primary_location.name if primary_location else None,
-                        "address": primary_location.address if primary_location else None,
-                        "address2": primary_location.address2 if primary_location else None,
-                        "city": primary_location.city if primary_location else None,
-                        "state": primary_location.state if primary_location else None,
-                        "zip": primary_location.zip if primary_location else None,
-                        "country": primary_location.country if primary_location else None,
-                        "hours_of_operation": primary_location.hours_of_operation if primary_location else None
-                    } if primary_location else None,
+                        "name": saved_site.name,
+                        "address": saved_site.address,
+                        "city": saved_site.city,
+                        "state": saved_site.state,
+                        "zip": saved_site.zip,
+                        "country": saved_site.country,
+                        "latitude": float(saved_site.latitude) if saved_site.latitude else None,
+                        "longitude": float(saved_site.longitude) if saved_site.longitude else None,
+                    },
                     "statistics": {
-                        "active_trials_count"       : saved_site.site.statistics.active_trials_count if saved_site.site and saved_site.site.statistics else None,
-                        "total_trials_count"        : saved_site.site.statistics.total_trials_count if saved_site.site and saved_site.site.statistics else None,
-                        "unique_sponsors_count"     : saved_site.site.statistics.unique_sponsors_count if saved_site.site and saved_site.site.statistics else None,
-                        "unique_conditions_count"   : saved_site.site.statistics.unique_conditions_count if saved_site.site and saved_site.site.statistics else None,
-                        "conditions"                : saved_site.site.statistics.all_conditions if saved_site.site and saved_site.site.statistics else None,
-                        "sponsors"                  : saved_site.site.statistics.all_sponsors if saved_site.site and saved_site.site.statistics else None,
-                        "total_patients"            : saved_site.site.statistics.total_patients_manual if saved_site.site and saved_site.site.statistics else None
-                    } if saved_site.site else None
+                        "recruiting_trials_count": saved_site.recruiting_trials_count,
+                        "total_trials_count": saved_site.total_trials_count,
+                        "unique_sponsors_count": saved_site.unique_sponsors_count,
+                        "unique_conditions_count": saved_site.unique_conditions_count,
+                        "conditions": saved_site.all_conditions,
+                        "sponsors": saved_site.all_sponsors,
+                    }
                 },
                 "notes": saved_site.notes,
-                "created_at": saved_site.created_at,
-                "updated_at": saved_site.updated_at,
+                "created_at": saved_site.saved_at,
+                "updated_at": saved_site.saved_updated_at,
                 "group": {
-                    "id": saved_site.group.id,
-                    "name": saved_site.group.name,
-                    "description": saved_site.group.description
-                } if saved_site.group else None,
+                    "id": saved_site_with_tags.group.id if saved_site_with_tags and saved_site_with_tags.group else None,
+                    "name": saved_site_with_tags.group.name if saved_site_with_tags and saved_site_with_tags.group else None,
+                    "description": saved_site_with_tags.group.description if saved_site_with_tags and saved_site_with_tags.group else None
+                } if saved_site_with_tags and saved_site_with_tags.group else None,
                 "tags": [
                     {
                         "id": tag.id,
                         "name": tag.name,
                         "color": tag.color
-                    } for tag in saved_site.tags
+                    } for tag in (saved_site_with_tags.tags if saved_site_with_tags else [])
                 ]
             }
             
             sites_data.append(site_data)
-        
-        # Calculate pagination info (using 0-based indexing)
-        total_pages = (total_count + limit - 1) // limit if total_count > 0 else 1
-        has_next = page < total_pages - 1  # Adjusted for 0-based indexing
-        has_prev = page > 0
         
         # Get pagination metadata as a dictionary
         pagination = get_pagination_dict(
@@ -191,6 +187,7 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
             message="Saved sites retrieved successfully",
             data={
                 "saved_sites": sites_data,
+                "filters": processed_filters,  # Return processed filters so client knows what was applied
                 "pagination": pagination
             }
         )
@@ -216,9 +213,13 @@ if __name__ == "__main__":
     request = GetSavedSiteForm(
         user_id=1,
         page=0, 
-        limit=10,
+        limit=5,
         filters={
-            "search": None
+            # "nlq": "breast cancer trials from Pfizer",
+            "conditions": ["Lymphoma"],
+            # "sponsors": ["Behring"],
+            # "search": "cancer research",
+            # "facility_name": "Abamson",
         }
     )
     
