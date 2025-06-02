@@ -7,7 +7,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 
-from sites.site_list.query_site import SiteFilterProcessor
+from common.utils.site_filter_processor import SiteFilterProcessor
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +37,8 @@ class SiteListForm(BaseModel):
                     "city": "San Francisco",
                     "zip": "94103",
                     "country": "USA",
+                    "facility_name": "Mayo Clinic",
+                    "nct_id": "NCT04567890"
                 },
                 "pagination": {
                     "page": 0,
@@ -167,14 +169,16 @@ if __name__ == "__main__":
         user_id=None,
         filters={
             #  "nlq": "Show sites recruiting for breast cancer trials from pfizer",
-            "recruit_status": "RECRUITING",
-            # "conditions": ["breast cancer"],
-            # "sponsors": ["Pfizer"],
-            # "state": "CA"
+            # "recruit_status": "RECRUITING",
+            "conditions": ["Tumors"],
+            "sponsors": ["Corcept"],
+            "state": "Illinois",
+            "nct_id": "NCT02762981",
+            "facility_name": "01",
         },
         pagination={
             "page": 0,
-            "limit": 2
+            "limit": 1
         }
     )
         

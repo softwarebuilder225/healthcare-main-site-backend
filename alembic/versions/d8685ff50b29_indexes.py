@@ -86,6 +86,8 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
     create_index_if_not_exists('idx_sites_organization_id', 'sites', ['organization_id'], 'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
+    create_index_if_not_exists('idx_sites_site_locations_site_id', 'site_locations', ['site_id'], 'sites')
+
     create_index_if_not_exists('idx_site_locations_lat_lon'         , 'site_locations'  , ['latitude', 'longitude'] , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_city'      , 'site_locations'  , 'city'                    , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_state'     , 'site_locations'  , 'state'                   , 'sites')
@@ -94,6 +96,8 @@ def upgrade() -> None:
 
 
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
+    create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
+
     create_indexes_for_unique_constraints(list_uq_idx, 'site_capabilities'              ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_staff_members'             ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'scrape_job'                     ,'sites')
@@ -144,6 +148,16 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_featured_sites_is_active'       , 'featured_sites', ['is_active']       , 'sites')
     create_index_if_not_exists('idx_featured_sites_feature_type'    , 'featured_sites', ['feature_type']    , 'sites')
     create_index_if_not_exists('idx_featured_sites_display_order'   , 'featured_sites', ['display_order']   , 'sites')
+
+
+    # --------------------------------------------
+    # Indexes for Ctgov Schema
+    # --------------------------------------------
+
+    create_index_if_not_exists('idx_ctgov_facilities_nct_id_status'     , 'facilities'          , ['nct_id', 'status']              , 'ctgov')
+    create_index_if_not_exists('idx_ctgov_conditions_nct_id_name'       , 'conditions'          , ['nct_id', 'downcase_name']       , 'ctgov')
+    create_index_if_not_exists('idx_ctgov_sponsors_nct_id_name'         , 'sponsors'            , ['nct_id', 'name']                , 'ctgov')
+    create_index_if_not_exists('idx_ctgov_browse_conditions_nct_id_mesh', 'browse_conditions'   , ['nct_id', 'downcase_mesh_term']  , 'ctgov')
 
 
 def downgrade() -> None:

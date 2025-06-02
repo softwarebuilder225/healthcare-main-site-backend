@@ -23,7 +23,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite
-from sites.site_list.query_site import SiteFilterProcessor
+from common.utils.site_filter_processor import SiteFilterProcessor
 
 import concurrent.futures
 
@@ -60,6 +60,8 @@ class MapSiteListForm(BaseModel):
                     "recruit_status": "RECRUITING",
                     "state": "CA",
                     "city": "San Francisco",
+                    "facility_name": "Mayo Clinic",
+                    "nct_id": "NCT04567890"
                 }
             }
         }
@@ -383,7 +385,12 @@ if __name__ == "__main__":
         filters={
             # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": "breast cancer",
-            "recruit_status": "RECRUITING"
+            "recruit_status": "RECRUITING",
+            "conditions": ["Tumors"],
+            "sponsors": ["Corcept"],
+            "state": "Illinois",
+            "nct_id": "NCT02762981",
+            "facility_name": "01",            
         }
     )
         
