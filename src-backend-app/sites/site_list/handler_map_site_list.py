@@ -421,8 +421,7 @@ async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
         # Add processed filters as headers if possible
         if processed_filters:
             try:
-                compact_filters = {k: v for k, v in processed_filters.items() 
-                                 if k in ['recruit_status', 'conditions', 'sponsors', 'city', 'state']}
+                compact_filters = {k: v for k, v in processed_filters.items()}
                 filters_json = json.dumps(compact_filters)
                 
                 if len(filters_json) < 4000:
