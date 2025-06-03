@@ -50,6 +50,14 @@ git clone --recursive https://github.com/kitsaai/kitsa-main-site-backend.git
 git submodule init
 git submodule update
 
+mkdir -p .git/modules/_common/info
+touch .git/modules/_common/info/sparse-checkout
+echo "common/" >> .git/modules/_common/info/sparse-checkout
+cd _common
+git config core.sparseCheckout true
+git read-tree -mu HEAD
+
+
 
 ## 3. DEPLOY STACKS
 
