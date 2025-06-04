@@ -61,7 +61,19 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('metriccategory', ['performance', 'operational', 'quality', 'compliance', 'financial', 'other'], schema='sites')
 
+    # -----------------
+    # Curation ENUMS
+    # -----------------
+
+    create_enum_if_not_exists('curationstatus', [ 'CREATED', 'DELETED', 'MERGED', 'UPDATED'], schema='kitsa')
+
+    create_enum_if_not_exists('curationverificationstatus', ['PENDING', 'APPROVED', 'REJECTED'], schema='kitsa')
+
+
 def downgrade() -> None:
+
+    op.execute('DROP TYPE IF EXISTS kitsa.curationstatus')
+    op.execute('DROP TYPE IF EXISTS kitsa.curationverificationstatus')
 
     op.execute('DROP TYPE IF EXISTS sites.metriccategory')
     op.execute('DROP TYPE IF EXISTS sites.metricvaluetype')

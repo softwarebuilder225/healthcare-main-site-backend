@@ -448,10 +448,3 @@ def downgrade() -> None:
     op.drop_table('site_organizations', schema='sites')
     op.drop_table('therapeutic_areas', schema='sites')
     
-    # Drop enum types
-    op.execute('DROP TYPE IF EXISTS sites.siterelationshiptype')
-    op.execute('DROP TYPE IF EXISTS sites.sitestatus')
-    op.execute('DROP TYPE IF EXISTS sites.mediatype')
-    op.execute('DROP TYPE IF EXISTS sites.datasource')
-    op.execute('DROP TYPE IF EXISTS sites.organizationtype')
-    
