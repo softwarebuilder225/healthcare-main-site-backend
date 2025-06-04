@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: 4e46e3d94715
+Revises: 6498f2a6dbff
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = '4e46e3d94715'
+down_revision: Union[str, None] = '6498f2a6dbff'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -158,6 +158,78 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_ctgov_conditions_nct_id_name'       , 'conditions'          , ['nct_id', 'downcase_name']       , 'ctgov')
     create_index_if_not_exists('idx_ctgov_sponsors_nct_id_name'         , 'sponsors'            , ['nct_id', 'name']                , 'ctgov')
     create_index_if_not_exists('idx_ctgov_browse_conditions_nct_id_mesh', 'browse_conditions'   , ['nct_id', 'downcase_mesh_term']  , 'ctgov')
+
+
+    # --------------------------------------------
+    # Indexes for Kitsa Schema (Curation Tables)
+    # --------------------------------------------
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_master'           , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_master_action_type', 'site_curation_master', ['action_type'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_master_current_site_id', 'site_curation_master', ['current_site_id'], 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_master_ctgov_name', 'site_curation_master', 'ctgov_name', 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_master_ctgov_city', 'site_curation_master', 'ctgov_city', 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_master_ctgov_state', 'site_curation_master', 'ctgov_state', 'kitsa')
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_name'            , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_name_kitsa_id', 'site_curation_name', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_name_is_current', 'site_curation_name', ['is_current'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_name_status', 'site_curation_name', ['status'], 'kitsa')
+    # Partial unique index for is_current
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_name 
+        ON kitsa.site_curation_name (kitsa_id, is_current) 
+        WHERE is_current = true
+    """)
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_merge'           , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_merge_kitsa_id', 'site_curation_merge', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_merge_target_kitsa_id', 'site_curation_merge', ['target_kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_merge_is_current', 'site_curation_merge', ['is_current'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_merge_status', 'site_curation_merge', ['status'], 'kitsa')
+    # Partial unique index for is_current
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_merge 
+        ON kitsa.site_curation_merge (kitsa_id, is_current) 
+        WHERE is_current = true
+    """)
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_location'        , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_location_kitsa_id', 'site_curation_location', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_location_is_current', 'site_curation_location', ['is_current'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_location_status', 'site_curation_location', ['status'], 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_location_city', 'site_curation_location', 'city', 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_location_state', 'site_curation_location', 'state', 'kitsa')
+    # Partial unique index for is_current
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_location 
+        ON kitsa.site_curation_location (kitsa_id, is_current) 
+        WHERE is_current = true
+    """)
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_coordinates'     , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_coordinates_kitsa_id', 'site_curation_coordinates', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_coordinates_is_current', 'site_curation_coordinates', ['is_current'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_coordinates_status', 'site_curation_coordinates', ['status'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_coordinates_lat_lon', 'site_curation_coordinates', ['latitude', 'longitude'], 'kitsa')
+    # Partial unique index for is_current
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_coordinates 
+        ON kitsa.site_curation_coordinates (kitsa_id, is_current) 
+        WHERE is_current = true
+    """)
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_visibility'      , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_visibility_kitsa_id', 'site_curation_visibility', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_visibility_is_current', 'site_curation_visibility', ['is_current'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_visibility_status', 'site_curation_visibility', ['status'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_visibility_is_visible', 'site_curation_visibility', ['is_visible'], 'kitsa')
+    # Partial unique index for is_current
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_visibility 
+        ON kitsa.site_curation_visibility (kitsa_id, is_current) 
+        WHERE is_current = true
+    """)
 
 
 def downgrade() -> None:

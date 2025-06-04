@@ -109,6 +109,7 @@ dd49a787896e - User Saved Sites
 ce0a95fb8a06 - Site Helper Tables
 
 4e46e3d94715 - Queries
+6498f2a6dbff - Curation
 d8685ff50b29 - Indexes
 
 ## 4. Locally Test Python Code
