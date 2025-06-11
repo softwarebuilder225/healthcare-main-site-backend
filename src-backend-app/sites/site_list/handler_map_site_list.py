@@ -461,6 +461,9 @@ async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
         )
 
 if __name__ == "__main__":
+    import os
+    os.environ["STAGE"] = "stg"
+
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
     initialize_llm_config()
@@ -475,13 +478,13 @@ if __name__ == "__main__":
             # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": "breast cancer",
             # "recruit_status": "RECRUITING",
-            "conditions": ["cancer"],
+            # "conditions": ["cancer"],
             # "sponsors": ["Corcept"],
             # "state": "Illinois",
-            "nct_id": "NCT06906341",
+            # "nct_id": "NCT06906341",
             # "facility_name": "01",            
         }
     )
         
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='stg')
     print(result)

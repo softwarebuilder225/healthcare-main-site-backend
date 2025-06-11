@@ -129,7 +129,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('profile_id', name='uq_sites_profile_id'),
         sa.UniqueConstraint('kitsa_id', name='uq_sites_kitsa_id'),
-        sa.ForeignKeyConstraint(['organization_id'], ['sites.site_organizations.id']),
+        sa.ForeignKeyConstraint(['organization_id'], ['sites.site_organizations.id'], ondelete='SET NULL'),  # Changed to SET NULL since it's nullable
     ],
         schema='sites'
     )
@@ -145,7 +145,7 @@ def upgrade() -> None:
         sa.Column('address2', sa.String(255), nullable=True),
         sa.Column('city', sa.String(100), nullable=True),
         sa.Column('state', sa.String(100), nullable=True),
-        sa.Column('zip', sa.String(20), nullable=True),
+        sa.Column('zip', sa.String(100), nullable=True),
         sa.Column('country', sa.String(100), nullable=True),
         sa.Column('latitude', sa.Numeric(10, 6), nullable=True),
         sa.Column('longitude', sa.Numeric(10, 6), nullable=True),
@@ -238,7 +238,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'name', 'external_id', name='uq_sites_site_staff_members'),
-
     ],
         schema='sites'
     )
@@ -316,7 +315,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('site_id', 'media_type', 'url', name='uq_sites_site_media'),
-
     ],
         schema='sites'
     )
