@@ -166,7 +166,6 @@ def upgrade() -> None:
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_master'           , 'kitsa')
     create_index_if_not_exists('idx_site_curation_master_action_type', 'site_curation_master', ['action_type'], 'kitsa')
-    create_index_if_not_exists('idx_site_curation_master_current_site_id', 'site_curation_master', ['current_site_id'], 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_name', 'site_curation_master', 'ctgov_name', 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_city', 'site_curation_master', 'ctgov_city', 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_state', 'site_curation_master', 'ctgov_state', 'kitsa')
