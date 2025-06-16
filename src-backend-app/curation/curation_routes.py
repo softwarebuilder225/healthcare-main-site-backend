@@ -13,29 +13,37 @@ from curation.delete.handler_submit_delete_sites    import handler as handler_su
 from curation.delete.handler_approve_delete_sites   import handler as handler_approve_delete_sites, ApproveDeleteSitesForm
 from curation.delete.handler_no_approve_delete_sites import handler as handler_no_approve_delete_sites, NoApproveDeleteSitesForm
 
+#--------------------------
+# Site Rename handlers
+#--------------------------
+from curation.rename.handler_submit_rename_sites    import handler as handler_submit_rename_sites, SubmitRenameSitesForm
+from curation.rename.handler_approve_rename_sites   import handler as handler_approve_rename_sites, ApproveRenameSitesForm
+from curation.rename.handler_no_approve_rename_sites import handler as handler_no_approve_rename_sites, NoApproveRenameSitesForm
 
-from curation.rename.handler_rename_sites           import handler as handler_rename_site, RenameSiteForm
-from curation.merge.handler_merge_sites             import handler as handler_merge_sites, MergeSitesForm
-from curation.list_master.handler_list_master_sites import handler as handler_list_masters, ListMastersForm
+#--------------------------
+# Site Location handlers
+#--------------------------
+from curation.location.handler_submit_location_sites    import handler as handler_submit_location_sites, SubmitLocationSitesForm
+from curation.location.handler_approve_location_sites   import handler as handler_approve_location_sites, ApproveLocationSitesForm
+from curation.location.handler_no_approve_location_sites import handler as handler_no_approve_location_sites, NoApproveLocationSitesForm
 
-# from curation.laton.handler_update_location import handler as handler_update_location, UpdateLocationForm
-# from curation.relocate.handler_relocate_site import handler as handler_relocate_site, RelocateSiteForm
-# from curation.restore.handler_restore_site import handler as handler_restore_site, RestoreSiteForm
-# from curation.history.handler_site_history import handler as handler_site_history, SiteHistoryForm
-# from curation.list_deleted.handler_deleted_sites import handler as handler_deleted_sites, DeletedSitesForm
+#--------------------------
+# Site Coordinates handlers
+#--------------------------
+from curation.coordinates.handler_submit_coordinates_sites    import handler as handler_submit_coordinates_sites, SubmitCoordinatesSitesForm
+from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
+from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
-# Create router with prefix and tag
-curation_router = APIRouter()
-
-# Type alias for authenticated user
+# Type aliases
 UserID = Annotated[int, Depends(get_current_user_id)]
 
+curation_router = APIRouter(prefix="/curation", tags=["Site Curation"])
 
-#--------------------------
-# Site Deletion
-#--------------------------
+#=========================
+# DELETION ROUTES
+#=========================
 
-@curation_router.post("/sites/submit-deletion", summary="Submit Sites for Deletion Review")
+@curation_router.post("/sites/submit-delete", summary="Submit Sites for Deletion Review")
 async def submit_sites_for_deletion(
     form_data: SubmitDeleteSitesForm,
     user_id: UserID,
@@ -45,24 +53,39 @@ async def submit_sites_for_deletion(
     Submit multiple sites for deletion review. This creates pending deletion records
     that need to be approved before the sites are actually deleted.
     
-    - **site_ids**: List of database IDs of sites to submit for deletion
+    - **site_ids**: List of site IDs to be deleted
     - **reason**: Explanation for why the sites should be deleted
+    
+    Example request:
+    ```json
+    {
+        "site_ids": [1001, 1002, 1003],
+        "reason": "Duplicate entries found in database"
+    }
+    ```
     """
     form_data.user_id = user_id
     return await handler_submit_delete_sites(form_data, db)
 
 
-@curation_router.post("/sites/approve-deletion", summary="Approve Pending Site Deletions")
+@curation_router.post("/sites/approve-delete", summary="Approve Site Deletions")
 async def approve_site_deletions(
     form_data: ApproveDeleteSitesForm,
     user_id: UserID,
     db: DBSession
 ):
     """
-    Approve pending site deletions. This will actually delete the sites from the
-    main sites table and update their visibility status.
+    Approve pending site deletions. This will actually delete the sites
+    that were previously submitted for deletion.
     
-    - **kitsa_ids**: List of Kitsa IDs (e.g., KS-XXXXXXXX) to approve for deletion
+    - **kitsa_ids**: List of Kitsa IDs to approve for deletion
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-12345678", "KS-87654321"]
+    }
+    ```
     """
     form_data.user_id = user_id
     return await handler_approve_delete_sites(form_data, db)
@@ -78,187 +101,333 @@ async def delete_sites_immediate(
     Delete multiple sites immediately without approval workflow.
     ⚠️ **ADMIN ONLY** - This bypasses the approval process and deletes sites immediately.
     
-    - **site_ids**: List of database IDs of sites to delete immediately
-    - **reason**: Explanation for why the sites are being deleted
+    - **site_ids**: List of site IDs to delete immediately
+    - **reason**: Explanation for immediate deletion
+    
+    Example request:
+    ```json
+    {
+        "site_ids": [1001, 1002, 1003],
+        "reason": "Admin deletion - duplicate entries"
+    }
+    ```
     """
     form_data.user_id = user_id
     return await handler_no_approve_delete_sites(form_data, db)
 
 
-# Delete Site (Legacy - now redirects to submit)
-@curation_router.delete("/sites/{site_id}", summary="Delete a Site (Legacy)")
-async def delete_site(
+#=========================
+# RENAME ROUTES
+#=========================
+
+@curation_router.post("/sites/submit-rename", summary="Submit Sites for Rename Review")
+async def submit_sites_for_rename(
+    form_data: SubmitRenameSitesForm,
     user_id: UserID,
-    db: DBSession,
-    site_id: int = Path(..., description="ID of the site to delete"),
-    reason: str = Query(..., description="Reason for deletion")
+    db: DBSession
 ):
     """
-    Legacy endpoint for single site deletion. This now submits the site for deletion review.
-    Use the bulk endpoints for better performance.
+    Submit multiple sites for rename review. This creates pending rename records
+    that need to be approved before the sites are actually renamed.
     
-    - **site_id**: The database ID of the site to delete
-    - **reason**: Explanation for why the site is being deleted
+    - **site_renames**: List of objects with site_id and new_name for each site
+    - **reason**: Explanation for why the sites should be renamed
+    
+    Example request:
+    ```json
+    {
+        "site_renames": [
+            {"site_id": 1001, "new_name": "Mayo Clinic Rochester"},
+            {"site_id": 1002, "new_name": "Cleveland Clinic Main Campus"}
+        ],
+        "reason": "Official name changes from facility registrations"
+    }
+    ```
     """
-    form = SubmitDeleteSitesForm(
-        site_ids=[site_id],
-        reason=reason,
-        user_id=user_id
-    )
-    return await handler_submit_delete_sites(form, db)
+    form_data.user_id = user_id
+    return await handler_submit_rename_sites(form_data, db)
 
 
-#--------------------------
-# Site Renaming
-#--------------------------
-
-@curation_router.put("/sites/{site_id}/rename", summary="Rename a Site")
-async def rename_site(
+@curation_router.post("/sites/approve-rename", summary="Approve Site Renames")
+async def approve_site_renames(
+    form_data: ApproveRenameSitesForm,
     user_id: UserID,
-    db: DBSession,
-    site_id: int = Path(..., description="ID of the site to rename"),
-    new_name: str = Query(..., description="New name for the site"),
-    reason: Optional[str] = Query("Site information updated", description="Reason for the change")
+    db: DBSession
 ):
     """
-    Rename a site and update its name history.
+    Approve pending site renames. This will actually rename the sites
+    that were previously submitted for rename.
     
-    - **site_id**: The database ID of the site to rename
-    - **new_name**: The new name for the site
-    - **reason**: Explanation for the name change
+    - **kitsa_ids**: List of Kitsa IDs to approve for rename
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-12345678", "KS-87654321"]
+    }
+    ```
     """
-    form = RenameSiteForm(
-        site_id=site_id,
-        new_name=new_name,
-        reason=reason,
-        user_id=user_id
-    )
-    return await handler_rename_site(form, db)
+    form_data.user_id = user_id
+    return await handler_approve_rename_sites(form_data, db)
 
-#--------------------------
-# Site Change Location
-#--------------------------
 
-# Update Site Location
-@curation_router.put("/sites/{site_id}/location", summary="Update Site Location")
-async def update_site_location(
+@curation_router.post("/sites/rename-immediate", summary="Rename Sites Immediately (No Approval)")
+async def rename_sites_immediate(
+    form_data: NoApproveRenameSitesForm,
     user_id: UserID,
-    db: DBSession,
-    site_id: int = Path(..., description="ID of the site to update"),
-    address: Optional[str] = Query(None, description="Street address"),
-    city: Optional[str] = Query(None, description="City"),
-    state: Optional[str] = Query(None, description="State/Province"),
-    zip_code: Optional[str] = Query(None, description="ZIP/Postal code"),
-    country: Optional[str] = Query(None, description="Country"),
-    reason: Optional[str] = Query("Location information updated", description="Reason for the change")
+    db: DBSession
 ):
     """
-    Update site location information (address, city, state, etc).
+    Rename multiple sites immediately without approval workflow.
+    ⚠️ **ADMIN ONLY** - This bypasses the approval process and renames sites immediately.
     
-    - **site_id**: The database ID of the site to update
-    - **address**: New street address (optional)
-    - **city**: New city (optional)
-    - **state**: New state/province (optional)
-    - **zip_code**: New ZIP/postal code (optional)
-    - **country**: New country (optional)
-    - **reason**: Explanation for the location change
+    - **site_renames**: List of objects with site_id and new_name for each site
+    - **reason**: Explanation for why the sites are being renamed
+    
+    Example request:
+    ```json
+    {
+        "site_renames": [
+            {"site_id": 1001, "new_name": "Mayo Clinic Rochester"},
+            {"site_id": 1002, "new_name": "Cleveland Clinic Main Campus"}
+        ],
+        "reason": "Admin rename - official name changes"
+    }
+    ```
     """
-    form = UpdateLocationForm(
-        site_id=site_id,
-        address=address,
-        city=city,
-        state=state,
-        zip_code=zip_code,
-        country=country,
-        reason=reason,
-        user_id=user_id
-    )
-    return await handler_update_location(form, db)
+    form_data.user_id = user_id
+    return await handler_no_approve_rename_sites(form_data, db)
 
 
-#--------------------------
-# Site Change Coordinates
-#--------------------------
+#=========================
+# LOCATION ROUTES
+#=========================
 
-# Relocate Site (Update Coordinates)
-@curation_router.put("/sites/{site_id}/relocate", summary="Update Site Coordinates")
-async def relocate_site(
+@curation_router.post("/sites/submit-location", summary="Submit Sites for Location Update Review")
+async def submit_sites_for_location_update(
+    form_data: SubmitLocationSitesForm,
     user_id: UserID,
-    db: DBSession,
-    site_id: int = Path(..., description="ID of the site to relocate"),
-    new_latitude: float = Query(..., ge=-90, le=90, description="New latitude"),
-    new_longitude: float = Query(..., ge=-180, le=180, description="New longitude"),
-    coordinate_source: Optional[str] = Query("manual", description="Source of coordinates (manual, geocoded, ctgov)"),
-    reason: Optional[str] = Query("Coordinates updated", description="Reason for the change")
+    db: DBSession
 ):
     """
-    Update site geographical coordinates.
+    Submit multiple sites for location update review. This creates pending location records
+    that need to be approved before the sites are actually updated.
     
-    - **site_id**: The database ID of the site to relocate
-    - **new_latitude**: New latitude (-90 to 90)
-    - **new_longitude**: New longitude (-180 to 180)
-    - **coordinate_source**: How the coordinates were obtained
-    - **reason**: Explanation for the coordinate change
+    - **site_locations**: List of objects with site_id and location data for each site
+    - **reason**: Explanation for why the locations should be updated
+    
+    Example request:
+    ```json
+    {
+        "site_locations": [
+            {
+                "site_id": 1001,
+                "address": "123 Medical Center Drive",
+                "address2": "Suite 100",
+                "city": "New York",
+                "state": "NY",
+                "zip": "10001",
+                "country": "USA"
+            },
+            {
+                "site_id": 1002,
+                "address": "456 Hospital Ave",
+                "city": "Boston",
+                "state": "MA",
+                "zip": "02101",
+                "country": "USA"
+            }
+        ],
+        "reason": "Address corrections from official records"
+    }
+    ```
     """
-    form = RelocateSiteForm(
-        site_id=site_id,
-        new_latitude=new_latitude,
-        new_longitude=new_longitude,
-        coordinate_source=coordinate_source,
-        reason=reason,
-        user_id=user_id
-    )
-    return await handler_relocate_site(form, db)
+    form_data.user_id = user_id
+    return await handler_submit_location_sites(form_data, db)
 
 
-#--------------------------
-# Site Merge
-#--------------------------
-@curation_router.post("/sites/merge", summary="Merge Multiple Sites")
-async def merge_sites(
+@curation_router.post("/sites/approve-location", summary="Approve Site Location Updates")
+async def approve_site_location_updates(
+    form_data: ApproveLocationSitesForm,
     user_id: UserID,
-    db: DBSession,
-    source_site_ids: List[int] = Query(..., description="List of site IDs to merge"),
-    target_site_id: int = Query(..., description="Target site ID to merge into"),
-    reason: Optional[str] = Query("Duplicate sites merged", description="Reason for merging")
+    db: DBSession
 ):
     """
-    Merge multiple sites into one target site. The source sites will be deleted
-    and their CTGov mappings will point to the target site.
+    Approve pending site location updates. This will actually update the site locations
+    that were previously submitted for update.
     
-    - **source_site_ids**: List of site IDs that will be merged and deleted
-    - **target_site_id**: The site that will remain after merging
-    - **reason**: Explanation for the merge
+    - **kitsa_ids**: List of Kitsa IDs to approve for location update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-12345678", "KS-87654321"]
+    }
+    ```
     """
-    form = MergeSitesForm(
-        source_site_ids=source_site_ids,
-        target_site_id=target_site_id,
-        reason=reason,
-        user_id=user_id
-    )
-    return await handler_merge_sites(form, db)
+    form_data.user_id = user_id
+    return await handler_approve_location_sites(form_data, db)
 
 
-
-
-
-# Get Pending Changes
-@curation_router.get("/pending-changes", summary="Get Pending Changes")
-async def get_pending_changes(
-    db: DBSession,
-    change_type: Optional[str] = Query(None, description="Filter by change type (name, location, coordinates, visibility, merge)"),
-    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
-    limit: int = Query(20, ge=1, le=100, description="Number of results per page")
+@curation_router.post("/sites/location-immediate", summary="Update Site Locations Immediately (No Approval)")
+async def update_site_locations_immediate(
+    form_data: NoApproveLocationSitesForm,
+    user_id: UserID,
+    db: DBSession
 ):
     """
-    Get all pending changes that need approval.
+    Update multiple site locations immediately without approval workflow.
+    ⚠️ **ADMIN ONLY** - This bypasses the approval process and updates locations immediately.
     
-    - **change_type**: Filter by specific type of change
-    - **page/limit**: Pagination controls
+    - **site_locations**: List of objects with site_id and location data for each site
+    - **reason**: Explanation for why the locations are being updated
+    
+    Example request:
+    ```json
+    {
+        "site_locations": [
+            {
+                "site_id": 1001,
+                "address": "123 Medical Center Drive",
+                "address2": "Suite 100",
+                "city": "New York",
+                "state": "NY",
+                "zip": "10001",
+                "country": "USA"
+            }
+        ],
+        "reason": "Admin location update - address corrections"
+    }
+    ```
     """
-    form = PendingChangesForm(
-        change_type=change_type,
-        page=page,
-        limit=limit
-    )
-    return await handler_pending_changes(form, db)
+    form_data.user_id = user_id
+    return await handler_no_approve_location_sites(form_data, db)
+
+
+#=========================
+# COORDINATES ROUTES
+#=========================
+
+@curation_router.post("/sites/submit-coordinates", summary="Submit Sites for Coordinates Update Review")
+async def submit_sites_for_coordinates_update(
+    form_data: SubmitCoordinatesSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Submit multiple sites for coordinates update review. This creates pending coordinates records
+    that need to be approved before the sites are actually updated.
+    
+    - **site_coordinates**: List of objects with site_id and coordinate data for each site
+    - **reason**: Explanation for why the coordinates should be updated
+    
+    Example request:
+    ```json
+    {
+        "site_coordinates": [
+            {
+                "site_id": 1001,
+                "latitude": 40.7128,
+                "longitude": -74.0060,
+                "coordinate_source": "geocoded"
+            },
+            {
+                "site_id": 1002,
+                "latitude": 42.3601,
+                "longitude": -71.0589,
+                "coordinate_source": "manual"
+            }
+        ],
+        "reason": "Coordinates correction from geocoding service"
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_submit_coordinates_sites(form_data, db)
+
+
+@curation_router.post("/sites/approve-coordinates", summary="Approve Site Coordinates Updates")
+async def approve_site_coordinates_updates(
+    form_data: ApproveCoordinatesSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Approve pending site coordinates updates. This will actually update the site coordinates
+    that were previously submitted for update.
+    
+    - **kitsa_ids**: List of Kitsa IDs to approve for coordinates update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-12345678", "KS-87654321"]
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_approve_coordinates_sites(form_data, db)
+
+
+@curation_router.post("/sites/coordinates-immediate", summary="Update Site Coordinates Immediately (No Approval)")
+async def update_site_coordinates_immediate(
+    form_data: NoApproveCoordinatesSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Update multiple site coordinates immediately without approval workflow.
+    ⚠️ **ADMIN ONLY** - This bypasses the approval process and updates coordinates immediately.
+    
+    - **site_coordinates**: List of objects with site_id and coordinate data for each site
+    - **reason**: Explanation for why the coordinates are being updated
+    
+    Example request:
+    ```json
+    {
+        "site_coordinates": [
+            {
+                "site_id": 1001,
+                "latitude": 40.7128,
+                "longitude": -74.0060,
+                "coordinate_source": "geocoded"
+            }
+        ],
+        "reason": "Admin coordinates update - geocoding corrections"
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_no_approve_coordinates_sites(form_data, db)
+
+
+#=========================
+# UTILITY ROUTES
+#=========================
+
+@curation_router.get("/sites/pending", summary="Get Pending Curation Items")
+async def get_pending_curation_items(
+    db: DBSession,
+    curation_type: Optional[str] = Query(None, description="Filter by curation type (delete, rename, location, coordinates)")
+):
+    """
+    Get all pending curation items that need approval.
+    
+    - **curation_type**: Optional filter for specific curation types
+    """
+    # This would be implemented to return pending items
+    pass
+
+
+@curation_router.get("/sites/history/{kitsa_id}", summary="Get Curation History for Site")
+async def get_site_curation_history(
+    kitsa_id: str = Path(..., description="Kitsa ID of the site"),
+    db: DBSession = Depends()
+):
+    """
+    Get the complete curation history for a specific site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    """
+    # This would be implemented to return curation history
+    pass
