@@ -4,6 +4,14 @@ from typing import Optional, List, Annotated
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id
 
+
+
+# Create router with prefix and tag
+curation_router = APIRouter()
+
+# Type alias for authenticated user
+UserID = Annotated[int, Depends(get_current_user_id)]
+
 # Import handlers
 
 #--------------------------
@@ -421,8 +429,8 @@ async def get_pending_curation_items(
 
 @curation_router.get("/sites/history/{kitsa_id}", summary="Get Curation History for Site")
 async def get_site_curation_history(
-    kitsa_id: str = Path(..., description="Kitsa ID of the site"),
-    db: DBSession = Depends()
+    db: DBSession,
+    kitsa_id: str = Path(..., description="Kitsa ID of the site")
 ):
     """
     Get the complete curation history for a specific site.
