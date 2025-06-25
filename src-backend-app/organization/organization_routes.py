@@ -29,7 +29,7 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 # -----------------------------------------
 # Organization Management
 # -----------------------------------------
-@org_router.post("make_org")
+@org_router.post("/make_org")
 async def create_organization(
     org_data: CreateOrgForm, 
     user_id: UserID, 
@@ -39,7 +39,7 @@ async def create_organization(
     org_data.user_id = user_id
     return await create_org_handler(org_data, db)
 
-@org_router.get("get_orgs")
+@org_router.get("/get_orgs")
 async def get_organizations(
     user_id: UserID, 
     db: DBSession,
