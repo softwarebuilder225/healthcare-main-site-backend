@@ -155,6 +155,9 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                 detail="Unable to authenticate with OAuth provider. Missing required information."
             )
         
+        # Check if user has password set for direct login
+        has_password = bool(user.password_hash) if hasattr(user, 'password_hash') else False
+        
         # Create JWT access token
         access_token, expires = create_access_token(
             data={"sub": str(user.id), "verified": user.is_email_verified}
@@ -181,12 +184,13 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                     "email": user.email,
                     "name": user.name,
                     "image": user.image,
-                    "is_email_verified": user.is_email_verified
+                    "is_email_verified": user.is_email_verified,
                 },
                 "session_token": session_token,
                 "is_new_user": is_new_user,
                 "provider": provider,
-                "redirect_uri": redirect_uri
+                "redirect_uri": redirect_uri,
+                "has_password": has_password
             }
         )
         
