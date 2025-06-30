@@ -156,7 +156,7 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             )
         
         # Check if user has password set for direct login
-        has_password = bool(user.password_hash) if hasattr(user, 'password_hash') else False
+        has_password = user.password is not None
         
         # Create JWT access token
         access_token, expires = create_access_token(
