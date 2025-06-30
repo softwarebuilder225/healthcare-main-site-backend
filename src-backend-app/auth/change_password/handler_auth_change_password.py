@@ -48,7 +48,35 @@ async def handler(password_data: ChangePasswordRequest, db: DBSession):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Password must be at least 8 characters long"
             )
+
+        # Additional password complexity checks (optional)
+        if not any(c.isupper() for c in password_data.new_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must contain at least one uppercase letter"
+            )
         
+        if not any(c.islower() for c in password_data.new_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must contain at least one lowercase letter"
+            )
+        
+        if not any(c.isdigit() for c in password_data.new_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must contain at least one number"
+            )
+        
+        # Check for special characters
+        special_chars = "!@#$%^&*()_+-=[]{}|;:,.<>?"
+        if not any(c in special_chars for c in password_data.new_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)"
+            )
+        
+
         # Hash the new password and update
         hashed_password = pwd_context.hash(password_data.new_password)
         user.password = hashed_password

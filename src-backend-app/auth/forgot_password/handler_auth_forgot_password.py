@@ -7,7 +7,7 @@ from sqlalchemy.future import select
 
 from common.db.dependencies             import DBSession
 from common.models.api_models           import StandardResponse, ResponseStatus
-from common.auth.auth_service           import get_user_by_email
+from common.auth.auth_service           import get_user_by_email, get_user_accounts
 from common.sqlalchemy_models.user.user import User, PasswordResetToken
 from common.auth.email_service          import EmailService
 
@@ -34,6 +34,22 @@ async def handler(request_data: ForgotPasswordRequest, db: DBSession):
                 status=ResponseStatus.SUCCESS,
                 message="If your email is registered, you will receive a password reset link"
             )
+
+        # Get all OAuth accounts linked to this user
+        user_accounts = await get_user_accounts(db, user.id)
+
+        # Check user's authentication methods
+        has_google_account = any(account.provider == 'google' for account in user_accounts)
+        has_password = user.password is not None
+
+        # Handle Google OAuth users who haven't set a password
+        if has_google_account and not has_password:
+            logger.info(f"Password reset requested for Google-only user without having password: {request_data.email}")
+
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="You signed up with Google. Please use 'Sign in with Google' to access your account.",
+            )
             
         # Generate secure token
         reset_token = secrets.token_urlsafe(32)
@@ -49,6 +65,9 @@ async def handler(request_data: ForgotPasswordRequest, db: DBSession):
 
         for token in existing_tokens:
             await db.delete(token)
+        
+        if existing_tokens:
+            await db.commit()
 
         # Create new token
         new_token = PasswordResetToken(

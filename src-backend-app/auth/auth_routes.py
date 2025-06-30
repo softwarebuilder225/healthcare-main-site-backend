@@ -23,6 +23,7 @@ from auth.oauth.handler_auth_oauth_callback             import handler as oauth_
 from auth.oauth.handler_auth_oauth_link_account         import handler as oauth_link_account_handler    , OAuthLinkAccountRequest
 from auth.me.handler_auth_me                            import handler as me_handler
 from auth.change_password.handler_auth_change_password  import handler as change_password_handler       , ChangePasswordRequest
+from auth.set_password.handler_auth_set_password        import handler as set_password_handler          , SetPasswordRequest
 from auth.forgot_password.handler_auth_forgot_password  import handler as forgot_password_handler       , ForgotPasswordRequest
 from auth.forgot_password.handler_auth_reset_password   import handler as reset_password_handler        , ResetPasswordRequest
 
@@ -134,6 +135,18 @@ async def change_password(
     # User ID is not passed in the request body, but is obtained from the JWT token
     password_data.user_id = user_id
     return await change_password_handler(password_data, db)
+
+# Set Password
+@auth_router.post("/set-password")
+async def set_password(
+    password_data: SetPasswordRequest, 
+    user_id: UserID, 
+    db: DBSession
+):
+    """Set password for users who don't have one (e.g., Google OAuth users) - requires authentication"""
+    # User ID is obtained from the JWT token, not from request body
+    password_data.user_id = user_id
+    return await set_password_handler(password_data, db)
 
 # Forgot Password - Request a password reset token
 @auth_router.post("/forgot-password")
