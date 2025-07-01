@@ -210,30 +210,30 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
         user_id         = data.user_id
         org_uq_id       = data.org_uq_id
         target_user_id  = data.target_user_id
- 
+
         # Check if organization exists
         org_query   = select(Organization).where(Organization.org_uq_id == org_uq_id)
         org_result  = await db.execute(org_query)
         org         = org_result.scalars().first()
         org_id      = org.id if org else None
-        
+
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Organization with ID {org_uq_id} not found"
             )
-        
+
         # Check if target user exists
         target_user_query = select(User).where(User.id == target_user_id)
         target_user_result = await db.execute(target_user_query)
         target_user = target_user_result.scalars().first()
-        
+
         if not target_user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User with ID {target_user_id} not found"
             )
-        
+
         # Check target user membership
         target_member_query = select(OrganizationMember).where(
             and_(
@@ -243,13 +243,13 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
         )
         target_member_result = await db.execute(target_member_query)
         target_member = target_member_result.scalars().first()
-        
+
         if not target_member:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User with ID {target_user_id} is not a member of this organization"
             )
-        
+
         # Check permissions
         has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org_id, db)
         
@@ -260,7 +260,7 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
             )
         
         # Special cases:
-        
+
         # Case 1: If trying to update a SUPERADMIN, only another SUPERADMIN can do it
         if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
             raise HTTPException(
