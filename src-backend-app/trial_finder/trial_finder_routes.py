@@ -10,6 +10,7 @@ from common.cache.redis_dependencies import RedisSession
 # Import handlers
 from trial_finder.dashboard.handler_trial_finder_dashboard       import handler as handler_trial_finder_dashboard, TrialFinderDashboardForm
 from trial_finder.trial_detail.handler_trial_finder_trial_detail import handler as handler_trial_finder_detail, TrialFinderDetailRequest
+from trial_finder.statistics.handler_trial_finder_statistics     import handler as handler_trial_finder_statistics, TrialFinderStatisticsForm
 
 # Create router with prefix and tag
 trial_finder_router = APIRouter()
@@ -61,6 +62,53 @@ async def get_trial_finder_dashboard(
     
     # Call the handler
     return await handler_trial_finder_dashboard(form, db)
+
+
+# Trial Finder Statistics Route
+@trial_finder_router.get("/statistics", summary="Get Trial Finder Statistics")
+async def get_trial_finder_statistics(
+    user_id: UserID,
+    db: DBSession,
+    all_keywords: Optional[str] = Query(None, description="Keywords to search across conditions, interventions, keywords, and NCT ID"),
+    gender: Optional[List[str]] = Query(None, description="List of genders to filter by (male, female, all)"),
+    adult: Optional[bool] = Query(None, description="Include adult trials"),
+    child: Optional[bool] = Query(None, description="Include child trials"),
+    older_adult: Optional[bool] = Query(None, description="Include older adult trials")
+):
+    """
+    Get aggregate statistics for clinical trials with filtering options.
+    
+    Returns:
+    - Total number of trials matching filters
+    - Total number of unique sponsors
+    - Total number of unique conditions  
+    - Total number of unique facilities
+    
+    - **all_keywords**: Search term to match against conditions, interventions, keywords, or NCT ID
+    - **gender**: List of genders to filter by (male, female, all)
+    - **adult**: Include trials for adults
+    - **child**: Include trials for children
+    - **older_adult**: Include trials for older adults
+    """
+    # Build age_range dict from individual parameters
+    age_range = {}
+    if adult is not None:
+        age_range["adult"] = adult
+    if child is not None:
+        age_range["child"] = child
+    if older_adult is not None:
+        age_range["older_adult"] = older_adult
+    
+    # Create the request form
+    form = TrialFinderStatisticsForm(
+        user_id=user_id,
+        all_keywords=all_keywords,
+        gender=gender if gender else [],
+        age_range=age_range if age_range else {}
+    )
+    
+    # Call the handler
+    return await handler_trial_finder_statistics(form, db)
 
 
 # Trial Detail Route
