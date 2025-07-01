@@ -11,12 +11,13 @@ from sites.site_routes                  import sites_router
 from website_util.website_util_routes   import website_util_router
 from organization.organization_routes   import org_router
 from curation.curation_routes           import curation_router
+from trial_finder.trial_finder_routes   import trial_finder_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
 from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
-from common.utils.config_settings        import get_settings
+from common.utils.config_settings       import get_settings
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -107,6 +108,7 @@ app.include_router(sites_router         , prefix="/site"            , tags=["sit
 app.include_router(website_util_router  , prefix="/website_util"    , tags=["website_util"])
 app.include_router(org_router           , prefix="/organization"    , tags=["organization"])
 app.include_router(curation_router      , prefix="/curation"        , tags=["curation"])
+app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["trial_finder"])
 
 # Root endpoint
 @app.get("/")

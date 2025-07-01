@@ -110,7 +110,10 @@ ce0a95fb8a06 - Site Helper Tables
 
 4e46e3d94715 - Queries
 6498f2a6dbff - Curation
-711335217df3 - Pipelines       
+711335217df3 - Pipelines  
+
+2bdda45b5a21 - Trial Finder Tables
+
 d8685ff50b29 - Indexes
 
 ## 4. Locally Test Python Code
