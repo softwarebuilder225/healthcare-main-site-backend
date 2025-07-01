@@ -8,8 +8,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.cache.redis_dependencies import RedisSession
 
 # Import handlers
-from trials.trial_finder.handler_trial_finder_dashboard import handler as handler_trial_finder_dashboard, TrialFinderDashboardForm
-from trials.trial_finder.handler_trial_finder_detail import handler as handler_trial_finder_detail, TrialFinderDetailRequest
+from trial_finder.dashboard.handler_trial_finder_dashboard       import handler as handler_trial_finder_dashboard, TrialFinderDashboardForm
+from trial_finder.trial_detail.handler_trial_finder_trial_detail import handler as handler_trial_finder_detail, TrialFinderDetailRequest
 
 # Create router with prefix and tag
 trial_finder_router = APIRouter()
