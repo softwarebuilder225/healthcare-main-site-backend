@@ -33,6 +33,7 @@ async def handler(user_id: int, db: DBSession):
             Organization.id,
             Organization.name,
             Organization.org_type,
+            Organization.org_uq_id,
             Organization.description,
             Organization.website,
             Organization.logo_url,
@@ -94,7 +95,7 @@ async def handler(user_id: int, db: DBSession):
             )
         
         # Extract data from active organization
-        org_id, name, org_type, description, website, logo_url, role = active_org
+        org_id, name, org_type, org_uq_id, description, website, logo_url, role = active_org
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -104,6 +105,7 @@ async def handler(user_id: int, db: DBSession):
                     "id": org_id,
                     "name": name,
                     "org_type": org_type.value,
+                    "org_uq_id": org_uq_id,
                     "description": description,
                     "website": website,
                     "logo_url": logo_url,
@@ -129,6 +131,6 @@ async def handler(user_id: int, db: DBSession):
     
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    user_id = 2
+    user_id = 10
     result = test_handler(handler, user_id, stage='dev')
     print(result)
