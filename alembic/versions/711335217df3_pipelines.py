@@ -9,6 +9,9 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
+
+from common.utils.utils_alembic import create_table_safely
 
 
 # revision identifiers, used by Alembic.
@@ -20,9 +23,168 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    pass
+
+    # 1. Pipeline Definition Table
+    create_table_safely(
+        'kitsa_operations_pipeline_definition',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), nullable=False),
+            sa.Column('pipeline_name', sa.String(), nullable=False),
+            sa.Column('resource_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.UniqueConstraint('pipeline_id', name='uq_kitsa_operations_pipeline_definition'),
+        ],
+        schema='kitsa'
+    )
+
+    # 2. Pipeline Stage Definition Table
+    create_table_safely(
+        'kitsa_operations_pipeline_stage_definition',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('stage_id', sa.String(), nullable=False),
+            sa.Column('stage_name', sa.String(), nullable=False),
+            sa.Column('display_order', sa.Integer(), nullable=False, server_default='1'),
+            sa.Column('stage_description', sa.String(), nullable=True),
+            sa.Column('details', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
+            sa.Column('notes', sa.String(), nullable=True),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.UniqueConstraint('stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
+        ],
+        schema='kitsa'
+    )
+
+    # 3. Pipeline Recurring Run Table
+    create_table_safely(
+        'kitsa_operations_pipeline_recurring_run',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('recurring_run_name', sa.String(), nullable=False),
+            sa.Column('schedule_type', sa.Enum(
+                'interval', 'cron', 'daily', 'weekly', 'monthly', 'manual',
+                name='kitsa_op_pl_recurring_run_schedule_type', schema='kitsa'
+            ), nullable=False),
+            sa.Column('schedule_expression', sa.String(), nullable=False),
+            sa.Column('schedule_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('status', sa.Enum(
+                'active', 'paused', 'disabled', 'expired',
+                name='kitsa_op_pl_recurring_run_status', schema='kitsa'
+            ), nullable=False, server_default='active'),
+            sa.Column('last_run_time', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('start_date', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('end_date', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('run_owner', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
+            sa.Column('team_info', sa.ARRAY(sa.BigInteger()), nullable=True),
+            sa.Column('default_run_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('total_runs', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('successful_runs', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('failed_runs', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('max_failures', sa.Integer(), nullable=True),
+            sa.Column('notify_on_failure', sa.Boolean(), nullable=False, server_default=sa.text('true')),
+            sa.Column('notification_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
+            sa.Column('notes', sa.String(), nullable=True),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [],
+        schema='kitsa'
+    )
+
+    # 4. Pipeline Run Table
+    create_table_safely(
+        'kitsa_operations_pipeline_run',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('pipeline_name', sa.String(), nullable=False),
+            sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_recurring_run.id'), nullable=True),
+            sa.Column('status', sa.Enum(
+                'initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout',
+                name='kitsa_op_pl_run_pipeline_status', schema='kitsa'
+            ), nullable=False, server_default='initiated'),
+            sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
+            sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('run_owner', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
+            sa.Column('team_info', sa.ARRAY(sa.BigInteger()), nullable=True),
+            sa.Column('run_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('run_summary', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('run_count', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('error_details', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+            sa.Column('notify_on_failure', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+            sa.Column('notify_on_success', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
+            sa.Column('notes', sa.String(), nullable=True),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [],
+        schema='kitsa'
+    )
+
+    # 5. Pipeline Run Detail Table
+    create_table_safely(
+        'kitsa_operations_pipeline_run_detail',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_stage_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.stage_id'), nullable=False),
+            sa.Column('pipeline_stage_name', sa.String(), nullable=False),
+            sa.Column('stage_status', sa.Enum(
+                'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
+                name='kitsa_op_pl_pipeline_run_detail_stage_status', schema='kitsa'
+            ), nullable=False, server_default='pending'),
+            sa.Column('stage_order', sa.Integer(), nullable=False),
+            sa.Column('started_at', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('stage_run_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('details', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
+            sa.Column('run_count', sa.Integer(), nullable=False, server_default='0'),
+            sa.Column('notes', sa.String(), nullable=True),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.UniqueConstraint('run_id', 'pipeline_stage_id', name='uq_kitsa_operations_pipeline_run_detail'),
+        ],
+        schema='kitsa'
+    )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    pass
+    op.drop_table('kitsa_operations_pipeline_run_detail', schema='kitsa')
+    op.drop_table('kitsa_operations_pipeline_run', schema='kitsa')
+    op.drop_table('kitsa_operations_pipeline_stage_definition', schema='kitsa')
+    op.drop_table('kitsa_operations_pipeline_recurring_run', schema='kitsa')
+    op.drop_table('kitsa_operations_pipeline_definition', schema='kitsa')
+
+    # Drop enums (order does not matter, but must be after all tables are dropped)
+    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_pipeline_run_detail_stage_status")
+    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_run_pipeline_status")
+    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_recurring_run_status")
+    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_recurring_run_schedule_type")
