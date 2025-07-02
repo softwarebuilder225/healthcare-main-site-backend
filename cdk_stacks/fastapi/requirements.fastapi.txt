@@ -23,3 +23,4 @@ mapbox_vector_tile
 litellm
 sentry-sdk[fastapi]
 redis
+geopy

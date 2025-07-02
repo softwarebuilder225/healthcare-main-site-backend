@@ -8,7 +8,7 @@ from fastapi.middleware.gzip    import GZipMiddleware
 from auth.auth_routes                   import auth_router
 from user.user_routes                   import user_router
 from sites.site_routes                  import sites_router
-from website_util.website_util_routes   import website_util_router
+from general.general_routes             import general_router
 from organization.organization_routes   import org_router
 from curation.curation_routes           import curation_router
 from trial_finder.trial_finder_routes   import trial_finder_router
@@ -105,7 +105,7 @@ app.add_middleware(
 app.include_router(auth_router          , prefix="/auth"            , tags=["authentication"])
 app.include_router(user_router          , prefix="/user"            , tags=["user"])
 app.include_router(sites_router         , prefix="/site"            , tags=["site"])
-app.include_router(website_util_router  , prefix="/website_util"    , tags=["website_util"])
+app.include_router(general_router       , prefix="/general"    , tags=["general"])
 app.include_router(org_router           , prefix="/organization"    , tags=["organization"])
 app.include_router(curation_router      , prefix="/curation"        , tags=["curation"])
 app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["trial_finder"])

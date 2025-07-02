@@ -11,6 +11,7 @@ from common.cache.redis_dependencies import RedisSession
 from trial_finder.dashboard.handler_trial_finder_dashboard       import handler as handler_trial_finder_dashboard, TrialFinderDashboardForm
 from trial_finder.trial_detail.handler_trial_finder_trial_detail import handler as handler_trial_finder_detail, TrialFinderDetailRequest
 from trial_finder.statistics.handler_trial_finder_statistics     import handler as handler_trial_finder_statistics, TrialFinderStatisticsForm
+from trial_finder.smart_search.handler_trial_finder_smart_search import handler as handler_trial_finder_smart_search, TrialFinderSmartSearchForm, UserCoordinates
 
 # Create router with prefix and tag
 trial_finder_router = APIRouter()
@@ -109,6 +110,79 @@ async def get_trial_finder_statistics(
     
     # Call the handler
     return await handler_trial_finder_statistics(form, db)
+
+
+# Trial Finder Smart Search Route
+@trial_finder_router.get("/smart_search", summary="Smart Search Clinical Trials")
+async def smart_search_trials(
+    user_id: UserID,
+    db: DBSession,
+    query: str = Query(..., description="Natural language search query"),
+    all_keywords: Optional[List[str]] = Query(None, description="Additional keywords to search"),
+    gender: Optional[List[str]] = Query(None, description="List of genders to filter by (male, female, all)"),
+    adult: Optional[bool] = Query(None, description="Include adult trials"),
+    child: Optional[bool] = Query(None, description="Include child trials"),
+    older_adult: Optional[bool] = Query(None, description="Include older adult trials"),
+    study_phases: Optional[List[str]] = Query(None, description="Study phases to filter by"),
+    study_types: Optional[List[str]] = Query(None, description="Study types to filter by"),
+    trial_statuses: Optional[List[str]] = Query(None, description="Trial statuses to filter by"),
+    study_start_date: Optional[str] = Query(None, description="Minimum study start date (YYYY-MM-DD)"),
+    latitude: Optional[float] = Query(None, description="User latitude for location-based search"),
+    longitude: Optional[float] = Query(None, description="User longitude for location-based search"),
+    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit: int = Query(10, ge=1, le=100, description="Number of results per page")
+):
+    """
+    Perform intelligent search using natural language queries with AI categorization.
+    
+    This endpoint uses AI to parse natural language queries and automatically categorize
+    search terms into appropriate filters (conditions, locations, sponsors, etc.).
+    
+    Features:
+    - Natural language processing of search queries
+    - Automatic categorization of search terms
+    - Location-based search with geocoding
+    - Advanced filtering and statistics
+    - Pagination support
+    
+    Example queries:
+    - "breast cancer trials near me"
+    - "trials sponsored by Pfizer in California"
+    - "phase 2 trials for diabetes in adults"
+    - "recruiting trials within 50 miles of 07076"
+    """
+    # Build age_range dict from individual parameters
+    age_range = {}
+    if adult is not None:
+        age_range["adult"] = adult
+    if child is not None:
+        age_range["child"] = child
+    if older_adult is not None:
+        age_range["older_adult"] = older_adult
+    
+    # Build user coordinates if provided
+    user_coordinates = None
+    if latitude is not None and longitude is not None:
+        user_coordinates = UserCoordinates(latitude=latitude, longitude=longitude)
+    
+    # Create the request form
+    form = TrialFinderSmartSearchForm(
+        user_id=user_id,
+        query=query,
+        all_keywords=all_keywords or [],
+        gender=gender or [],
+        age_range=age_range,
+        study_phases=study_phases or [],
+        study_types=study_types or [],
+        trial_statuses=trial_statuses or [],
+        study_start_date=study_start_date,
+        user_coordinates=user_coordinates,
+        page=page,
+        limit=limit
+    )
+    
+    # Call the handler
+    return await handler_trial_finder_smart_search(form, db)
 
 
 # Trial Detail Route
