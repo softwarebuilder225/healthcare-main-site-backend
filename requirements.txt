@@ -19,7 +19,7 @@ python-dateutil
 pyjwt
 psycopg2-binary
 greenlet
-
+geoalchemy2
 python-dotenv
 mercantile
 mapbox_vector_tile
