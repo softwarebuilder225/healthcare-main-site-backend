@@ -148,8 +148,7 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         )
         
         db.add(new_org)
-        await db.flush()
-               
+        await db.commit()
 
         # Return the created organization
         return StandardResponse(

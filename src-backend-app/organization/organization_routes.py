@@ -10,6 +10,7 @@ from common.auth.dependencies import get_current_user_id
 from organization.create.handler_create_organization    import handler as create_org_handler        , CreateOrgForm
 from organization.get.handler_get_organizations         import handler as get_orgs_handler          , GetOrganizationsForm
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
+from organization.users.handler_admin_get_user          import handler as admin_get_user_handler
 from organization.users.handler_admin_update_user       import handler as admin_update_user_handler , AdminUpdateUserForm
 from organization.users.handler_get_org_users           import handler as get_users_handler, GetOrgUsersForm
 from organization.users.handler_manage_org_users        import (
@@ -172,6 +173,15 @@ async def get_all_users(
 # -----------------------------------------
 # Admin User Management
 # -----------------------------------------
+
+@org_router.get("/get_user_profile/{target_user_id}")
+async def admin_get_profile(
+    user_id: UserID,
+    target_user_id: int,
+    db: DBSession
+):
+    return await admin_get_user_handler(target_user_id, db)
+
 @org_router.put("/update_user_profile/{target_user_id}")
 async def admin_update_user(
     target_user_id: int,
