@@ -49,6 +49,7 @@ def upgrade() -> None:
         'kitsa_operations_pipeline_stage_definition',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
             sa.Column('stage_id', sa.String(), nullable=False),
             sa.Column('stage_name', sa.String(), nullable=False),
             sa.Column('display_order', sa.Integer(), nullable=False, server_default='1'),
@@ -63,7 +64,7 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [
-            sa.UniqueConstraint('stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
+            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
         ],
         schema='kitsa'
     )
@@ -149,7 +150,8 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('pipeline_stage_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.stage_id'), nullable=False),
+            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id'), nullable=False),
+            sa.Column('pipeline_stage_key', sa.String(), nullable=False),
             sa.Column('pipeline_stage_name', sa.String(), nullable=False),
             sa.Column('stage_status', sa.Enum(
                 'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
