@@ -10,6 +10,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import ENUM
 
 from common.utils.utils_alembic import create_table_safely
 
@@ -23,6 +24,35 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+
+    # Define pipeline enums
+    pipeline_run_status = ENUM(
+        'initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout',
+        name='pipelinerunstatus',
+        schema='kitsa',
+        create_type=False
+    )
+    
+    pipeline_stage_status = ENUM(
+        'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
+        name='pipelinestagestatus',
+        schema='kitsa',
+        create_type=False
+    )
+    
+    recurring_schedule_type = ENUM(
+        'interval', 'cron', 'daily', 'weekly', 'monthly', 'manual',
+        name='recurringscheduletype',
+        schema='kitsa',
+        create_type=False
+    )
+    
+    recurring_run_status = ENUM(
+        'active', 'paused', 'disabled', 'expired',
+        name='recurringrunstatus',
+        schema='kitsa',
+        create_type=False
+    )
 
     # 1. Pipeline Definition Table
     create_table_safely(
@@ -49,10 +79,12 @@ def upgrade() -> None:
         'kitsa_operations_pipeline_stage_definition',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
             sa.Column('stage_id', sa.String(), nullable=False),
             sa.Column('stage_name', sa.String(), nullable=False),
             sa.Column('display_order', sa.Integer(), nullable=False, server_default='1'),
             sa.Column('stage_description', sa.String(), nullable=True),
+            sa.Column('stage_run_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
             sa.Column('details', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
             sa.Column('notes', sa.String(), nullable=True),
@@ -63,7 +95,7 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [
-            sa.UniqueConstraint('stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
+            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
         ],
         schema='kitsa'
     )
@@ -75,16 +107,10 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
             sa.Column('recurring_run_name', sa.String(), nullable=False),
-            sa.Column('schedule_type', sa.Enum(
-                'interval', 'cron', 'daily', 'weekly', 'monthly', 'manual',
-                name='kitsa_op_pl_recurring_run_schedule_type', schema='kitsa'
-            ), nullable=False),
+            sa.Column('schedule_type', recurring_schedule_type, nullable=False),
             sa.Column('schedule_expression', sa.String(), nullable=False),
             sa.Column('schedule_config', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default=sa.text("'{}'::jsonb")),
-            sa.Column('status', sa.Enum(
-                'active', 'paused', 'disabled', 'expired',
-                name='kitsa_op_pl_recurring_run_status', schema='kitsa'
-            ), nullable=False, server_default='active'),
+            sa.Column('status', recurring_run_status, nullable=False, server_default='active'),
             sa.Column('last_run_time', sa.DateTime(timezone=True), nullable=True),
             sa.Column('start_date', sa.DateTime(timezone=True), nullable=True),
             sa.Column('end_date', sa.DateTime(timezone=True), nullable=True),
@@ -117,10 +143,7 @@ def upgrade() -> None:
             sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
             sa.Column('pipeline_name', sa.String(), nullable=False),
             sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_recurring_run.id'), nullable=True),
-            sa.Column('status', sa.Enum(
-                'initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout',
-                name='kitsa_op_pl_run_pipeline_status', schema='kitsa'
-            ), nullable=False, server_default='initiated'),
+            sa.Column('status', pipeline_run_status, nullable=False, server_default='initiated'),
             sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
             sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
             sa.Column('run_owner', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
@@ -149,12 +172,10 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('pipeline_stage_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.stage_id'), nullable=False),
+            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id'), nullable=False),
+            sa.Column('pipeline_stage_key', sa.String(), nullable=False),
             sa.Column('pipeline_stage_name', sa.String(), nullable=False),
-            sa.Column('stage_status', sa.Enum(
-                'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
-                name='kitsa_op_pl_pipeline_run_detail_stage_status', schema='kitsa'
-            ), nullable=False, server_default='pending'),
+            sa.Column('stage_status', pipeline_stage_status, nullable=False, server_default='pending'),
             sa.Column('stage_order', sa.Integer(), nullable=False),
             sa.Column('started_at', sa.DateTime(timezone=True), nullable=True),
             sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
