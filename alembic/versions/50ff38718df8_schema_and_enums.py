@@ -69,8 +69,25 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('curationverificationstatus', ['PENDING', 'APPROVED', 'REJECTED'], schema='kitsa')
 
+    # -----------------
+    # Pipeline ENUMS
+    # -----------------
+
+    create_enum_if_not_exists('pipelinerunstatus', ['initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout'], schema='kitsa')
+
+    create_enum_if_not_exists('pipelinestagestatus', ['pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout'], schema='kitsa')
+
+    create_enum_if_not_exists('recurringscheduletype', ['interval', 'cron', 'daily', 'weekly', 'monthly', 'manual'], schema='kitsa')
+
+    create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='kitsa')
+
 
 def downgrade() -> None:
+
+    op.execute('DROP TYPE IF EXISTS kitsa.recurringrunstatus')
+    op.execute('DROP TYPE IF EXISTS kitsa.recurringscheduletype')
+    op.execute('DROP TYPE IF EXISTS kitsa.pipelinestagestatus')
+    op.execute('DROP TYPE IF EXISTS kitsa.pipelinerunstatus')
 
     op.execute('DROP TYPE IF EXISTS kitsa.curationstatus')
     op.execute('DROP TYPE IF EXISTS kitsa.curationverificationstatus')
