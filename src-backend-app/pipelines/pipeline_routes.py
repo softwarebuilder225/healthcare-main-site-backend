@@ -1,0 +1,140 @@
+from fastapi import APIRouter, Path, Query, Depends
+from typing import Optional, List, Annotated
+
+from common.db.dependencies import DBSession
+from common.auth.dependencies import get_current_user_id
+
+# Import handlers
+
+#--------------------------
+# Pipeline Defition handlers
+#--------------------------
+from .definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
+from .definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
+from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
+from .definitions.handler_pipeline_definition_update  import handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm
+from .definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
+# Type aliases
+UserID = Annotated[int, Depends(get_current_user_id)]
+
+pipelines_router = APIRouter(tags=["Site Curation"])
+
+#=========================
+# DELETION ROUTES
+#=========================
+
+@pipelines_router.get("/definitions", summary="List the Pipeline definitions")
+async def list_pipeline_definitions(
+    db: DBSession,
+    keyword: Optional[str] = Query(None, description="Keyword to filter pipeline definitions by ID or name"),
+    page: int = Query(0, ge=0, description="Page number for pagination (0-indexed)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of results per page (default is 20)"),
+):
+    """
+    Filter Pipeline definitions based on keyword, page, and limit.
+    
+    - **keyword**: The keyword to filter pipeline definitions by ID or name
+    - **page**: The page number for pagination (0-indexed)
+    - **limit**: The number of results per page (default is 20)
+    - **db**: Database session dependency
+    Example request:
+    ```
+    GET /pipelines/?keyword=ctgov&page=0&limit=20
+    ```
+    """
+    return await handler_pipeline_definition_list(db, keyword=keyword, page=page, limit=limit)
+
+
+@pipelines_router.post("/definitions", summary="Create a new Pipeline definition")
+async def create_pipeline_definition(
+    db: DBSession,
+    form: CreatePipelineDefintionForm,
+    user_id: UserID,
+):
+    """
+    Create a new Pipeline definition.
+    
+    - **form**: The form data for creating a new Pipeline definition
+    - **user_id**: The ID of the user creating the Pipeline definition
+    - **db**: Database session dependency
+    Example request:
+    ```
+    POST /pipelines/
+    {
+        pipeline_id: "ctgov",
+        pipeline_name: "ClinicalTrials.gov Pipeline",
+        resource_config: {
+            "cpu": 2048,
+            "memory": 4096
+        }
+    }
+    ```
+    """
+    return await handler_pipeline_definition_create(form, db, user_id=user_id)
+
+
+@pipelines_router.get("/definitions/{pipeline_id}", summary="Get a specific Pipeline definition by ID")
+async def get_pipeline_definition(
+    db: DBSession,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to retrieve")
+):
+    """
+    Retrieve a specific Pipeline definition by its ID.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition to retrieve
+    - **db**: Database session dependency
+    Example request:
+    ```
+    GET /pipelines/ctgov
+    ```
+    """
+    return await handler_pipeline_definition_get(db, pipeline_id=pipeline_id)
+
+
+@pipelines_router.put("/definitions/{pipeline_id}", summary="Update an existing Pipeline definition")
+async def update_pipeline_definition(
+    db: DBSession,
+    form: UpdatePipelineDefintionForm,
+    user_id: UserID,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to update"),
+):
+    """
+    Update an existing Pipeline definition.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition to update
+    - **form**: The form data for updating the Pipeline definition
+    - **user_id**: The ID of the user updating the Pipeline definition
+    - **db**: Database session dependency
+    Example request:
+    ```
+    PUT /pipelines/ctgov
+    {
+        pipeline_name: "Updated ClinicalTrials.gov Pipeline",
+        resource_config: {
+            "cpu": 2048,
+            "memory": 4096
+        }
+    }
+    ```
+    """
+    return await handler_pipeline_definition_update(pipeline_id, form, db, user_id=user_id)
+
+
+@pipelines_router.delete("/definitions/{pipeline_id}", summary="Delete a Pipeline definition")
+async def delete_pipeline_definition(
+    db: DBSession,
+    user_id: UserID,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to delete"),
+):
+    """
+    Delete a Pipeline definition by its ID.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition to delete
+    - **user_id**: The ID of the user deleting the Pipeline definition
+    - **db**: Database session dependency
+    Example request:
+    ```
+    DELETE /pipelines/ctgov
+    ```
+    """
+    return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
