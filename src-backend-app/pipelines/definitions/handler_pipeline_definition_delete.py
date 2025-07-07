@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
 from fastapi import HTTPException, status
+from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -22,7 +23,10 @@ async def handler(pipeline_id: int, db: DBSession, user_id: Optional[int] = None
 
         # Fetch the existing pipeline definition
         logger.debug(f"Fetching pipeline definition with pipeline_id={pipeline_id} for deletion...")
-        pipeline_definition = await db.get(KitsaOperationsPipelineDefinition, pipeline_id)
+        result = await db.execute(
+            select(KitsaOperationsPipelineDefinition).where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id)
+        )
+        pipeline_definition = result.scalar_one_or_none()
         if not pipeline_definition:
             logger.warning(f"Pipeline Definition not found: {pipeline_id}")
             raise HTTPException(
