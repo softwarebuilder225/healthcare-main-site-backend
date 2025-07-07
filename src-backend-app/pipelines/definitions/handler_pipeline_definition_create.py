@@ -6,12 +6,23 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.operations.pipelines import KitsaOperationsPipelineDefinition
+from common.sqlalchemy_models.operations.pipelines import (
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition
+)
 from common.sqlalchemy_models.user.user import User
 
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+class StageDefinitionForm(BaseModel):
+    stage_id: str = Field(..., min_length=2, max_length=255)
+    stage_name: str = Field(..., min_length=2, max_length=255)
+    stage_description: Optional[str] = None
+    display_order: int = Field(..., ge=1)
+    stage_run_config: dict = Field(...)
+
 
 # Define request model
 class CreatePipelineDefintionForm(BaseModel):
@@ -20,6 +31,8 @@ class CreatePipelineDefintionForm(BaseModel):
     pipeline_id     : str = Field(..., min_length=2, max_length=255, description="Unique pipeline identifier")
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
+
+    stages          : list[StageDefinitionForm] = Field(..., description="List of stage definitions")
 
     model_config = {
         "use_enum_values": False,
@@ -31,7 +44,29 @@ class CreatePipelineDefintionForm(BaseModel):
                 "resource_config": {
                     "cpu": 2048,
                     "memory": 4096
-                }
+                },
+                "stages": [
+                    {
+                        "stage_id": "stage-1",
+                        "stage_name": "first demo stage",
+                        "stage_description": "never mind this",
+                        "display_order": 1,
+                        "stage_run_config": {
+                            "first": "1",
+                            "second": 2
+                        }
+                    },
+                    {
+                        "stage_id": "stage-2",
+                        "stage_name": "second demo stage",
+                        "stage_description": "never mind this",
+                        "display_order": 2,
+                        "stage_run_config": {
+                            "first": "1",
+                            "second": 2
+                        }
+                    }
+                ]
             }
         }
     }
@@ -55,8 +90,26 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
             updated_by=user_id
         )
 
+        # Create and add stage definitions
+        stage_definitions = []
+        for stage in form.stages:
+            stage_def = KitsaOperationsPipelineStageDefinition(
+                pipeline_id=form.pipeline_id,
+                stage_id=stage.stage_id,
+                stage_name=stage.stage_name,
+                stage_description=stage.stage_description,
+                display_order=stage.display_order,
+                stage_run_config=stage.stage_run_config,
+                details={},  # or stage.details if you want to support it
+                tags=[],
+                notes=None
+            )
+            stage_definitions.append(stage_def)
+        pipeline_definition.stage_definitions = stage_definitions
+
         db.add(pipeline_definition)
         await db.commit()
+        await db.refresh(pipeline_definition)
 
         # Return the created pipeline definition details
         logger.info(f"Pipeline Definition created successfully: {pipeline_definition.pipeline_id}")
@@ -70,7 +123,17 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
                 "pipeline_name" : pipeline_definition.pipeline_name,
                 "resource_config" : pipeline_definition.resource_config,
                 "created_at" : str(pipeline_definition.created_at),
-                "updated_at" : str(pipeline_definition.updated_at)
+                "updated_at" : str(pipeline_definition.updated_at),
+                "stages": [
+                    {
+                        "id": s.id,
+                        "stage_id": s.stage_id,
+                        "stage_name": s.stage_name,
+                        "stage_description": s.stage_description,
+                        "display_order": s.display_order,
+                        "stage_run_config": s.stage_run_config
+                    } for s in pipeline_definition.stage_definitions
+                ]
             }
         )
 
