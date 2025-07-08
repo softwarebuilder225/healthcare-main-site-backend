@@ -172,7 +172,7 @@ def upgrade() -> None:
     ##############################################################################
     
     # Create us_county_demographics table
-    create_table_safely('us_county_demographics',
+    create_table_safely('us_county_demographics_layer',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('year', sa.Integer(), nullable=False),
@@ -201,6 +201,7 @@ def upgrade() -> None:
         sa.Column('hba_female', sa.Integer(), nullable=True),
         sa.Column('hia_male', sa.Integer(), nullable=True),
         sa.Column('hia_female', sa.Integer(), nullable=True),
+        sa.Column('geometry', Geometry(geometry_type='MULTIPOLYGON', srid=4326), nullable=True),
 
         sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
@@ -219,7 +220,7 @@ def downgrade() -> None:
     """Downgrade schema."""
     
     # Drop tables in reverse order
-    op.drop_table('us_county_demographics', schema='map_layers')
+    op.drop_table('us_county_demographics_layer', schema='map_layers')
     op.drop_table('us_county_disease_claims_icd10_layer', schema='map_layers')
     op.drop_table('us_county_disease_claims_icd10', schema='map_layers')
     op.drop_table('_ref_us_counties', schema='map_layers')
