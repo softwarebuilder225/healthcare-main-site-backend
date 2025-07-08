@@ -1,15 +1,10 @@
 import os
-import boto3
+from logging.config import fileConfig
+from alembic import context
+from sqlalchemy import create_engine
 
-from logging.config     import fileConfig
-from alembic            import context
-
-from sqlalchemy         import engine_from_config
-from sqlalchemy         import pool, create_engine
-from sshtunnel          import SSHTunnelForwarder
-
-
-from common.utils.rds_connect_param  import rds_connect_param
+# Import your standard synchronous database connection from session.py
+from common.db.session import get_sync_connection_url, close_ssh_tunnel
 
 
 # this is the Alembic Config object, which provides
@@ -46,7 +41,15 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    try:
+        # Use standard database configuration
+        url = get_sync_connection_url()
+    except Exception as e:
+        # Fallback to config file URL if standard method fails
+        url = config.get_main_option("sqlalchemy.url")
+        if not url:
+            raise Exception(f"Could not get database URL: {e}")
+    
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -65,45 +68,32 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-
-    env_region      = os.environ.get('region')  or config.get_main_option("region")  or "us-east-1"
-    project_name    = os.environ.get('project') or config.get_main_option("project") or "kitsa"
-    stage           = os.environ.get('stage')   or config.get_main_option("stage")
-
-    rds_pg_proxy_host, rds_pg_user, rds_pg_password, rds_pg_dbname, rds_pg_port = rds_connect_param(project_name, stage, env_region, type='website')
-
-    dir_path = os.path.dirname(os.path.realpath(__file__))
-    ssm_client   = boto3.client('ssm', region_name=env_region)
-    ssh_key_path = dir_path + '/' + ssm_client.get_parameter(Name=f'/{project_name}/{stage}/cdk/kitsa_pre_cicd_infra/bastion_ec2_pem_file').get('Parameter',{}).get('Value') + '.pem'
-    ssh_host     = ssm_client.get_parameter(Name=f'/{project_name}/{stage}/cdk/kitsa_pre_cicd_infra/bastion_ec2_public_dns_name').get('Parameter',{}).get('Value')
-    ssh_username = ssm_client.get_parameter(Name=f'/{project_name}/{stage}/cdk/kitsa_pre_cicd_infra/bastion_ec2_username').get('Parameter',{}).get('Value')
-    
-
-    # Establish SSH tunnel
-    with SSHTunnelForwarder(
-        (ssh_host, 22),
-        ssh_username=ssh_username,
-        ssh_pkey=ssh_key_path,
-        remote_bind_address=(rds_pg_proxy_host, rds_pg_port)
-    ) as server:
-        server.start()
-        print("****SSH Tunnel Established****")
+    try:
+        # Get connection URL using standard method
+        connection_url = get_sync_connection_url()
         
-        # PostgreSQL connection URL via SSH tunnel
-        pg_conn_url = f"postgresql://{rds_pg_user}:{rds_pg_password}@localhost:{server.local_bind_port}/{rds_pg_dbname}"
+        print("****Connecting to database using standard configuration****")
         
         # Create SQLAlchemy engine
-        pg_engine = create_engine(pg_conn_url)
+        engine = create_engine(connection_url)
         
         # Configure Alembic context
-        context.configure(
-            connection=pg_engine.connect(),
-            target_metadata=target_metadata
-        )
-        
-        # Run migrations
-        with context.begin_transaction():
-            context.run_migrations()
+        with engine.connect() as connection:
+            context.configure(
+                connection=connection,
+                target_metadata=target_metadata
+            )
+            
+            # Run migrations
+            with context.begin_transaction():
+                context.run_migrations()
+                
+    except Exception as e:
+        print(f"Error in run_migrations_online: {e}")
+        raise
+    finally:
+        # Always clean up resources
+        close_ssh_tunnel()
 
 
 if context.is_offline_mode():

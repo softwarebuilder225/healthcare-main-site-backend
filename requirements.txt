@@ -27,3 +27,4 @@ litellm
 sentry-sdk[fastapi]
 redis
 geopy
+geoalchemy2
