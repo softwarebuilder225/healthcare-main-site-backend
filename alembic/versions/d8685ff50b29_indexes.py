@@ -370,17 +370,21 @@ def upgrade() -> None:
                                       'geometry', 'map_layers', method='GIST')
     
     # Demographics indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_demographics', 'map_layers')
-    create_index_if_not_exists('idx_demographics_year', 'us_county_demographics', ['year'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_fips', 'us_county_demographics', ['fips_id'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_state', 'us_county_demographics', ['state'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_county', 'us_county_demographics', ['county'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_agegrp', 'us_county_demographics', ['agegrp'], 'map_layers')
-    create_lower_index_if_not_exists('idx_demographics_stname', 'us_county_demographics', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_demographics_layer', 'map_layers')
+    create_index_if_not_exists('idx_demographics_year', 'us_county_demographics_layer', ['year'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_fips', 'us_county_demographics_layer', ['fips_id'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_state', 'us_county_demographics_layer', ['state'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_county', 'us_county_demographics_layer', ['county'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_agegrp', 'us_county_demographics_layer', ['agegrp'], 'map_layers')
+    create_lower_index_if_not_exists('idx_demographics_stname', 'us_county_demographics_layer', 
                                     'stname', 'map_layers')
-    create_lower_index_if_not_exists('idx_demographics_ctyname', 'us_county_demographics', 
+    create_lower_index_if_not_exists('idx_demographics_ctyname', 'us_county_demographics_layer', 
                                     'ctyname', 'map_layers')
-
+    
+    # PostGIS spatial index for demographics layer geometry
+    create_postgis_index_if_not_exists('idx_demographics_layer_geometry_gist', 'us_county_demographics_layer', 
+                                      'geometry', 'map_layers', method='GIST')
+    
     # --------------------------------------------
     # Indexes for Kitsa Schema (Curation Tables)
     # --------------------------------------------
