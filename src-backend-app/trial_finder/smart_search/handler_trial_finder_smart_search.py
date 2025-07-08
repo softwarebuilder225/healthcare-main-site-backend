@@ -370,40 +370,74 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
             matching_nct_ids = [row[0] for row in nct_ids_result.all()]
             
             if matching_nct_ids:
-                # Execute statistics queries sequentially to avoid session conflicts
-                sponsor_counts_query = (
-                    select(Sponsors.name, func.count(Sponsors.nct_id).label('count'))
-                    .where(Sponsors.nct_id.in_(matching_nct_ids))
-                    .group_by(Sponsors.name)
-                    .order_by(text('count DESC'))
-                    .limit(5)
-                )
-                sponsor_counts_result = await db.execute(sponsor_counts_query)
-                sponsor_counts = sponsor_counts_result.fetchall()
+                # Use temporary table approach to handle large numbers of NCT IDs
+                # Create a temporary table with the matching NCT IDs
+                temp_table_name = f"temp_nct_ids_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
                 
-                phase_counts_query = (
-                    select(TrialFinderDashboard.phase, func.count(TrialFinderDashboard.nct_id).label('count'))
-                    .where(TrialFinderDashboard.nct_id.in_(matching_nct_ids))
-                    .group_by(TrialFinderDashboard.phase)
-                    .order_by(func.count(TrialFinderDashboard.nct_id).desc())
-                )
-                phase_counts_result = await db.execute(phase_counts_query)
-                phase_counts = phase_counts_result.fetchall()
-                
-                study_type_counts_query = (
-                    select(TrialFinderDashboard.study_type, func.count(TrialFinderDashboard.nct_id).label('count'))
-                    .where(TrialFinderDashboard.nct_id.in_(matching_nct_ids))
-                    .group_by(TrialFinderDashboard.study_type)
-                )
-                study_type_counts_result = await db.execute(study_type_counts_query)
-                study_type_counts = study_type_counts_result.fetchall()
-                
-                total_sponsors_query = (
-                    select(func.count(func.distinct(Sponsors.name)))
-                    .where(Sponsors.nct_id.in_(matching_nct_ids))
-                )
-                total_sponsors_result = await db.execute(total_sponsors_query)
-                total_sponsors = total_sponsors_result.scalar() or 0
+                try:
+                    # Create temporary table
+                    create_temp_table_sql = f"""
+                    CREATE TEMPORARY TABLE {temp_table_name} (
+                        nct_id VARCHAR(20) PRIMARY KEY
+                    ) ON COMMIT DROP
+                    """
+                    await db.execute(text(create_temp_table_sql))
+                    
+                    # Insert NCT IDs in batches to avoid memory issues
+                    batch_size = 1000
+                    for i in range(0, len(matching_nct_ids), batch_size):
+                        batch = matching_nct_ids[i:i + batch_size]
+                        placeholders = ','.join([f"('{nct_id}')" for nct_id in batch])
+                        insert_sql = f"INSERT INTO {temp_table_name} (nct_id) VALUES {placeholders}"
+                        await db.execute(text(insert_sql))
+                    
+                    # Execute statistics queries using JOIN instead of IN clause
+                    sponsor_counts_query = text(f"""
+                        SELECT s.name, COUNT(s.nct_id) as count
+                        FROM ctgov.sponsors s
+                        INNER JOIN {temp_table_name} t ON s.nct_id = t.nct_id
+                        GROUP BY s.name
+                        ORDER BY count DESC
+                        LIMIT 5
+                    """)
+                    sponsor_counts_result = await db.execute(sponsor_counts_query)
+                    sponsor_counts = sponsor_counts_result.fetchall()
+                    
+                    phase_counts_query = text(f"""
+                        SELECT tfd.phase, COUNT(tfd.nct_id) as count
+                        FROM kitsa.kitsa_trial_finder_dashboard tfd
+                        INNER JOIN {temp_table_name} t ON tfd.nct_id = t.nct_id
+                        GROUP BY tfd.phase
+                        ORDER BY count DESC
+                    """)
+                    phase_counts_result = await db.execute(phase_counts_query)
+                    phase_counts = phase_counts_result.fetchall()
+                    
+                    study_type_counts_query = text(f"""
+                        SELECT tfd.study_type, COUNT(tfd.nct_id) as count
+                        FROM kitsa.kitsa_trial_finder_dashboard tfd
+                        INNER JOIN {temp_table_name} t ON tfd.nct_id = t.nct_id
+                        GROUP BY tfd.study_type
+                    """)
+                    study_type_counts_result = await db.execute(study_type_counts_query)
+                    study_type_counts = study_type_counts_result.fetchall()
+                    
+                    total_sponsors_query = text(f"""
+                        SELECT COUNT(DISTINCT s.name)
+                        FROM ctgov.sponsors s
+                        INNER JOIN {temp_table_name} t ON s.nct_id = t.nct_id
+                    """)
+                    total_sponsors_result = await db.execute(total_sponsors_query)
+                    total_sponsors = total_sponsors_result.scalar() or 0
+                    
+                except Exception as e:
+                    logger.error(f"Error with temporary table approach: {str(e)}")
+                    # Fallback to empty statistics if temporary table fails
+                    sponsor_counts = []
+                    phase_counts = []
+                    study_type_counts = []
+                    total_sponsors = 0
+                    
             else:
                 sponsor_counts = []
                 phase_counts = []

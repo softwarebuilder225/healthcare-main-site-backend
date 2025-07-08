@@ -130,6 +130,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
+.vscode
 *.egg-info
 
 # CDK asset staging directory
