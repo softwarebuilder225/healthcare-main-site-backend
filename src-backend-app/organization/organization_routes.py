@@ -1,7 +1,6 @@
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import Annotated, List, Optional
-from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id
@@ -135,14 +134,15 @@ async def remove_user_from_org(
 # -----------------------------------------
 @org_router.get("/get_org_users")
 async def get_all_users(
-    user_id: UserID,
-    db: DBSession,
-    org_uq_id: Optional[str] = None,
-    role: Optional[str] = None,
-    email: Optional[str] = None,
-    name: Optional[str] = None,
-    limit: int = 50,
-    page: int = 0
+    user_id     : UserID,
+    db          : DBSession,
+    org_uq_id   : Optional[str] = None,
+    role        : Optional[str] = None,
+    email       : Optional[str] = None,
+    name        : Optional[str] = None,
+    limit       : int = 50,
+    page        : int = 0,
+    kitsa_admin : Optional[bool] = False
 ):
     """
     Get all users across organizations with optional filtering
@@ -155,6 +155,7 @@ async def get_all_users(
     - **name**: Filter by name (partial match)
     - **limit**: Max number of results to return
     - **page**: Page number (0-based)
+    - **kitsa_admin**: Whether user is coming from kitsa_admin page (can see all users). Default: False
     """
    
     # Create the form object with the request parameters
@@ -165,7 +166,8 @@ async def get_all_users(
         email       = email,
         name        = name,
         limit       = limit,
-        page        = page
+        page        = page,
+        kitsa_admin = kitsa_admin
     )
     
     return await get_users_handler(form, db)
