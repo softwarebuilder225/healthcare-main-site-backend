@@ -28,6 +28,7 @@ class GetOrgUsersForm(BaseModel):
     name        : Optional[str] = Field(None, description="Filter by name (partial match)")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0, le=100, description="Results per page")
+    kitsa_admin : bool = Field(False, description="Whether user is coming from kitsa_admin page (can see all users including No Org users)")
     
     model_config = {
         "json_schema_extra": {
@@ -38,7 +39,8 @@ class GetOrgUsersForm(BaseModel):
                 "email": "user@example.com",
                 "name": "John",
                 "page": 0,
-                "limit": 50
+                "limit": 50,
+                "kitsa_admin": False
             }
         }
     }
@@ -61,9 +63,9 @@ def apply_filters_to_query(query: Select, form: GetOrgUsersForm, org_id_filter: 
     if form.name:
         query = query.where(User.name.ilike(f"%{form.name}%"))
     
-    # Organization filter (if provided)
+    # Organization filter (if provided) - filter on Organization.org_uq_id, not OrganizationMember.org_uq_id
     if form.org_uq_id:
-        query = query.where(OrganizationMember.org_uq_id.ilike(f"%{form.org_uq_id}%"))
+        query = query.where(Organization.org_uq_id.ilike(f"%{form.org_uq_id}%"))
     
     return query
 
@@ -79,7 +81,6 @@ async def get_filtered_users(
         base_query: Base query for selecting users
         form: Request form with filters and pagination
         db: Database session
-        org_id_filter: Optional organization ID to filter by
     """
     
     # Apply filters to main query
@@ -157,6 +158,9 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
     Get users with optional filtering.
     - Kitsa admins/superadmins can get all users across all organizations
     - Non-Kitsa admins must provide org_uq_id and can only see users of that organization (if they're a member)
+    - kitsa_admin parameter controls whether to include users without organizations:
+      * kitsa_admin=False: Only show users belonging to organizations
+      * kitsa_admin=True: Also show users without organizations ("No Org" users)
     """
     try:
         user_id     = form.user_id
@@ -170,23 +174,42 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
         
         if is_kitsa_admin or is_kitsa_superadmin:
             # Kitsa admin/superadmin - can see all users across all organizations
-            base_query = select(
-                User,
-                OrganizationMember.role,
-                Organization.id.label("org_id"),
-                Organization.org_uq_id.label("org_uq_id"),
-                Organization.name.label("org_name")
-            ).outerjoin(
-                OrganizationMember,
-                OrganizationMember.user_id == User.id
-            ).outerjoin(
-                Organization,
-                Organization.id == OrganizationMember.org_id
-            )
             
-            return await get_filtered_users( base_query, form, db)        
+            if form.kitsa_admin:
+                # kitsa_admin=True: Include users without organizations (outerjoin)
+                base_query = select(
+                    User,
+                    OrganizationMember.role,
+                    Organization.id.label("org_id"),
+                    Organization.org_uq_id.label("org_uq_id"),
+                    Organization.name.label("org_name")
+                ).outerjoin(
+                    OrganizationMember,
+                    OrganizationMember.user_id == User.id
+                ).outerjoin(
+                    Organization,
+                    Organization.id == OrganizationMember.org_id
+                )
+            else:
+                # kitsa_admin=False: Only users belonging to organizations (join)
+                base_query = select(
+                    User,
+                    OrganizationMember.role,
+                    Organization.id.label("org_id"),
+                    Organization.org_uq_id.label("org_uq_id"),
+                    Organization.name.label("org_name")
+                ).join(
+                    OrganizationMember,
+                    OrganizationMember.user_id == User.id
+                ).join(
+                    Organization,
+                    Organization.id == OrganizationMember.org_id
+                )
+            
+            return await get_filtered_users(base_query, form, db)        
         else:
             # Non-Kitsa admin - org_uq_id is mandatory
+            # They can only see users in their specific organization regardless of kitsa_admin parameter
             if not org_uq_id:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -223,6 +246,7 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 )
             
             # Build base query for the specific organization
+            # Non-Kitsa admins always use join (only organization members)
             base_query = select(
                 User, 
                 OrganizationMember.role,
@@ -239,9 +263,8 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 Organization,
                 Organization.id == OrganizationMember.org_id
             )
-
             
-            return await get_filtered_users( base_query, form, db)
+            return await get_filtered_users(base_query, form, db)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving users: {str(dbe)}")
@@ -268,7 +291,8 @@ if __name__ == "__main__":
         # email="gmail.com",
         # name="Banga",
         page=0,
-        limit=10
+        limit=10,
+        kitsa_admin=True  # Test with kitsa_admin=True to see No Org users
     )
     
     result = test_handler(handler, request, stage='dev')
