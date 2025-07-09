@@ -137,3 +137,4 @@ celerybeat.pid
 cdk.out
 **.pem
 **.DS_Store
+.vscode
