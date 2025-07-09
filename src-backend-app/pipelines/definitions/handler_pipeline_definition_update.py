@@ -1,8 +1,7 @@
 import logging
 from typing import Optional
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field
-from sqlalchemy import delete
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.future import select
 
@@ -13,49 +12,10 @@ from common.sqlalchemy_models.operations.pipelines import (
 )
 from common.sqlalchemy_models.user.user import User
 
+from .forms import UpdatePipelineDefintionForm
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-
-class StageDefinitionForm(BaseModel):
-    stage_id: str = Field(..., min_length=2, max_length=255)
-    stage_name: str = Field(..., min_length=2, max_length=255)
-    stage_description: Optional[str] = None
-    display_order: Optional[int] = None  # Will be set in handler
-    stage_run_config: dict = Field(...)
-
-
-# Define request model
-class UpdatePipelineDefintionForm(BaseModel):
-    """Organization creation request model"""
-    pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
-    resource_config : dict = Field(..., description="Configuration for the pipeline resources")
-
-    model_config = {
-        "use_enum_values": False,
-        "from_attributes": True,
-        "json_schema_extra": {
-            "example": {
-                "pipeline_name": "Refresh Ctgov AACT Data",
-                "resource_config": {
-                    "cpu": 2048,
-                    "memory": 4096
-                },
-                "stages": [
-                    {
-                        "stage_id": "stage-1",
-                        "stage_name": "first demo stage",
-                        "stage_description": "never mind this",
-                        "stage_run_config": {
-                            "first": "1",
-                            "second": 2
-                        }
-                    }
-                ]
-            }
-        }
-    }
 
 
 async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSession, user_id: Optional[int] = None) -> StandardResponse:
@@ -66,7 +26,9 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
         # Fetch the existing pipeline definition
         logger.debug(f"Fetching pipeline definition with pipeline_id={pipeline_id}...")
         result = await db.execute(
-            select(KitsaOperationsPipelineDefinition).where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id)
+            select(KitsaOperationsPipelineDefinition)
+            .options(selectinload(KitsaOperationsPipelineDefinition.stage_definitions))
+            .where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id)
         )
         pipeline_definition = result.scalar_one_or_none()
         if not pipeline_definition:

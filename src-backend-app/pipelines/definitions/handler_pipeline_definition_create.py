@@ -1,7 +1,6 @@
 import logging
 from typing import Optional
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -11,65 +10,11 @@ from common.sqlalchemy_models.operations.pipelines import (
 )
 from common.sqlalchemy_models.user.user import User
 
+from .forms import CreatePipelineDefintionForm
+
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-
-class StageDefinitionForm(BaseModel):
-    stage_id: str = Field(..., min_length=2, max_length=255)
-    stage_name: str = Field(..., min_length=2, max_length=255)
-    stage_description: Optional[str] = None
-    display_order: int = Field(..., ge=1)
-    stage_run_config: dict = Field(...)
-
-
-# Define request model
-class CreatePipelineDefintionForm(BaseModel):
-    """Organization creation request model"""
-
-    pipeline_id     : str = Field(..., min_length=2, max_length=255, description="Unique pipeline identifier")
-    pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
-    resource_config : dict = Field(..., description="Configuration for the pipeline resources")
-
-    stages          : list[StageDefinitionForm] = Field(..., description="List of stage definitions")
-
-    model_config = {
-        "use_enum_values": False,
-        "from_attributes": True,
-        "json_schema_extra": {
-            "example": {
-                "pipeline_id": "ctgov",
-                "pipeline_name": "Refresh Ctgov AACT Data",
-                "resource_config": {
-                    "cpu": 2048,
-                    "memory": 4096
-                },
-                "stages": [
-                    {
-                        "stage_id": "stage-1",
-                        "stage_name": "first demo stage",
-                        "stage_description": "never mind this",
-                        "display_order": 1,
-                        "stage_run_config": {
-                            "first": "1",
-                            "second": 2
-                        }
-                    },
-                    {
-                        "stage_id": "stage-2",
-                        "stage_name": "second demo stage",
-                        "stage_description": "never mind this",
-                        "display_order": 2,
-                        "stage_run_config": {
-                            "first": "1",
-                            "second": 2
-                        }
-                    }
-                ]
-            }
-        }
-    }
 
 
 async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Optional[int] = None) -> StandardResponse:
@@ -123,17 +68,7 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
                 "pipeline_name" : pipeline_definition.pipeline_name,
                 "resource_config" : pipeline_definition.resource_config,
                 "created_at" : str(pipeline_definition.created_at),
-                "updated_at" : str(pipeline_definition.updated_at),
-                "stages": [
-                    {
-                        "id": s.id,
-                        "stage_id": s.stage_id,
-                        "stage_name": s.stage_name,
-                        "stage_description": s.stage_description,
-                        "display_order": s.display_order,
-                        "stage_run_config": s.stage_run_config
-                    } for s in pipeline_definition.stage_definitions
-                ]
+                "updated_at" : str(pipeline_definition.updated_at)
             }
         )
 
