@@ -1,12 +1,13 @@
 import secrets
 import logging
-from fastapi import HTTPException, status
-from pydantic import BaseModel, EmailStr
+from fastapi            import HTTPException, status
+from pydantic           import BaseModel, EmailStr
 
-from common.db.dependencies     import DBSession
-from common.models.api_models   import StandardResponse, ResponseStatus
-from common.auth.jwt_utils      import create_access_token
-from common.auth.auth_service   import verify_email_create_user, create_session
+from common.db.dependencies                 import DBSession
+
+from common.models.api_models               import StandardResponse, ResponseStatus
+from common.auth.jwt_utils                  import create_access_token
+from common.auth.auth_service               import verify_email_create_user, create_session
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -41,13 +42,15 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
         
         # Create session
         session_token = secrets.token_urlsafe(32)
-        session = await create_session(
+        await create_session(
             db=db,
             user_id=user.id,
             session_token=session_token,
             expires=expires
         )
-        
+
+        logger.info(f"Email verified for user: {user.id}")
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Email verified successfully",
