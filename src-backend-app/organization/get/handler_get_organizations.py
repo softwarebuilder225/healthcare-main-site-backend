@@ -27,6 +27,7 @@ class GetOrganizationsForm(BaseModel):
     org_type    : Optional[str] = Field(None, description="Filter by organization type")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0,le=100, description="Results per page")
+    admin_only  : bool = Field(False, description="If True, only return organizations where the user is an admin or superadmin")
     
     model_config = {
         "json_schema_extra": {
@@ -36,28 +37,35 @@ class GetOrganizationsForm(BaseModel):
                 "name": "Research",
                 "org_type": "SMO",
                 "page": 0,
-                "limit": 50
+                "limit": 50,
+                "admin_only": False
             }
         }
     }
 
-async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None):
+async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None, admin_only: bool = False):
     """
     Get organizations with optional filters.
     - If user_id is provided, only returns organizations the user is a member of
+    - If admin_only is True, only returns organizations where the user has admin/superadmin role
     """
     # Build the base query
     query = select(Organization)
     
     # If user_id is provided, join with OrganizationMember to filter by membership
     if user_id is not None:
-        query = query.join(
-            OrganizationMember, 
-            and_(
-                OrganizationMember.org_id == Organization.id,
-                OrganizationMember.user_id == user_id
+        join_conditions = [
+            OrganizationMember.org_id == Organization.id,
+            OrganizationMember.user_id == user_id
+        ]
+        
+        # If admin_only is True, also filter by admin/superadmin roles
+        if admin_only:
+            join_conditions.append(
+                OrganizationMember.role.in_([OrganizationRoleType.ADMIN, OrganizationRoleType.SUPERADMIN])
             )
-        )
+        
+        query = query.join(OrganizationMember, and_(*join_conditions))
     
     # Apply filters if provided
     if form.org_uq_id:
@@ -118,8 +126,14 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
         limit=form.limit
     )
     
-    # Return response
-    message = "Organizations retrieved successfully" if user_id is None else "User organizations retrieved successfully"
+    # Determine message based on filtering
+    if admin_only:
+        message = "Organizations where user has admin role retrieved successfully"
+    elif user_id is not None:
+        message = "User organizations retrieved successfully"
+    else:
+        message = "Organizations retrieved successfully"
+    
     return StandardResponse(
         status=ResponseStatus.SUCCESS,
         message=message,
@@ -131,41 +145,16 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
 
 async def handler(form: GetOrganizationsForm, db: DBSession):
     """
-    Get organizations based on search parameters.
-    - All users can see organizations they are members of
-    - Kitsa admins and superadmins can see all organizations
+    Get organizations where the current user has admin role.
+    - Returns organizations where the user is an admin or superadmin
     """
     try:
         user_id = form.user_id
+        admin_only = form.admin_only
         
-        # First, check if user is a Kitsa admin or superadmin (they can see all orgs)
-        kitsa_org_query = select(Organization).where(Organization.org_type == OrgType.KITSA)
-        kitsa_result = await db.execute(kitsa_org_query)
-        kitsa_org = kitsa_result.scalars().first()
-        
-        if not kitsa_org:
-            logger.info(f"User {user_id} - retrieving user-specific organizations")
-            return await get_organizations(form, db, user_id=user_id)
-        
-        # Check if user is an admin in Kitsa organization
-        admin_check_query = select(OrganizationMember).where(
-            and_(
-                OrganizationMember.org_id == kitsa_org.id,
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.role.in_([OrganizationRoleType.ADMIN, OrganizationRoleType.SUPERADMIN])
-            )
-        )
-        admin_check_result = await db.execute(admin_check_query)
-        is_kitsa_admin = admin_check_result.scalars().first()
-        
-        if is_kitsa_admin:
-            # Kitsa admins and superadmins can see all organizations
-            logger.info(f"User {user_id} is a Kitsa admin/superadmin, retrieving all organizations")
-            return await get_organizations(form, db)
-        else:
-            # Regular users can only see organizations they are members of
-            logger.info(f"User {user_id} - retrieving user-specific organizations")
-            return await get_organizations(form, db, user_id=user_id)
+        # Return organizations where the user has admin/superadmin role
+        logger.info(f"User {user_id} - retrieving organizations where user has admin role")
+        return await get_organizations(form, db, user_id=user_id, admin_only=admin_only)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving organizations: {str(dbe)}")

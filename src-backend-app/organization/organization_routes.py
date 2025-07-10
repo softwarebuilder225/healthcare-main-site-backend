@@ -47,7 +47,8 @@ async def get_organizations(
     name: Optional[str] = None,
     org_type: Optional[str] = None,
     page: int = 0,
-    limit: int = 50
+    limit: int = 50,
+    admin_only: bool = False
 ):
     """
     Get organizations with optional filtering - Kitsa Admin / Super admin see all, others see their own organizations
@@ -58,6 +59,7 @@ async def get_organizations(
     - **org_type**: Filter by organization type
     - **page**: Page number (0-based)
     - **limit**: Max number of results to return
+    - **admin_only**: If True, only return organizations where the user is an admin or superadmin
     """
     
     # Create the form object with the request parameters
@@ -67,7 +69,8 @@ async def get_organizations(
         name        = name,
         org_type    = org_type,
         page        = page,
-        limit       = limit
+        limit       = limit,
+        admin_only  = admin_only
     )
     
     return await get_orgs_handler(form, db)
