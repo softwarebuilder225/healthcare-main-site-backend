@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -88,3 +88,16 @@ class UpdatePipelineDefintionForm(BaseModel):
             }
         }
     }
+
+
+class PipelineParameterForm(BaseModel):
+    id: Optional[int] = None
+    name: str
+    description: Optional[str] = None
+    param_type: Literal['text', 'number', 'select']
+    default: str
+    choices: Optional[List[str]] = None
+    stages: List[int]  # list of stage PKs
+
+class UpdatePipelineParameterForm(BaseModel):
+    parameters: List[PipelineParameterForm]

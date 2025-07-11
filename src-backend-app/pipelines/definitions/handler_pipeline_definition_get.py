@@ -6,9 +6,8 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter, KitsaStageParameterAssociation
 )
 
 logger = logging.getLogger(__name__)
@@ -67,3 +66,41 @@ async def handler(
             message=f"Error listing Pipeline Definitions: {str(e)}",
             data=None
         )
+
+
+async def get_pipeline_parameters(db: DBSession, pipeline_id: str) -> StandardResponse:
+    # Step 1: Get all stage IDs of the pipeline
+    result = await db.execute(
+        select(KitsaOperationsPipelineStageDefinition)
+        .where(KitsaOperationsPipelineStageDefinition.pipeline_id == pipeline_id)
+        .options(selectinload(KitsaOperationsPipelineStageDefinition.parameters)
+                 .selectinload(KitsaStageParameterAssociation.parameter))
+    )
+    stages = result.scalars().all()
+
+    # Map stage ID -> stage (id, stage_id)
+    stage_map = {stage.id: {"id": stage.id, "stage_id": stage.stage_id} for stage in stages}
+
+    # Step 2: Collect parameters with stage references
+    param_to_stages = {}
+
+    for stage in stages:
+        for assoc in stage.parameters:
+            param = assoc.parameter
+            if param.id not in param_to_stages:
+                param_to_stages[param.id] = {
+                    "id": param.id,
+                    "name": param.name,
+                    "param_type": param.param_type.value,
+                    "default": param.default,
+                    "choices": param.choices,
+                    "description": param.description,
+                    "stages": []
+                }
+            param_to_stages[param.id]["stages"].append(stage_map[stage.id])
+
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
+        message="Pipeline Parameters retrieved successfully",
+        data=list(param_to_stages.values())
+    )
