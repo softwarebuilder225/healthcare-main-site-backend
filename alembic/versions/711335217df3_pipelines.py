@@ -29,29 +29,31 @@ def upgrade() -> None:
     pipeline_run_status = ENUM(
         'initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout',
         name='pipelinerunstatus',
-        schema='kitsa',
-        create_type=False
+        schema='kitsa'
     )
     
     pipeline_stage_status = ENUM(
         'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
         name='pipelinestagestatus',
-        schema='kitsa',
-        create_type=False
+        schema='kitsa'
     )
     
     recurring_schedule_type = ENUM(
         'interval', 'cron', 'daily', 'weekly', 'monthly', 'manual',
         name='recurringscheduletype',
-        schema='kitsa',
-        create_type=False
+        schema='kitsa'
     )
     
     recurring_run_status = ENUM(
         'active', 'paused', 'disabled', 'expired',
         name='recurringrunstatus',
-        schema='kitsa',
-        create_type=False
+        schema='kitsa'
+    )
+
+    pipeline_param_type = ENUM(
+        'text', 'number', 'select',
+        name='parametertype',
+        schema='kitsa'
     )
 
     # 1. Pipeline Definition Table
@@ -195,9 +197,49 @@ def upgrade() -> None:
         schema='kitsa'
     )
 
+    create_table_safely(
+        'kitsa_pipeline_parameter',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('name', sa.String(), nullable=False),
+            sa.Column('description', sa.String(), nullable=True),
+            sa.Column('param_type', pipeline_param_type, nullable=False),
+            sa.Column('default', sa.String(), nullable=True),
+            sa.Column('choices', postgresql.ARRAY(sa.String()), nullable=True),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [],
+        schema='kitsa'
+    )
+
+    # Table: kitsa_stage_parameter_association
+    create_table_safely(
+        'kitsa_stage_parameter_association',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('parameter_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_pipeline_parameter.id', ondelete='CASCADE'), nullable=False),
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.UniqueConstraint('stage_id', 'parameter_id', name='uq_stage_parameter'),
+        ],
+        schema='kitsa'
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""
+    op.drop_table('kitsa_stage_parameter_association', schema='kitsa')
+    op.drop_table('kitsa_pipeline_parameter', schema='kitsa')
     op.drop_table('kitsa_operations_pipeline_run_detail', schema='kitsa')
     op.drop_table('kitsa_operations_pipeline_run', schema='kitsa')
     op.drop_table('kitsa_operations_pipeline_stage_definition', schema='kitsa')
@@ -205,7 +247,8 @@ def downgrade() -> None:
     op.drop_table('kitsa_operations_pipeline_definition', schema='kitsa')
 
     # Drop enums (order does not matter, but must be after all tables are dropped)
-    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_pipeline_run_detail_stage_status")
-    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_run_pipeline_status")
-    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_recurring_run_status")
-    op.execute("DROP TYPE IF EXISTS kitsa.kitsa_op_pl_recurring_run_schedule_type")
+    op.execute("DROP TYPE IF EXISTS kitsa.pipelinestagestatus")
+    op.execute("DROP TYPE IF EXISTS kitsa.pipelinerunstatus")
+    op.execute("DROP TYPE IF EXISTS kitsa.recurringrunstatus")
+    op.execute("DROP TYPE IF EXISTS kitsa.recurringscheduletype")
+    op.execute("DROP TYPE IF EXISTS kitsa.parametertype")

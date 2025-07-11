@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaStageParameterAssociation
 )
 
 logger = logging.getLogger(__name__)
@@ -31,12 +31,14 @@ async def handler(
     page: int = 1,
     limit: int = 20,
 ) -> StandardResponse:
-    """List curation master records with filtering"""
-    # Build base query
-    query = select(KitsaOperationsPipelineDefinition).options(
-        selectinload(KitsaOperationsPipelineDefinition.stage_definitions))
+    """List pipeline definitions with filtering and include parameters"""
 
-    # Apply filters
+    query = select(KitsaOperationsPipelineDefinition).options(
+        selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
+        .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
+        .selectinload(KitsaStageParameterAssociation.parameter)
+    )
+
     if keyword:
         query = query.where(or_(
             KitsaOperationsPipelineDefinition.pipeline_id.ilike(f"%{keyword}%"),
@@ -46,29 +48,42 @@ async def handler(
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
     total = await db.scalar(count_query)
-    
-    # Apply pagination
+
+    # Pagination
     query = query.order_by(KitsaOperationsPipelineDefinition.updated_at.desc())
     query = query.offset((max(page, 1) - 1) * limit).limit(limit)
 
-    # Execute query
     result = await db.execute(query)
     pipeline_definitions = result.scalars().all()
 
-    # Get pagination metadata
-    pagination = get_pagination_dict(
-        total_count=total,
-        page=page,
-        limit=limit
-    )
+    pipelines = []
+    for pipe in pipeline_definitions:
+        stage_map = {stage.id: {"id": stage.id, "stage_id": stage.stage_id} for stage in pipe.stage_definitions}
+        param_to_stages = {}
 
-    pipelines = [
-        PipelineDefinitionResponse(
-            id=pipe.id,
-            pipeline_id=pipe.pipeline_id,
-            pipeline_name=pipe.pipeline_name,
-            resource_config=pipe.resource_config,
-            stages=[{
+        for stage in pipe.stage_definitions:
+            for assoc in stage.parameters:
+                param = assoc.parameter
+                if param.id not in param_to_stages:
+                    param_to_stages[param.id] = {
+                        "id": param.id,
+                        "name": param.name,
+                        "param_type": param.param_type.value,
+                        "default": param.default,
+                        "choices": param.choices,
+                        "description": param.description,
+                        "stages": []
+                    }
+                param_to_stages[param.id]["stages"].append(stage_map[stage.id])
+
+        pipelines.append({
+            "id": pipe.id,
+            "pipeline_id": pipe.pipeline_id,
+            "pipeline_name": pipe.pipeline_name,
+            "resource_config": pipe.resource_config,
+            "created_at": str(pipe.created_at),
+            "updated_at": str(pipe.updated_at),
+            "stages": [{
                 'id': stage.id,
                 'pipeline_id': stage.pipeline_id,
                 'stage_id': stage.stage_id,
@@ -80,17 +95,14 @@ async def handler(
                 'tags': stage.tags,
                 'notes': stage.notes,
             } for stage in pipe.stage_definitions],
-            created_at=str(pipe.created_at),
-            updated_at=str(pipe.updated_at)
-        )
-        for pipe in pipeline_definitions
-    ]
+            "parameters": list(param_to_stages.values())
+        })
 
     return StandardResponse(
         status=ResponseStatus.SUCCESS,
         message="Pipeline Definitions retrieved successfully",
         data={
             "pipelines": pipelines,
-            "pagination": pagination
+            "pagination": get_pagination_dict(total_count=total, page=page, limit=limit)
         }
     )

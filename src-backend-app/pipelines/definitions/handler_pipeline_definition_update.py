@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
 from fastapi import HTTPException, status
+from sqlalchemy import delete
 from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.future import select
@@ -8,11 +9,11 @@ from sqlalchemy.future import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter, KitsaStageParameterAssociation
 )
 from common.sqlalchemy_models.user.user import User
 
-from .forms import UpdatePipelineDefintionForm
+from .forms import UpdatePipelineDefintionForm, UpdatePipelineParameterForm
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -138,3 +139,87 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while updating pipeline definition"
         )
+
+
+async def update_pipeline_parameters(
+    pipeline_id: str, payload: UpdatePipelineDefintionForm,
+    db: DBSession, user_id: Optional[int] = None
+):
+    # Fetch stages for this pipeline to validate and map
+    stage_result = await db.execute(
+        select(KitsaOperationsPipelineStageDefinition.id, KitsaOperationsPipelineStageDefinition.pipeline_id)
+        .where(KitsaOperationsPipelineStageDefinition.pipeline_id == pipeline_id)
+    )
+    valid_stage_ids = {row[0] for row in stage_result.all()}
+    
+    if not valid_stage_ids:
+        raise HTTPException(status_code=404, detail="Pipeline not found or has no stages")
+
+    updated_params = []
+
+    for param_data in payload.parameters:
+        # Validate stage references
+        invalid_stages = set(param_data.stages) - valid_stage_ids
+        if invalid_stages:
+            raise HTTPException(status_code=400, detail=f"Invalid stage IDs: {invalid_stages}")
+
+        # Upsert parameter
+        if param_data.id:
+            param = await db.get(KitsaPipelineParameter, param_data.id)
+            if not param:
+                raise HTTPException(status_code=404, detail=f"Parameter ID {param_data.id} not found")
+        else:
+            param = KitsaPipelineParameter()
+
+        param.name = param_data.name
+        param.description = param_data.description
+        param.param_type = param_data.param_type
+        param.default = param_data.default
+        param.choices = param_data.choices
+
+        db.add(param)
+        await db.flush()  # Get ID if new
+
+        existing_assoc_result = await db.execute(
+            select(KitsaStageParameterAssociation.stage_id)
+            .where(KitsaStageParameterAssociation.parameter_id == param.id)
+        )
+        existing_stage_ids = {row[0] for row in existing_assoc_result.scalars().all()}
+
+        new_stage_ids = set(param_data.stages)
+
+        # Determine which to add and delete
+        to_add = new_stage_ids - existing_stage_ids
+        to_remove = existing_stage_ids - new_stage_ids
+
+        # Add new associations
+        for stage_id in to_add:
+            db.add(KitsaStageParameterAssociation(stage_id=stage_id, parameter_id=param.id))
+
+        # Remove obsolete associations
+        if to_remove:
+            await db.execute(
+                delete(KitsaStageParameterAssociation)
+                .where(
+                    KitsaStageParameterAssociation.parameter_id == param.id,
+                    KitsaStageParameterAssociation.stage_id.in_(to_remove)
+                )
+            )
+
+        updated_params.append({
+            "id": param.id,
+            "name": param.name,
+            "param_type": param.param_type.value,
+            "default": param.default,
+            "choices": param.choices,
+            "description": param.description,
+            "stages": param_data.stages
+        })
+
+    await db.commit()
+
+    return StandardResponse(
+        status=ResponseStatus.SUCCESS,
+        message='Updated parameters successfully',
+        data=updated_params
+    )

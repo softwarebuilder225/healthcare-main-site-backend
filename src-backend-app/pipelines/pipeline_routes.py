@@ -11,8 +11,11 @@ from common.auth.dependencies import get_current_user_id
 #--------------------------
 from .definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
 from .definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
-from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
-from .definitions.handler_pipeline_definition_update  import handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm
+from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get, get_pipeline_parameters as handler_pipeline_parameter_get
+from .definitions.handler_pipeline_definition_update  import (
+    handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm,
+    update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
+)
 from .definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
 # Type aliases
 UserID = Annotated[int, Depends(get_current_user_id)]
@@ -91,6 +94,24 @@ async def get_pipeline_definition(
     return await handler_pipeline_definition_get(db, pipeline_id=pipeline_id)
 
 
+@pipelines_router.get("/definitions/{pipeline_id}/parameters", summary="Get a specific Pipeline definition by ID")
+async def get_pipeline_definition_parameters(
+    db: DBSession,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to retrieve")
+):
+    """
+    Retrieve all the parameters defined for the specific Pipeline by its ID.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition to retrieve
+    - **db**: Database session dependency
+    Example request:
+    ```
+    GET /pipelines/ctgov/parameters
+    ```
+    """
+    return await handler_pipeline_parameter_get(db, pipeline_id=pipeline_id)
+
+
 @pipelines_router.put("/definitions/{pipeline_id}", summary="Update an existing Pipeline definition")
 async def update_pipeline_definition(
     db: DBSession,
@@ -118,6 +139,38 @@ async def update_pipeline_definition(
     ```
     """
     return await handler_pipeline_definition_update(pipeline_id, form, db, user_id=user_id)
+
+
+@pipelines_router.put("/definitions/{pipeline_id}/parameters", summary="Update an existing Pipeline parameters")
+async def update_pipeline_parameters(
+    db: DBSession,
+    form: UpdatePipelineParameterForm,
+    # user_id: UserID,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
+):
+    """
+    Update an existing Pipeline parameters.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline parameters to update
+    - **form**: The form data for updating the Pipeline parameters
+    - **user_id**: The ID of the user updating the Pipeline parameters
+    - **db**: Database session dependency
+    Example request:
+    ```
+    PUT /pipelines/ctgov/pipelines
+    {
+        parameters: [
+            {
+                'name': 'batch_size',
+                'param_type': 'number',
+                'default': '1000',
+                'stages': [1,2,3]
+            }
+        ]
+    }
+    ```
+    """
+    return await handler_pipeline_parameter_update(pipeline_id, form, db)
 
 
 @pipelines_router.delete("/definitions/{pipeline_id}", summary="Delete a Pipeline definition")
