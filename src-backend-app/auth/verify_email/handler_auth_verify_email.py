@@ -36,7 +36,7 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
             )
             
         # Create access token
-        access_token, expires = create_access_token(
+        access_token, expires = await create_access_token(
             data={"sub": str(user.id), "verified": True}
         )
         
