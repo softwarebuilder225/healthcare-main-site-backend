@@ -316,6 +316,21 @@ def upgrade() -> None:
     # Indexes for Map Layers Schema
     # --------------------------------------------
     
+    # Layer list and organization access indexes
+    create_indexes_for_unique_constraints(list_uq_idx, '_layer_list', 'map_layers')
+    create_lower_index_if_not_exists('idx_layer_list_name_lower', '_layer_list', 'name', 'map_layers')
+    create_index_if_not_exists('idx_layer_list_is_active', '_layer_list', ['is_active'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_is_public', '_layer_list', ['is_public'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_active_public', '_layer_list', 
+                              ['is_active', 'is_public'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l1_id', '_layer_list', ['l1_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l2_id', '_layer_list', ['l2_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l3_id', '_layer_list', ['l3_id'], 'map_layers')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, '_layer_org_access', 'map_layers')
+    create_index_if_not_exists('idx_layer_org_access_org_id', '_layer_org_access', ['org_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_org_access_layer_id', '_layer_org_access', ['layer_id'], 'map_layers')
+    
     # Reference metadata indexes
     create_indexes_for_unique_constraints(list_uq_idx, '_ref_metadata_column', 'map_layers')
     create_index_if_not_exists('idx_ref_metadata_col_table_name', '_ref_metadata_column', 
