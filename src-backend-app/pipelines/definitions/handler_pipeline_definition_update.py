@@ -142,7 +142,7 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
 
 
 async def update_pipeline_parameters(
-    pipeline_id: str, payload: UpdatePipelineDefintionForm,
+    pipeline_id: str, payload: UpdatePipelineParameterForm,
     db: DBSession, user_id: Optional[int] = None
 ):
     # Fetch stages for this pipeline to validate and map
@@ -209,7 +209,7 @@ async def update_pipeline_parameters(
         updated_params.append({
             "id": param.id,
             "name": param.name,
-            "param_type": param.param_type.value,
+            "param_type": param.param_type,
             "default": param.default,
             "choices": param.choices,
             "description": param.description,
