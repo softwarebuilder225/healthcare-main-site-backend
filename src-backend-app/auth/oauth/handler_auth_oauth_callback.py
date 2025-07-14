@@ -159,8 +159,9 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         has_password = user.password is not None
         
         # Create JWT access token
-        access_token, expires = create_access_token(
-            data={"sub": str(user.id), "verified": user.is_email_verified}
+        access_token, expires = await create_access_token(
+            data={"sub": str(user.id), "verified": user.is_email_verified},
+            db=db
         )
         
         # Create session
