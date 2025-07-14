@@ -9,9 +9,10 @@ from common.auth.dependencies import get_current_user_id
 from organization.create.handler_create_organization    import handler as create_org_handler        , CreateOrgForm
 from organization.get.handler_get_organizations         import handler as get_orgs_handler          , GetOrganizationsForm
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
+from organization.delete.handler_delete_organization    import handler as delete_org_handler        , DeleteOrgForm
 from organization.users.handler_admin_get_user          import handler as admin_get_user_handler
 from organization.users.handler_admin_update_user       import handler as admin_update_user_handler , AdminUpdateUserForm
-from organization.users.handler_get_org_users           import handler as get_users_handler, GetOrgUsersForm
+from organization.users.handler_get_org_users           import handler as get_users_handler         , GetOrgUsersForm
 from organization.users.handler_manage_org_users        import (
                                                                handler_add_user            as add_user_handler     , AddUserToOrgForm,
                                                                handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
@@ -88,6 +89,20 @@ async def update_organization(
     org_data.org_uq_id = org_uq_id
     org_data.user_id = user_id
     return await update_org_handler(org_data, db)
+
+
+@org_router.delete("/delete_org/{org_uq_id}")
+async def delete_organization(
+    user_id: UserID, 
+    org_uq_id: str,
+    db: DBSession
+):
+    """Delete an organization - requires Kitsa Admin or higher"""
+    org_data = DeleteOrgForm(
+        user_id=user_id,
+        org_uq_id=org_uq_id
+    )
+    return await delete_org_handler(org_data, db)
 
 # -----------------------------------------
 # Organization User Management
