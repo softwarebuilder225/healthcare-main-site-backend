@@ -22,6 +22,8 @@ class PipelineDefinitionResponse(BaseModel):
     stages: List[str]
     created_at: str
     updated_at: str
+    stages: List[dict]
+    parameters: List[dict]
 
 
 async def handler(
@@ -32,9 +34,14 @@ async def handler(
     try:
         # Retrieve a specific pipeline definition by ID
         query = select(KitsaOperationsPipelineDefinition).options(
-            selectinload(KitsaOperationsPipelineDefinition.stage_definitions)).where(
+            selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
+            .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
+            .selectinload(KitsaStageParameterAssociation.parameter),
+            selectinload(KitsaOperationsPipelineDefinition.parameters)
+        ).where(
             KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id
         )
+
         result = await db.execute(query)
         pipeline_definition = result.scalar_one_or_none()
 
@@ -44,6 +51,34 @@ async def handler(
                 message=f"Pipeline Definition with ID '{pipeline_id}' not found",
                 data=None
             )
+        
+        stage_map = {
+            stage.id: {
+                "id": stage.id, 
+                "stage_id": stage.stage_id,
+                "stage_name": stage.stage_name
+            } 
+            for stage in pipeline_definition.stage_definitions
+        }
+        
+        # Build parameter to stages mapping
+        param_to_stages = {}
+        
+        for stage in pipeline_definition.stage_definitions:
+            for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
+                param = param_assoc.parameter  # This is KitsaPipelineParameter
+                if param.id not in param_to_stages:
+                    param_to_stages[param.id] = {
+                        "id": param.id,
+                        "name": param.name,
+                        "param_type": param.param_type.value,
+                        "default": param.default,
+                        "choices": param.choices,
+                        "description": param.description,
+                        "stages": []
+                    }
+                # Add stage info to this parameter
+                param_to_stages[param.id]["stages"].append(stage_map[stage.id])
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -53,54 +88,28 @@ async def handler(
                 pipeline_id=pipeline_definition.pipeline_id,
                 pipeline_name=pipeline_definition.pipeline_name,
                 resource_config=pipeline_definition.resource_config,
-                stages=[item.stage_id for item in pipeline_definition.stage_definitions],
                 created_at=str(pipeline_definition.created_at),
-                updated_at=str(pipeline_definition.updated_at)
+                updated_at=str(pipeline_definition.updated_at),
+                stages=[{
+                    'id': stage.id,
+                    'pipeline_id': stage.pipeline_id,
+                    'stage_id': stage.stage_id,
+                    'stage_name': stage.stage_name,
+                    'display_order': stage.display_order,
+                    'stage_description': stage.stage_description,
+                    'stage_run_config': stage.stage_run_config,
+                    'details': stage.details,
+                    'tags': stage.tags,
+                    'notes': stage.notes,
+                } for stage in pipeline_definition.stage_definitions],
+                parameters=list(param_to_stages.values())
             )
         )
 
     except Exception as e:
-        logger.error(f"Error listing Pipeline Definitions: {str(e)}")
+        logger.error(f"Error retrieving Pipeline Definitions: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error listing Pipeline Definitions: {str(e)}",
+            message=f"Error retrieving Pipeline Definitions: {str(e)}",
             data=None
         )
-
-
-async def get_pipeline_parameters(db: DBSession, pipeline_id: str) -> StandardResponse:
-    # Step 1: Get all stage IDs of the pipeline
-    result = await db.execute(
-        select(KitsaOperationsPipelineStageDefinition)
-        .where(KitsaOperationsPipelineStageDefinition.pipeline_id == pipeline_id)
-        .options(selectinload(KitsaOperationsPipelineStageDefinition.parameters)
-                 .selectinload(KitsaStageParameterAssociation.parameter))
-    )
-    stages = result.scalars().all()
-
-    # Map stage ID -> stage (id, stage_id)
-    stage_map = {stage.id: {"id": stage.id, "stage_id": stage.stage_id} for stage in stages}
-
-    # Step 2: Collect parameters with stage references
-    param_to_stages = {}
-
-    for stage in stages:
-        for assoc in stage.parameters:
-            param = assoc.parameter
-            if param.id not in param_to_stages:
-                param_to_stages[param.id] = {
-                    "id": param.id,
-                    "name": param.name,
-                    "param_type": param.param_type.value,
-                    "default": param.default,
-                    "choices": param.choices,
-                    "description": param.description,
-                    "stages": []
-                }
-            param_to_stages[param.id]["stages"].append(stage_map[stage.id])
-
-    return StandardResponse(
-        status=ResponseStatus.SUCCESS,
-        message="Pipeline Parameters retrieved successfully",
-        data=list(param_to_stages.values())
-    )

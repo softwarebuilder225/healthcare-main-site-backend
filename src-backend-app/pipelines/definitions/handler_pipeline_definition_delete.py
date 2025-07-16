@@ -13,7 +13,7 @@ from common.sqlalchemy_models.operations.pipelines import KitsaOperationsPipelin
 logger = logging.getLogger(__name__)
 
 
-async def handler(pipeline_id: int, db: DBSession, user_id: Optional[int] = None) -> StandardResponse:
+async def handler(pipeline_id: str, db: DBSession, user_id: Optional[int] = None) -> StandardResponse:
     """
     Delete an existing pipeline definition in the Kitsa Operations database.
     """
