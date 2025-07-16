@@ -15,7 +15,7 @@ from common.sqlalchemy_models.user.user import User
 
 from .forms import UpdatePipelineDefintionForm, UpdatePipelineParameterForm
 
-# Set up logging
+
 logger = logging.getLogger(__name__)
 
 
@@ -142,34 +142,38 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
 
 
 async def update_pipeline_parameters(
-    pipeline_id: str, payload: UpdatePipelineParameterForm,
-    db: DBSession, user_id: Optional[int] = None
+    pipeline_id: str,
+    payload: UpdatePipelineParameterForm,
+    db: DBSession,
+    user_id: Optional[int] = None
 ):
-    # Fetch stages for this pipeline to validate and map
+    # Step 1: Fetch valid stage IDs for this pipeline
     stage_result = await db.execute(
-        select(KitsaOperationsPipelineStageDefinition.id, KitsaOperationsPipelineStageDefinition.pipeline_id)
+        select(KitsaOperationsPipelineStageDefinition.id)
         .where(KitsaOperationsPipelineStageDefinition.pipeline_id == pipeline_id)
     )
-    valid_stage_ids = {row[0] for row in stage_result.all()}
-    
+    valid_stage_ids = {row for row in stage_result.scalars().all()}
+
     if not valid_stage_ids:
         raise HTTPException(status_code=404, detail="Pipeline not found or has no stages")
 
     updated_params = []
 
     for param_data in payload.parameters:
-        # Validate stage references
+        # Step 2: Validate stage references
         invalid_stages = set(param_data.stages) - valid_stage_ids
         if invalid_stages:
             raise HTTPException(status_code=400, detail=f"Invalid stage IDs: {invalid_stages}")
 
-        # Upsert parameter
+        # Step 3: Upsert parameter
         if param_data.id:
             param = await db.get(KitsaPipelineParameter, param_data.id)
             if not param:
                 raise HTTPException(status_code=404, detail=f"Parameter ID {param_data.id} not found")
+            if param.pipeline_id != pipeline_id:
+                raise HTTPException(status_code=400, detail=f"Parameter ID {param_data.id} does not belong to pipeline {pipeline_id}")
         else:
-            param = KitsaPipelineParameter()
+            param = KitsaPipelineParameter(pipeline_id=pipeline_id)
 
         param.name = param_data.name
         param.description = param_data.description
@@ -178,25 +182,24 @@ async def update_pipeline_parameters(
         param.choices = param_data.choices
 
         db.add(param)
-        await db.flush()  # Get ID if new
+        await db.flush()  # Needed to get param.id if new
 
+        # Step 4: Get existing associations
         existing_assoc_result = await db.execute(
             select(KitsaStageParameterAssociation.stage_id)
             .where(KitsaStageParameterAssociation.parameter_id == param.id)
         )
-        existing_stage_ids = {row[0] for row in existing_assoc_result.scalars().all()}
+        existing_stage_ids = {row for row in existing_assoc_result.scalars().all()}
 
         new_stage_ids = set(param_data.stages)
-
-        # Determine which to add and delete
         to_add = new_stage_ids - existing_stage_ids
         to_remove = existing_stage_ids - new_stage_ids
 
-        # Add new associations
+        # Step 5: Add new associations
         for stage_id in to_add:
             db.add(KitsaStageParameterAssociation(stage_id=stage_id, parameter_id=param.id))
 
-        # Remove obsolete associations
+        # Step 6: Remove obsolete associations
         if to_remove:
             await db.execute(
                 delete(KitsaStageParameterAssociation)

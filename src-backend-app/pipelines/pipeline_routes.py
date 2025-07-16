@@ -11,7 +11,7 @@ from common.auth.dependencies import get_current_user_id
 #--------------------------
 from .definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
 from .definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
-from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get, get_pipeline_parameters as handler_pipeline_parameter_get
+from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
 from .definitions.handler_pipeline_definition_update  import (
     handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm,
     update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
@@ -42,7 +42,7 @@ async def list_pipeline_definitions(
     - **db**: Database session dependency
     Example request:
     ```
-    GET /pipelines/?keyword=ctgov&page=0&limit=20
+    GET /pipelines/definitions/?keyword=ctgov&page=0&limit=20
     ```
     """
     return await handler_pipeline_definition_list(db, keyword=keyword, page=page, limit=limit)
@@ -62,7 +62,7 @@ async def create_pipeline_definition(
     - **db**: Database session dependency
     Example request:
     ```
-    POST /pipelines/
+    POST /pipelines/definitions/
     {
         pipeline_id: "ctgov",
         pipeline_name: "ClinicalTrials.gov Pipeline",
@@ -88,28 +88,10 @@ async def get_pipeline_definition(
     - **db**: Database session dependency
     Example request:
     ```
-    GET /pipelines/ctgov
+    GET /pipelines/definitions/ctgov
     ```
     """
     return await handler_pipeline_definition_get(db, pipeline_id=pipeline_id)
-
-
-@pipelines_router.get("/definitions/{pipeline_id}/parameters", summary="Get a specific Pipeline definition by ID")
-async def get_pipeline_definition_parameters(
-    db: DBSession,
-    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to retrieve")
-):
-    """
-    Retrieve all the parameters defined for the specific Pipeline by its ID.
-    
-    - **pipeline_id**: The unique identifier of the Pipeline definition to retrieve
-    - **db**: Database session dependency
-    Example request:
-    ```
-    GET /pipelines/ctgov/parameters
-    ```
-    """
-    return await handler_pipeline_parameter_get(db, pipeline_id=pipeline_id)
 
 
 @pipelines_router.put("/definitions/{pipeline_id}", summary="Update an existing Pipeline definition")
@@ -128,7 +110,7 @@ async def update_pipeline_definition(
     - **db**: Database session dependency
     Example request:
     ```
-    PUT /pipelines/ctgov
+    PUT /pipelines/definitions/ctgov
     {
         pipeline_name: "Updated ClinicalTrials.gov Pipeline",
         resource_config: {
@@ -157,7 +139,7 @@ async def update_pipeline_parameters(
     - **db**: Database session dependency
     Example request:
     ```
-    PUT /pipelines/ctgov/pipelines
+    PUT /pipelines/definitions/ctgov/parameters
     {
         parameters: [
             {
@@ -187,7 +169,7 @@ async def delete_pipeline_definition(
     - **db**: Database session dependency
     Example request:
     ```
-    DELETE /pipelines/ctgov
+    DELETE /pipelines/definitions/ctgov
     ```
     """
     return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)

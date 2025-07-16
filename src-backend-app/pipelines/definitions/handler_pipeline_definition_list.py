@@ -1,6 +1,6 @@
 import logging
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from pydantic import BaseModel
+from typing import Optional, List
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload
 
@@ -8,7 +8,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaStageParameterAssociation
+    KitsaOperationsPipelineDefinition, KitsaStageParameterAssociation,
+    KitsaOperationsPipelineStageDefinition
 )
 
 logger = logging.getLogger(__name__)
@@ -33,10 +34,12 @@ async def handler(
 ) -> StandardResponse:
     """List pipeline definitions with filtering and include parameters"""
 
+    # Fixed eager loading - properly load the relationships
     query = select(KitsaOperationsPipelineDefinition).options(
         selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
         .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
-        .selectinload(KitsaStageParameterAssociation.parameter)
+        .selectinload(KitsaStageParameterAssociation.parameter),
+        selectinload(KitsaOperationsPipelineDefinition.parameters)
     )
 
     if keyword:
@@ -58,12 +61,22 @@ async def handler(
 
     pipelines = []
     for pipe in pipeline_definitions:
-        stage_map = {stage.id: {"id": stage.id, "stage_id": stage.stage_id} for stage in pipe.stage_definitions}
+        # Create a map of stage info for parameter association
+        stage_map = {
+            stage.id: {
+                "id": stage.id, 
+                "stage_id": stage.stage_id,
+                "stage_name": stage.stage_name
+            } 
+            for stage in pipe.stage_definitions
+        }
+        
+        # Build parameter to stages mapping
         param_to_stages = {}
-
+        
         for stage in pipe.stage_definitions:
-            for assoc in stage.parameters:
-                param = assoc.parameter
+            for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
+                param = param_assoc.parameter  # This is KitsaPipelineParameter
                 if param.id not in param_to_stages:
                     param_to_stages[param.id] = {
                         "id": param.id,
@@ -74,6 +87,7 @@ async def handler(
                         "description": param.description,
                         "stages": []
                     }
+                # Add stage info to this parameter
                 param_to_stages[param.id]["stages"].append(stage_map[stage.id])
 
         pipelines.append({

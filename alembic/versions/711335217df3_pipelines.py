@@ -201,6 +201,7 @@ def upgrade() -> None:
         'kitsa_pipeline_parameter',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
             sa.Column('name', sa.String(), nullable=False),
             sa.Column('description', sa.String(), nullable=True),
             sa.Column('param_type', pipeline_param_type, nullable=False),
