@@ -157,6 +157,11 @@ async def update_pipeline_parameters(
     if not valid_stage_ids:
         raise HTTPException(status_code=404, detail="Pipeline not found or has no stages")
 
+    exiting_param_result = await db.execute(
+        select(KitsaPipelineParameter.id).where(KitsaPipelineParameter.pipeline_id == pipeline_id)
+    )
+    existing_param_ids = {row for row in exiting_param_result.scalars().all()}
+
     updated_params = []
 
     for param_data in payload.parameters:
@@ -172,6 +177,8 @@ async def update_pipeline_parameters(
                 raise HTTPException(status_code=404, detail=f"Parameter ID {param_data.id} not found")
             if param.pipeline_id != pipeline_id:
                 raise HTTPException(status_code=400, detail=f"Parameter ID {param_data.id} does not belong to pipeline {pipeline_id}")
+            
+            existing_param_ids.remove(param_data.id)
         else:
             param = KitsaPipelineParameter(pipeline_id=pipeline_id)
 
@@ -218,6 +225,9 @@ async def update_pipeline_parameters(
             "description": param.description,
             "stages": param_data.stages
         })
+
+    if existing_param_ids:
+        await db.execute(delete(KitsaPipelineParameter).where(KitsaPipelineParameter.id.in_(existing_param_ids)))
 
     await db.commit()
 
