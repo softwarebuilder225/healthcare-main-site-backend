@@ -95,7 +95,8 @@ async def get_filtered_users(
     
     # Apply pagination to filtered query
     offset = form.page * form.limit
-    paginated_query = filtered_query.offset(offset).limit(form.limit)
+    paginated_query = filtered_query.order_by(User.name).offset(offset).limit(form.limit)
+    
     
     # Execute main query
     result = await db.execute(paginated_query)
