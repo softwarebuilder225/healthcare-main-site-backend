@@ -99,8 +99,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             message="Active organization set successfully",
             data={
                 "user_id": user_id,
+                "org_uq_id": org.org_uq_id,
                 "org_id": org_id,
                 "org_name": org.name,
+                "org_type": org.org_type.value,
                 "role": role.value,
                 # Return new token so frontend can update it immediately
                 "access_token": new_access_token,

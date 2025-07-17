@@ -118,12 +118,12 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
                 detail="You don't have permission to add users to this organization. Organization admin/superadmin or Kitsa admin/superadmin role required."
             )
         
-        # If adding user as SUPERADMIN, ensure current user is SUPERADMIN
-        if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only Kitsa superadmins can add users as superadmins"
-            )
+        # # If adding user as SUPERADMIN, ensure current user is SUPERADMIN
+        # if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+        #     raise HTTPException(
+        #         status_code=status.HTTP_403_FORBIDDEN,
+        #         detail="Only Kitsa superadmins can add users as superadmins"
+        #     )
         
         # Find the user by email using standardized function
         user = await get_user_by_email(db, email=user_email)
