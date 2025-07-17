@@ -70,10 +70,10 @@ async def handler(
             } 
             for stage in pipe.stage_definitions
         }
-        
+
         # Build parameter to stages mapping
         param_to_stages = {}
-        
+
         for stage in pipe.stage_definitions:
             for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
                 param = param_assoc.parameter  # This is KitsaPipelineParameter
