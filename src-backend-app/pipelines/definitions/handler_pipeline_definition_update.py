@@ -1,5 +1,6 @@
 import logging
 from typing import Optional
+from collections import defaultdict
 from fastapi import HTTPException, status
 from sqlalchemy import delete
 from sqlalchemy.orm import selectinload
@@ -157,6 +158,17 @@ async def update_pipeline_parameters(
     if not valid_stage_ids:
         raise HTTPException(status_code=404, detail="Pipeline not found or has no stages")
 
+    # validate the parameter inputs
+    stage_param_dict = defaultdict(dict)
+    duplicates = []
+    for param in payload.parameters:
+        for stage in param.stages:
+            if param.name in stage_param_dict[stage]:
+                duplicates.append(f'{param.name} duplicated for stage_id={stage}')
+
+    if duplicates:
+        raise HTTPException(status_code=400, detail='\n'.join(duplicates))
+
     exiting_param_result = await db.execute(
         select(KitsaPipelineParameter.id).where(KitsaPipelineParameter.pipeline_id == pipeline_id)
     )
@@ -180,13 +192,14 @@ async def update_pipeline_parameters(
             
             existing_param_ids.remove(param_data.id)
         else:
-            param = KitsaPipelineParameter(pipeline_id=pipeline_id)
+            param = KitsaPipelineParameter(pipeline_id=pipeline_id, created_by=user_id)
 
         param.name = param_data.name
         param.description = param_data.description
         param.param_type = param_data.param_type
         param.default = param_data.default
         param.choices = param_data.choices
+        param.updated_by = user_id
 
         db.add(param)
         await db.flush()  # Needed to get param.id if new
@@ -204,7 +217,7 @@ async def update_pipeline_parameters(
 
         # Step 5: Add new associations
         for stage_id in to_add:
-            db.add(KitsaStageParameterAssociation(stage_id=stage_id, parameter_id=param.id))
+            db.add(KitsaStageParameterAssociation(stage_id=stage_id, parameter_id=param.id, created_by=user_id, updated_by=user_id))
 
         # Step 6: Remove obsolete associations
         if to_remove:

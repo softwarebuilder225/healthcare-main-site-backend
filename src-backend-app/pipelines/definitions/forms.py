@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -8,6 +8,11 @@ class StageDefinitionForm(BaseModel):
     stage_description: Optional[str] = None
     display_order: Optional[int] = None
     stage_run_config: dict = Field(...)
+
+
+class ResourceConfig(BaseModel):
+    cpu: int
+    memory: int
 
 
 class CreatePipelineDefintionForm(BaseModel):
@@ -101,3 +106,14 @@ class PipelineParameterForm(BaseModel):
 
 class UpdatePipelineParameterForm(BaseModel):
     parameters: List[PipelineParameterForm]
+
+
+class ParameterValueForm(BaseModel):
+    parameter_id: int
+    parameter_value: Union[str, int]
+
+
+class PipelineStartForm(BaseModel):
+    stages: List[int]
+    parameters: List[ParameterValueForm]
+    resource_config: ResourceConfig
