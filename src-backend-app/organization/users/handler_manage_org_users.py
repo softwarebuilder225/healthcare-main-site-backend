@@ -283,36 +283,21 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
                 detail="You don't have permission to update user roles in this organization"
             )
         
-        # Special cases:
-
-        # Case 1: If trying to update a SUPERADMIN, only another SUPERADMIN can do it
-        if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only kitsa superadmins can update the role of other superadmins"
-            )
-        
-        # Case 2: If trying to make someone a SUPERADMIN, only a SUPERADMIN can do it
-        if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only kitsa superadmins can assign the superadmin role"
-            )
         
         # Case 3: Special handling for Kitsa organization
         if org.org_type == OrgType.KITSA:
-            # If the target user is a superadmin, only another superadmin can update their role
-            if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+            # If the target user is a superadmin, no one can update their role
+            if target_member.role == OrganizationRoleType.SUPERADMIN:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Only kitsa superadmins can update the role of a superadmin in Kitsa organization"
+                    detail="No one can modify Superadmin in Kitsa organization"
                 )
-                
-            # If updating to superadmin in Kitsa org, must be a superadmin
-            if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+            
+            # If updating to superadmin in Kitsa org, no one can make superadmin
+            if data.role == OrganizationRoleType.SUPERADMIN:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Only superadmins can assign the superadmin role in Kitsa organization"
+                    detail="No one can assign Superadmin in Kitsa organization"
                 )
         
         # Update the user's role
