@@ -17,6 +17,8 @@ from .definitions.handler_pipeline_definition_update  import (
     update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
 )
 from .definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
+from .definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
+from .runs.handler_runs_list                          import handler_pipeline_run_list
 # Type aliases
 UserID = Annotated[int, Depends(get_current_user_id)]
 
@@ -127,7 +129,7 @@ async def update_pipeline_definition(
 async def update_pipeline_parameters(
     db: DBSession,
     form: UpdatePipelineParameterForm,
-    # user_id: UserID,
+    user_id: UserID,
     pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
 ):
     """
@@ -152,7 +154,7 @@ async def update_pipeline_parameters(
     }
     ```
     """
-    return await handler_pipeline_parameter_update(pipeline_id, form, db)
+    return await handler_pipeline_parameter_update(pipeline_id, form, db, user_id=user_id)
 
 
 @pipelines_router.delete("/definitions/{pipeline_id}", summary="Delete a Pipeline definition")
@@ -173,3 +175,58 @@ async def delete_pipeline_definition(
     ```
     """
     return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
+
+@pipelines_router.put("/definitions/{pipeline_id}/run", summary="Update an existing Pipeline parameters")
+async def run_pipeline(
+    db: DBSession,
+    form: PipelineStartForm,
+    user_id: UserID,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
+):
+    """
+    Update an existing Pipeline parameters.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline parameters to update
+    - **form**: The form data for updating the Pipeline parameters
+    - **user_id**: The ID of the user updating the Pipeline parameters
+    - **db**: Database session dependency
+    Example request:
+    ```
+    PUT /pipelines/definitions/ctgov/start
+    {
+        'stages': [1,2],
+        'parameters': [
+            {
+                'parameter_id': 4,
+                'parameter_value': 'example'
+            }
+        ],
+        'resource_config': {
+            'cpu': 1024,
+            'memory': 2048
+        }
+    }
+    ```
+    """
+    return await handler_run_pipeline(pipeline_id, form, db, user_id=user_id)
+
+@pipelines_router.get("/runs", summary="List the Pipeline runs")
+async def list_pipeline_definitions(
+    db: DBSession,
+    keyword: Optional[str] = Query(None, description="Keyword to filter pipeline runs by ID or name"),
+    page: int = Query(0, ge=0, description="Page number for pagination (0-indexed)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of results per page (default is 20)"),
+):
+    """
+    Filter Pipeline runs based on keyword, page, and limit.
+    
+    - **keyword**: The keyword to filter pipeline runs by ID or name
+    - **page**: The page number for pagination (0-indexed)
+    - **limit**: The number of results per page (default is 20)
+    - **db**: Database session dependency
+    Example request:
+    ```
+    GET /pipelines/runs/?keyword=ctgov&page=0&limit=20
+    ```
+    """
+    return await handler_pipeline_run_list(db, keyword=keyword, page=page, limit=limit)
