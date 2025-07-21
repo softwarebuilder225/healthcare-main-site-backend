@@ -188,5 +188,5 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     # result = test_handler(handler, {"layer": "us_county_disease_claims_icd10_layer", "year": 2024, "icd_code": "C182"}, stage='dev')
-    result = test_handler(handler, {"layer": "us_county_demographics_layer", "year": 5, "agegrp": 0}, stage='dev')
+    result = test_handler(handler, {"layer": "us_county_demographics_layer", "year": 2024, "agegrp": 0}, stage='dev')
     print(result)
