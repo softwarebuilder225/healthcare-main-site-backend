@@ -18,6 +18,8 @@ from common.sqlalchemy_models.operations.pipelines import (
     PipelineStageStatus
 )
 from common.sqlalchemy_models.user.user import User
+from common.utils.config_settings import get_settings
+from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
 
 from .forms import PipelineStartForm
 
@@ -25,8 +27,11 @@ from .forms import PipelineStartForm
 logger = logging.getLogger(__name__)
 
 
-def get_pipeline_handler(name: str):
-    pass
+def get_pipeline_sm_parameter_mapping() -> Dict[str, str]:
+    settings = get_settings()
+    return {
+        'ctgov': f'/{settings.PROJECT_NAME}/{settings.STAGE}/aact/pipeline/tasks'
+    }
 
 
 async def handler_run_pipeline(
@@ -35,6 +40,9 @@ async def handler_run_pipeline(
     db: DBSession,
     user_id: Optional[int] = None
 ):
+    ecs_helper = ECSFargateHelper()
+    pipeline_run = None
+
     try:
         # Step 1: Fetch and validate pipeline definition exists
         pipeline_result = await db.execute(
@@ -118,7 +126,7 @@ async def handler_run_pipeline(
                 'selected_stages': [valid_stage_ids[item] for item in payload.stages],
             },
             run_summary={},
-            run_count=1,
+            run_count=0,
             notify_on_failure=getattr(payload, 'notify_on_failure', False),
             notify_on_success=getattr(payload, 'notify_on_success', False),
             tags=getattr(payload, 'tags', []),
@@ -131,7 +139,7 @@ async def handler_run_pipeline(
         await db.flush()  # Get the run ID
 
         # Step 5: Create pipeline run detail records for selected stages
-        stage_details = []
+        stage_details: List[KitsaOperationsPipelineRunDetail] = []
         selected_stages = [
             stage for stage in pipeline_definition.stage_definitions 
             if stage.id in payload.stages
@@ -154,7 +162,7 @@ async def handler_run_pipeline(
                 stage_order=order,
                 stage_run_config=stage_run_config,
                 details=stage.details.copy(),
-                run_count=1,
+                run_count=0,
                 notes=stage.notes,
                 created_by=user_id,
                 updated_by=user_id
@@ -166,12 +174,98 @@ async def handler_run_pipeline(
         # Step 6: Commit the transaction
         await db.commit()
 
-        # step 7: run the specific ECS fargate task
-        # get_pipeline_handler()
+        # Step 7: Initialize ECS Fargate task execution
+        try:
+            # Get the parameter store path for this pipeline
+            parameter_mapping = get_pipeline_sm_parameter_mapping()
+            parameter_store_path = parameter_mapping.get(pipeline_id)
+            
+            if not parameter_store_path:
+                logger.error(f"No parameter store path found for pipeline {pipeline_id}. Pipeline run created but not executed.")
+                # Update status to indicate manual execution needed
+                pipeline_run.status = PipelineRunStatus.FAILED
+                pipeline_run.run_summary = {
+                    "message": "Pipeline failed - no ECS task configuration found",
+                    "requires_manual_execution": True
+                }
+                await db.commit()
+            else:
+                # Retrieve task definition info from parameter store
+                cluster_info = await ecs_helper.get_cluster_info(parameter_store_path)
+
+                if pipeline_id not in cluster_info.tasks:
+                    logger.error(f'Unregistered task found: {pipeline_id}')
+                    pipeline_run.status = PipelineRunStatus.FAILED
+                    pipeline_run.run_summary = {
+                        "message": f'Unregistered task found: {pipeline_id}',
+                        "requires_manual_execution": True
+                    }
+                    await db.commit()
+
+                else:
+                    task_definition_info = cluster_info.tasks[pipeline_id]
+                    # Create Fargate task request
+                    fargate_request = FargateTaskRequest(
+                        cluster_name=cluster_info.name,
+                        pipeline_id=pipeline_id,
+                        cpu=payload.resource_config.cpu,
+                        memory=payload.resource_config.memory,
+                        stages=[stage.pipeline_stage_key for stage in stage_details],
+                        run_id=pipeline_run.id,
+                        task_definition_info=task_definition_info,
+                        run_config=pipeline_run.run_config
+                    )
+
+                    # Start the Fargate task
+                    task_arn = await ecs_helper.start_fargate_task(fargate_request)
+
+                    # Update pipeline run with task information and status
+                    pipeline_run.status = PipelineRunStatus.QUEUED
+                    pipeline_run.run_summary = {
+                        "ecs_task_arn": task_arn,
+                        "task_definition_arn": task_definition_info.task_definition_arn,
+                        "container_name": task_definition_info.container_name,
+                        "started_by_api": True
+                    }
+
+                    # Update the first stage to queued status
+                    if stage_details:
+                        stage_details[0].stage_status = PipelineStageStatus.QUEUED
+                    
+                    await db.commit()
+
+                    logger.info(f"Fargate task started successfully for pipeline run {pipeline_run.id}: {task_arn}")
+
+        except ValueError as e:
+            # Handle parameter store or validation errors
+            logger.error(f"Configuration error starting Fargate task: {str(e)}")
+            pipeline_run.status = PipelineRunStatus.FAILED
+            pipeline_run.error_details = {
+                "error_type": "configuration_error",
+                "error_message": str(e),
+                "failed_at": "task_startup"
+            }
+            pipeline_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+            
+            # Don't raise the exception - return the pipeline run info with error status
+            
+        except Exception as e:
+            # Handle unexpected errors in task execution
+            logger.error(f"Unexpected error starting Fargate task: {str(e)}")
+            pipeline_run.status = PipelineRunStatus.FAILED
+            pipeline_run.error_details = {
+                "error_type": "execution_error", 
+                "error_message": str(e),
+                "failed_at": "task_startup"
+            }
+            pipeline_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
 
         logger.info(
-            f"Pipeline run created successfully: run_id={pipeline_run.id}, "
-            f"pipeline_id={pipeline_id}, stages={len(stage_details)}, user_id={user_id}"
+            f"Pipeline run processed successfully: run_id={pipeline_run.id}, "
+            f"pipeline_id={pipeline_id}, stages={len(stage_details)}, "
+            f"status={pipeline_run.status.value}, user_id={user_id}"
         )
 
         return StandardResponse(
@@ -184,6 +278,7 @@ async def handler_run_pipeline(
                 "status": pipeline_run.status.value,
                 "started_at": pipeline_run.started_at.isoformat(),
                 "stages_count": len(stage_details),
+                "ecs_task_arn": pipeline_run.run_summary.get("ecs_task_arn") if pipeline_run.run_summary else None,
                 "stages": [
                     {
                         "stage_id": detail.pipeline_stage_key,
@@ -192,7 +287,8 @@ async def handler_run_pipeline(
                         "status": detail.stage_status.value
                     }
                     for detail in stage_details
-                ]
+                ],
+                "error_details": pipeline_run.error_details
             }
         )
 
