@@ -1,8 +1,12 @@
 import logging
+import secrets
+import string
 
 from fastapi                                import HTTPException, status
 from pydantic                               import BaseModel, Field, EmailStr
 from typing                                 import Optional, Dict, Any
+from passlib.context                        import CryptContext
+from datetime                               import datetime, timezone
 
 from sqlalchemy.future                      import select
 from sqlalchemy.exc                         import SQLAlchemyError, IntegrityError
@@ -13,7 +17,11 @@ from common.models.api_models               import StandardResponse, ResponseSta
 from common.sqlalchemy_models.user.org      import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user     import User
 from common.utils.util_user_permissions     import check_kitsa_user_permissions
-from common.auth.auth_service import get_user_by_email
+from common.auth.auth_service               import get_user_by_email, create_verification_token
+from common.auth.email_service              import EmailService
+
+# Add this near the top with other imports and setup
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 # Set up logging
@@ -22,11 +30,11 @@ logger = logging.getLogger(__name__)
 # Define request models
 class AddUserToOrgForm(BaseModel):
     """Add user to organization request model"""
-    email: EmailStr = Field(..., description="User's email address")
-    role: OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
+    org_uq_id   : str = Field(None, description="Organization ID - Added by system")
+    email       : EmailStr = Field(..., description="User's email address")
+    role        : OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
     
     # Added by system, not from request
-    org_uq_id   : str = Field(None, description="Organization ID - Added by system")
     user_id     : int = Field(None, description="ID of user adding the member - Added by system")
     
     model_config = {
@@ -34,8 +42,9 @@ class AddUserToOrgForm(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
+                "org_uq_id": "kitsa",
                 "email": "newuser@example.com",
-                "role": "MEMBER"
+                "role": "member"
             }
         }
     }
@@ -80,12 +89,13 @@ class RemoveUserFromOrgForm(BaseModel):
 
 async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
     """
-    Add a user to an organization. If the user doesn't exist, they must go through proper registration.
+    Add a user to an organization. If the user doesn't exist, create them automatically.
     Only organization admins, Kitsa admins, or Kitsa superadmins can add users.
     """
     try:
         user_id     = data.user_id
         org_uq_id   = data.org_uq_id
+        user_email  = data.email
         
         # Check if organization exists
         org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
@@ -108,24 +118,39 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
                 detail="You don't have permission to add users to this organization. Organization admin/superadmin or Kitsa admin/superadmin role required."
             )
         
-        # If adding user as SUPERADMIN, ensure current user is SUPERADMIN
-        if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only Kitsa superadmins can add users as superadmins"
-            )
-        
+
         # Find the user by email using standardized function
-        user = await get_user_by_email(db, email=data.email)
+        user = await get_user_by_email(db, email=user_email)
         
-        # If user doesn't exist, they must register first
+        # If user doesn't exist, send verification email to create this user
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User with email {data.email} not found. Users must complete registration (email verification or OAuth) before being added to organizations."
-            )
+            try:
+                email_service = EmailService()
+                token = await create_verification_token(db, user_email, {"name": user_email, "org_id": org.id, "role": data.role.value, "created_by": user_id})
+                email_service.send_verification_email(user_email, token.token)
+                logger.info(f"Verification email sent to {user_email}")
+                return StandardResponse(
+                    status=ResponseStatus.SUCCESS,
+                    message="Verification email sent. Please verify your email to complete registration.",
+                    data={
+                        "email": user_email,
+                        "expires_in": "24 hours"  # Or calculate from token settings
+                    }
+                )
+
+            except Exception as e:
+                logger.error(f"Failed to send verification email to user {user_email}: {e}")
+                return StandardResponse(
+                    status=ResponseStatus.SUCCESS,
+                    message="Registration initiated, but there was an issue sending the verification email. Please contact support.",
+                    data={
+                        "email": user_email,
+                        "expires_in": "24 hours",
+                        "email_status": "delivery_failed"
+                    }
+                )
         
-        # Only allow adding users who have verified their email or were created via OAuth
+        # For existing users, check if they have verified their email
         if not user.is_email_verified:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -200,7 +225,6 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
             detail="An error occurred while adding user to organization"
         )
 
-
 async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
     """
     Update a user's role within an organization.
@@ -259,36 +283,21 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
                 detail="You don't have permission to update user roles in this organization"
             )
         
-        # Special cases:
-
-        # Case 1: If trying to update a SUPERADMIN, only another SUPERADMIN can do it
-        if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only kitsa superadmins can update the role of other superadmins"
-            )
-        
-        # Case 2: If trying to make someone a SUPERADMIN, only a SUPERADMIN can do it
-        if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only kitsa superadmins can assign the superadmin role"
-            )
         
         # Case 3: Special handling for Kitsa organization
         if org.org_type == OrgType.KITSA:
-            # If the target user is a superadmin, only another superadmin can update their role
-            if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+            # If the target user is a superadmin, no one can update their role
+            if target_member.role == OrganizationRoleType.SUPERADMIN:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Only kitsa superadmins can update the role of a superadmin in Kitsa organization"
+                    detail="No one can modify Superadmin in Kitsa organization"
                 )
-                
-            # If updating to superadmin in Kitsa org, must be a superadmin
-            if data.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+            
+            # If updating to superadmin in Kitsa org, no one can make superadmin
+            if data.role == OrganizationRoleType.SUPERADMIN:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Only superadmins can assign the superadmin role in Kitsa organization"
+                    detail="No one can assign Superadmin in Kitsa organization"
                 )
         
         # Update the user's role

@@ -3,7 +3,7 @@ import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel, EmailStr
 from datetime import datetime
-from passlib.context import CryptContext  # Add this import
+from passlib.context import CryptContext
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -31,28 +31,29 @@ async def handler(login_data: LoginRequest, db: DBSession):
     try:
         # Authenticate user
         user = await authenticate_user(
-            db          =   db,
-            email       =   login_data.email,
-            password    =   login_data.password,
-            pwd_context =   pwd_context
+            db=db,
+            email=login_data.email,
+            password=login_data.password,
+            pwd_context=pwd_context
         )
         
         if not user:
             raise HTTPException(
-                status_code =   status.HTTP_401_UNAUTHORIZED,
-                detail      =   "Incorrect email or password"
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Incorrect email or password"
             )
             
         # Check if email is verified
         if not user.is_email_verified:
             raise HTTPException(
-                status_code =   status.HTTP_401_UNAUTHORIZED,
-                detail      =   "Email not verified"
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Email not verified"
             )
             
-        # Create access token
-        access_token, expires = create_access_token(
-            data    =   {"sub": str(user.id), "verified": True}
+        # Create access token with org data
+        access_token, expires = await create_access_token(
+            data={"sub": str(user.id), "verified": user.is_email_verified},
+            db=db
         )
         
         # Create session

@@ -13,6 +13,7 @@ from organization.organization_routes   import org_router
 from curation.curation_routes           import curation_router
 from trial_finder.trial_finder_routes   import trial_finder_router
 from pipelines.pipeline_routes          import pipelines_router
+from layers.layer_routes                import layer_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -106,11 +107,12 @@ app.add_middleware(
 app.include_router(auth_router          , prefix="/auth"            , tags=["authentication"])
 app.include_router(user_router          , prefix="/user"            , tags=["user"])
 app.include_router(sites_router         , prefix="/site"            , tags=["site"])
-app.include_router(general_router       , prefix="/general"    , tags=["general"])
+app.include_router(general_router       , prefix="/general"         , tags=["general"])
 app.include_router(org_router           , prefix="/organization"    , tags=["organization"])
 app.include_router(curation_router      , prefix="/curation"        , tags=["curation"])
 app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["trial_finder"])
 app.include_router(pipelines_router    , prefix="/pipelines"       , tags=["pipeline", "stage"])
+app.include_router(layer_router         , prefix="/layers"          , tags=["layers"])
 
 # Root endpoint
 @app.get("/")

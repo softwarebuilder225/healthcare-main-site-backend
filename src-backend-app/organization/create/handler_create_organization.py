@@ -66,6 +66,7 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
     """
     Create a new organization and add current user as admin.
     Only Kitsa admins or superadmins can create organizations.
+    Cannot create Kitsa organizations.
     """
     try:
         user_id         = org_data.user_id
@@ -127,6 +128,13 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
                 )
         else:
             org_type = org_data.org_type
+        
+        # Prevent creation of Kitsa organizations
+        if org_type == OrgType.KITSA:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot create Kitsa organization. Kitsa organizations are system-managed."
+            )
         
         # Create new organization
         print("Creating new organization...")

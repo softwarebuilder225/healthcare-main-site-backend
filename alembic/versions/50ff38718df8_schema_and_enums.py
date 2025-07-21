@@ -22,6 +22,8 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
 
     op.execute('CREATE SCHEMA IF NOT EXISTS sites')
+    op.execute("CREATE SCHEMA IF NOT EXISTS map_layers")
+
 
     # -----------------
     # User ENUMS 

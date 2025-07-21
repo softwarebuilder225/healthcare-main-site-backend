@@ -22,12 +22,13 @@ logger = logging.getLogger(__name__)
 class GetOrgUsersForm(BaseModel):
     """Request parameters for retrieving organization users"""
     user_id     : int = Field(..., description="User ID making the request")
-    org_uq_id   : Optional[str] = Field(None, description="Filter by organization unique ID")
+    org_uq_id   : Optional[str] = Field(None, description="Filter by organization unique ID (optional)")
     role        : Optional[str] = Field(None, description="Filter by role (admin, member, viewer, superadmin)")
     email       : Optional[str] = Field(None, description="Filter by email (partial match)")
     name        : Optional[str] = Field(None, description="Filter by name (partial match)")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0, le=100, description="Results per page")
+    kitsa_admin : bool = Field(False, description="Whether user is coming from kitsa_admin page (can see all users including No Org users)")
     
     model_config = {
         "json_schema_extra": {
@@ -38,7 +39,8 @@ class GetOrgUsersForm(BaseModel):
                 "email": "user@example.com",
                 "name": "John",
                 "page": 0,
-                "limit": 50
+                "limit": 50,
+                "kitsa_admin": False
             }
         }
     }
@@ -46,7 +48,7 @@ class GetOrgUsersForm(BaseModel):
 def apply_filters_to_query(query: Select, form: GetOrgUsersForm, org_id_filter: Optional[int] = None) -> Select:
     """Apply common filters to any query"""
     
-    # Role filter
+    # Role filter - only apply if role is provided and we have OrganizationMember in the query
     if form.role:
         if isinstance(form.role, str):
             query = query.where(OrganizationMember.role == OrganizationRoleType(form.role))
@@ -61,9 +63,9 @@ def apply_filters_to_query(query: Select, form: GetOrgUsersForm, org_id_filter: 
     if form.name:
         query = query.where(User.name.ilike(f"%{form.name}%"))
     
-    # Organization filter (if provided)
+    # Organization filter (if provided) - filter on Organization.org_uq_id
     if form.org_uq_id:
-        query = query.where(OrganizationMember.org_uq_id.ilike(f"%{form.org_uq_id}%"))
+        query = query.where(Organization.org_uq_id.ilike(f"%{form.org_uq_id}%"))
     
     return query
 
@@ -79,7 +81,6 @@ async def get_filtered_users(
         base_query: Base query for selecting users
         form: Request form with filters and pagination
         db: Database session
-        org_id_filter: Optional organization ID to filter by
     """
     
     # Apply filters to main query
@@ -94,7 +95,8 @@ async def get_filtered_users(
     
     # Apply pagination to filtered query
     offset = form.page * form.limit
-    paginated_query = filtered_query.offset(offset).limit(form.limit)
+    paginated_query = filtered_query.order_by(User.name).offset(offset).limit(form.limit)
+    
     
     # Execute main query
     result = await db.execute(paginated_query)
@@ -155,21 +157,42 @@ async def get_filtered_users(
 async def handler(form: GetOrgUsersForm, db: DBSession):
     """
     Get users with optional filtering.
-    - Kitsa admins/superadmins can get all users across all organizations
-    - Non-Kitsa admins must provide org_uq_id and can only see users of that organization (if they're a member)
+    - kitsa_admin=True: Kitsa admins can see all users across all organizations (including users without organizations)
+    - kitsa_admin=False: Regular users can see all users from organizations they are members of
+    - org_uq_id is optional in both cases and can be used to filter results
     """
     try:
         user_id     = form.user_id
         org_uq_id   = form.org_uq_id
+        kitsa_admin = form.kitsa_admin
         
-        # Check if user is a Kitsa admin/superadmin
-        # Use a dummy org_id (1) since we only care about Kitsa admin check
-        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(
-            user_id, 1, db, require_admin=False
-        )
         
-        if is_kitsa_admin or is_kitsa_superadmin:
-            # Kitsa admin/superadmin - can see all users across all organizations
+        if kitsa_admin:
+            # Check if user is a part of Kitsa Org
+            kitsa_org = await db.execute(select(Organization).where(Organization.org_type == OrgType.KITSA))
+            kitsa_org = kitsa_org.scalars().first()
+            
+            if not kitsa_org:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Kitsa organization not found"
+                )
+            
+            is_kitsa_member = await db.execute(
+                select(OrganizationMember).where(
+                    and_(OrganizationMember.org_id == kitsa_org.id, OrganizationMember.user_id == user_id)
+                )
+            )
+            
+            if not is_kitsa_member.scalars().first():
+                logger.error(f"User {user_id} is not a member of Kitsa organization")
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="User does not have permission to access all organizations"
+                )
+
+            # kitsa_admin=True: Include all users, including those without organizations
+            # Use LEFT OUTER JOIN to include users without organizations
             base_query = select(
                 User,
                 OrganizationMember.role,
@@ -183,46 +206,31 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 Organization,
                 Organization.id == OrganizationMember.org_id
             )
-            
-            return await get_filtered_users( base_query, form, db)        
+        
+            return await get_filtered_users(base_query, form, db)        
+
         else:
-            # Non-Kitsa admin - org_uq_id is mandatory
-            if not org_uq_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Organization ID (org_uq_id) is required for non-Kitsa admins"
-                )
+            # Non-Kitsa admin - get users from all organizations the user is a member of
             
-            # Convert org_uq_id to org_id
-            org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
-            org_result = await db.execute(org_query)
-            org = org_result.scalars().first()
-            
-            if not org:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Organization with ID {org_uq_id} not found"
-                )
-            
-            org_id = org.id
-            
-            # Check if user is at least a member of the organization
-            member_check_query = select(OrganizationMember).where(
-                and_(
-                    OrganizationMember.org_id == org_id,
-                    OrganizationMember.user_id == user_id
-                )
+            # First, get all organizations the user is a member of
+            user_orgs_query = select(OrganizationMember.org_id).where(
+                OrganizationMember.user_id == user_id
             )
-            member_check_result = await db.execute(member_check_query)
-            is_member = member_check_result.scalars().first()
+            user_orgs_result = await db.execute(user_orgs_query)
+            user_org_ids = [row[0] for row in user_orgs_result.all()]
             
-            if not is_member:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You don't have permission to view users in this organization"
+            if not user_org_ids:
+                # User is not a member of any organization
+                return StandardResponse(
+                    status=ResponseStatus.SUCCESS,
+                    message="No organizations found for user",
+                    data={
+                        "organizations": [],
+                        "pagination": get_pagination_dict(total_count=0, page=form.page, limit=form.limit)
+                    }
                 )
             
-            # Build base query for the specific organization
+            # Build base query to get users from all organizations the requesting user is a member of
             base_query = select(
                 User, 
                 OrganizationMember.role,
@@ -231,17 +239,15 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                 Organization.name.label("org_name")
             ).join(
                 OrganizationMember,
-                and_(
-                    OrganizationMember.user_id == User.id,
-                    OrganizationMember.org_id == org_id
-                )
+                OrganizationMember.user_id == User.id
             ).join(
                 Organization,
                 Organization.id == OrganizationMember.org_id
+            ).where(
+                OrganizationMember.org_id.in_(user_org_ids)
             )
-
             
-            return await get_filtered_users( base_query, form, db)
+            return await get_filtered_users(base_query, form, db)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving users: {str(dbe)}")
@@ -262,13 +268,14 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GetOrgUsersForm(
-        user_id=5,
+        user_id=1,
         # org_uq_id="kitsa",
         # role="admin",
         # email="gmail.com",
         # name="Banga",
         page=0,
-        limit=10
+        limit=100,
+        kitsa_admin=False  # Test with kitsa_admin=False to see users from user's orgs
     )
     
     result = test_handler(handler, request, stage='dev')
