@@ -11,6 +11,11 @@ from common.cache.redis_dependencies import RedisSession
 
 
 from layers.list.handler_layers_list               import handler as handler_layers_list, LayersListForm
+from layers.org_access.create.handler_create_layer_access import handler as handler_create_layer_access,AdminCreateAccess
+from layers.org_access.update.handler_update_layer_access import AdminUpdateAccess, handler as handler_update_layer_access
+from layers.org_access.delete.handler_delete_layer_access import handler as handler_delete_layer_access, AdminDeleteAccess
+from layers.org_access.handler_org_layer_list       import handler as handler_org_layer_list
+
 
 # Create router with prefix and tag
 layer_router = APIRouter()
@@ -41,3 +46,46 @@ async def get_layers_list(
                           active_org_id=active_org_id)
     # Call the handler
     return await handler_layers_list(form, db)
+
+
+@layer_router.get("/admin/all-layers", summary="View all layers in system (admin only)")
+async def admin_list_all_layers(db: DBSession):
+    """View all layers in the system."""
+    return await handler_org_layer_list(db)
+
+@layer_router.post("/org-access/create", summary="Create Organization Layer Access")
+async def create_org_layer_access(
+    form: AdminCreateAccess,
+    db: DBSession
+):
+    """
+    Create access for an organization to a specific layer.
+    
+    Requires admin permissions.
+    """
+    return await handler_create_layer_access(form, db)
+
+@layer_router.post("/org-access/update", summary="Update Organization Layer Access")
+async def update_org_layer_access(
+    form: AdminUpdateAccess,
+    db: DBSession
+):
+    """
+    Update access for an organization to multiple layers.
+    
+    Allows adding and removing access to layers.
+    Requires admin permissions.
+    """
+    return await handler_update_layer_access(form, db)
+
+@layer_router.get("/org-access/delete", summary="Delete Organization Layer Access")
+async def delete_org_layer_access(
+    form: AdminDeleteAccess,
+    db: DBSession
+):
+    """
+    Delete access for an organization to a specific layer.
+    
+    Requires admin permissions.
+    """
+    return await handler_delete_layer_access(form, db)
