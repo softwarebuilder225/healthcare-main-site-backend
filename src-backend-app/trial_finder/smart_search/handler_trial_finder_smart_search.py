@@ -364,47 +364,63 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         
         # Step 5: Get statistics if we have results
         if total_count > 0:
-            # Get NCT IDs for statistics
-            nct_ids_query = select(TrialFinderDashboard.nct_id).where(base_filter)
-            nct_ids_result = await db.execute(nct_ids_query)
-            matching_nct_ids = [row[0] for row in nct_ids_result.all()]
-            
-            if matching_nct_ids:
-                # Execute statistics queries sequentially to avoid session conflicts
+            try:
+                # Handle the case where base_filter might be True (no filters applied)
+                filter_condition = base_filter if all_filters else None
+                
+                # Get sponsor counts using proper join syntax
                 sponsor_counts_query = (
                     select(Sponsors.name, func.count(Sponsors.nct_id).label('count'))
-                    .where(Sponsors.nct_id.in_(matching_nct_ids))
+                    .select_from(TrialFinderDashboard.__table__.join(Sponsors.__table__, TrialFinderDashboard.nct_id == Sponsors.nct_id))
                     .group_by(Sponsors.name)
                     .order_by(text('count DESC'))
                     .limit(5)
                 )
+                if filter_condition is not None:
+                    sponsor_counts_query = sponsor_counts_query.where(filter_condition)
+                
                 sponsor_counts_result = await db.execute(sponsor_counts_query)
                 sponsor_counts = sponsor_counts_result.fetchall()
                 
+                # Get phase counts directly from TrialFinderDashboard
                 phase_counts_query = (
                     select(TrialFinderDashboard.phase, func.count(TrialFinderDashboard.nct_id).label('count'))
-                    .where(TrialFinderDashboard.nct_id.in_(matching_nct_ids))
+                    .where(TrialFinderDashboard.phase.isnot(None))
                     .group_by(TrialFinderDashboard.phase)
-                    .order_by(func.count(TrialFinderDashboard.nct_id).desc())
+                    .order_by(text('count DESC'))
                 )
+                if filter_condition is not None:
+                    phase_counts_query = phase_counts_query.where(filter_condition)
+                
                 phase_counts_result = await db.execute(phase_counts_query)
                 phase_counts = phase_counts_result.fetchall()
                 
+                # Get study type counts directly from TrialFinderDashboard
                 study_type_counts_query = (
                     select(TrialFinderDashboard.study_type, func.count(TrialFinderDashboard.nct_id).label('count'))
-                    .where(TrialFinderDashboard.nct_id.in_(matching_nct_ids))
+                    .where(TrialFinderDashboard.study_type.isnot(None))
                     .group_by(TrialFinderDashboard.study_type)
                 )
+                if filter_condition is not None:
+                    study_type_counts_query = study_type_counts_query.where(filter_condition)
+                
                 study_type_counts_result = await db.execute(study_type_counts_query)
                 study_type_counts = study_type_counts_result.fetchall()
                 
+                # Get total unique sponsors using proper join syntax
                 total_sponsors_query = (
                     select(func.count(func.distinct(Sponsors.name)))
-                    .where(Sponsors.nct_id.in_(matching_nct_ids))
+                    .select_from(TrialFinderDashboard.__table__.join(Sponsors.__table__, TrialFinderDashboard.nct_id == Sponsors.nct_id))
                 )
+                if filter_condition is not None:
+                    total_sponsors_query = total_sponsors_query.where(filter_condition)
+                
                 total_sponsors_result = await db.execute(total_sponsors_query)
                 total_sponsors = total_sponsors_result.scalar() or 0
-            else:
+                
+            except Exception as e:
+                logger.error(f"Error getting statistics: {str(e)}")
+                # Fallback to empty statistics if there's an error
                 sponsor_counts = []
                 phase_counts = []
                 study_type_counts = []
@@ -470,12 +486,12 @@ if __name__ == "__main__":
         user_id=None,
         # query="trials recruiting for breast cancer",
         all_keywords=[],
-        gender=["female"],
-        age_range={"adult": True, "child": False, "older_adult": False},
-        study_phases=["PHASE2", "PHASE3"],
-        study_types=["INTERVENTIONAL"],
-        trial_statuses=["RECRUITING"],
-        study_start_date="2020-01-01",
+        # gender=[],
+        # age_range={"adult": True, "child": False, "older_adult": False},
+        # study_phases=["PHASE2", "PHASE3"],
+        # study_types=["INTERVENTIONAL"],
+        # trial_statuses=["RECRUITING"],
+        # study_start_date="2020-01-01",
         page=0,
         limit=10
     )

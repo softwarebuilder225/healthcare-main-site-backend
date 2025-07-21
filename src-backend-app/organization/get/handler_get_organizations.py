@@ -11,6 +11,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
 from common.utils.pagination import get_pagination_dict
+from common.utils.util_user_permissions import check_kitsa_user_permissions
+
+
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -27,6 +30,7 @@ class GetOrganizationsForm(BaseModel):
     org_type    : Optional[str] = Field(None, description="Filter by organization type")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0,le=100, description="Results per page")
+    kitsa_admin  : bool = Field(False, description="If True, return all organizations")
     
     model_config = {
         "json_schema_extra": {
@@ -36,21 +40,41 @@ class GetOrganizationsForm(BaseModel):
                 "name": "Research",
                 "org_type": "SMO",
                 "page": 0,
-                "limit": 50
+                "limit": 50,
+                "kitsa_admin": False
             }
         }
     }
 
-async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None):
+async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None, kitsa_admin: bool = False):
     """
     Get organizations with optional filters.
     - If user_id is provided, only returns organizations the user is a member of
+    - If kitsa_admin is True, returns all organizations
     """
     # Build the base query
     query = select(Organization)
-    
-    # If user_id is provided, join with OrganizationMember to filter by membership
-    if user_id is not None:
+
+    if kitsa_admin:
+        # Check if user is a part of Kitsa Org
+        kitsa_org = await db.execute(select(Organization).where(Organization.org_type == OrgType.KITSA))
+        kitsa_org = kitsa_org.scalars().first()
+        
+        is_kitsa_member = await db.execute(
+            select(OrganizationMember).where(
+                and_(OrganizationMember.org_id == kitsa_org.id, OrganizationMember.user_id == user_id)
+            )
+        )
+        
+        if not is_kitsa_member.scalars().first():
+            logger.error(f"User {user_id} is not a member of Kitsa organization")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="User does not have permission to access all organizations"
+            )
+
+
+    elif not kitsa_admin and user_id is not None:
         query = query.join(
             OrganizationMember, 
             and_(
@@ -58,6 +82,13 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
                 OrganizationMember.user_id == user_id
             )
         )
+    else:
+        # This shouldn't happen in normal flow, but handle gracefully
+        if user_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="User ID is required for non-admin requests"
+            )
     
     # Apply filters if provided
     if form.org_uq_id:
@@ -137,35 +168,9 @@ async def handler(form: GetOrganizationsForm, db: DBSession):
     """
     try:
         user_id = form.user_id
+        kitsa_admin = form.kitsa_admin
         
-        # First, check if user is a Kitsa admin or superadmin (they can see all orgs)
-        kitsa_org_query = select(Organization).where(Organization.org_type == OrgType.KITSA)
-        kitsa_result = await db.execute(kitsa_org_query)
-        kitsa_org = kitsa_result.scalars().first()
-        
-        if not kitsa_org:
-            logger.info(f"User {user_id} - retrieving user-specific organizations")
-            return await get_organizations(form, db, user_id=user_id)
-        
-        # Check if user is an admin in Kitsa organization
-        admin_check_query = select(OrganizationMember).where(
-            and_(
-                OrganizationMember.org_id == kitsa_org.id,
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.role.in_([OrganizationRoleType.ADMIN, OrganizationRoleType.SUPERADMIN])
-            )
-        )
-        admin_check_result = await db.execute(admin_check_query)
-        is_kitsa_admin = admin_check_result.scalars().first()
-        
-        if is_kitsa_admin:
-            # Kitsa admins and superadmins can see all organizations
-            logger.info(f"User {user_id} is a Kitsa admin/superadmin, retrieving all organizations")
-            return await get_organizations(form, db)
-        else:
-            # Regular users can only see organizations they are members of
-            logger.info(f"User {user_id} - retrieving user-specific organizations")
-            return await get_organizations(form, db, user_id=user_id)
+        return await get_organizations(form, db, user_id=user_id, kitsa_admin=kitsa_admin)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving organizations: {str(dbe)}")
@@ -189,11 +194,12 @@ if __name__ == "__main__":
 
     request = GetOrganizationsForm(
         user_id=5,
-        name=None,
-        org_uq_id='123',
-        org_type='smo',
-        page=0,  # Changed from offset to page
-        limit=10
+        # name=None,
+        # org_uq_id='kit',
+        # org_type='smo',
+        page=0,
+        limit=10,
+        kitsa_admin=True 
     )
     
     result = test_handler(handler, request, stage='dev')

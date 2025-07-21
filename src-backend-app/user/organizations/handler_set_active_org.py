@@ -9,6 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
+from common.auth.jwt_utils import create_access_token
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -18,7 +19,6 @@ class SetActiveOrgForm(BaseModel):
     """Set active organization request model"""
     org_id: int
     user_id: int  # Added by system, not from request
-
 
 async def handler(data: SetActiveOrgForm, db: DBSession):
     """
@@ -85,6 +85,12 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.execute(set_active_query)
         await db.commit()
         
+        # Issue new JWT token with updated org info
+        new_access_token, expires = await create_access_token(
+            data={"sub": str(user_id), "verified": user.is_email_verified},
+            db=db
+        )
+        
         # Get user's role in the organization for the response
         role = membership.role
         
@@ -93,9 +99,14 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             message="Active organization set successfully",
             data={
                 "user_id": user_id,
+                "org_uq_id": org.org_uq_id,
                 "org_id": org_id,
                 "org_name": org.name,
-                "role": role.value
+                "org_type": org.org_type.value,
+                "role": role.value,
+                # Return new token so frontend can update it immediately
+                "access_token": new_access_token,
+                "expires_at": int(expires.timestamp())
             }
         )
         
@@ -115,7 +126,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while setting active organization"
         )
-    
+
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     profile_data = SetActiveOrgForm(

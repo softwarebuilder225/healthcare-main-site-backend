@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: 2bdda45b5a21
+Revises: f2268d647be7
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -11,12 +11,12 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import text
 from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_constraints_and_indexes, create_indexes_for_unique_constraints, 
-                                        create_postgis_location_index, create_lower_index_if_not_exists)
+                                        create_postgis_location_index, create_lower_index_if_not_exists, create_postgis_index_if_not_exists)
 
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = '2bdda45b5a21'
+down_revision: Union[str, None] = 'f2268d647be7'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -54,6 +54,12 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'organizations'                  , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_relationships'     , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_members'           , 'users')
+    
+    # Additional org member indexes for performance
+    create_index_if_not_exists('idx_org_members_active', 'organization_members', ['is_active'], 'users')
+    create_index_if_not_exists('idx_org_members_role', 'organization_members', ['role'], 'users')
+    create_index_if_not_exists('idx_org_members_user_active', 'organization_members', ['user_id', 'is_active'], 'users')
+    
     create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_groups'          , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_tags'            , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_sites'                , 'users')
@@ -67,13 +73,16 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_users_user_saved_sites_group_id'    , 'user_saved_sites', ['group_id'], 'users')
     create_index_if_not_exists('idx_user_saved_sites_user_id_site_id'   , 'user_saved_sites', ['user_id', 'site_id'], 'users')
 
-
     create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tag_association'     , 'users')
 
+    # Kitsa schema indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'queries'              , 'kitsa')
     create_indexes_for_unique_constraints(list_uq_idx, 'query_feedback'       , 'kitsa')
-
-
+    
+    # Additional query performance indexes
+    create_index_if_not_exists('idx_queries_expires_at', 'queries', ['expires_at'], 'kitsa')
+    create_index_if_not_exists('idx_queries_search_context', 'queries', ['search_context'], 'kitsa')
+    
     # --------------------------------------------
     # Indexes for Sites Schema
     # --------------------------------------------
@@ -94,7 +103,6 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_site_locations_zip'       , 'site_locations'  , 'zip'                     , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_country'   , 'site_locations'  , 'country'                 , 'sites')
 
-
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
 
@@ -108,10 +116,8 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'site_relationships'             ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_organization_management'   ,'sites')
 
-
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     
-
     create_indexes_for_unique_constraints(list_uq_idx, 'form_templates'                         ,'sites')
     create_index_if_not_exists('idx_form_templates_is_active', 'form_templates', ['is_active']  ,'sites')
     create_index_if_not_exists('idx_form_templates_category', 'form_templates', ['category']    ,'sites')
@@ -137,7 +143,6 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics_snapshots'              ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_compliance_records'                ,'sites')
 
-
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_conditions'                     ,'sites')
     create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
 
@@ -149,7 +154,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_featured_sites_feature_type'    , 'featured_sites', ['feature_type']    , 'sites')
     create_index_if_not_exists('idx_featured_sites_display_order'   , 'featured_sites', ['display_order']   , 'sites')
 
-
     # --------------------------------------------
     # Indexes for Ctgov Schema
     # --------------------------------------------
@@ -159,7 +163,243 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_ctgov_sponsors_nct_id_name'         , 'sponsors'            , ['nct_id', 'name']                , 'ctgov')
     create_index_if_not_exists('idx_ctgov_browse_conditions_nct_id_mesh', 'browse_conditions'   , ['nct_id', 'downcase_mesh_term']  , 'ctgov')
 
+    # Enhanced ctgov indexes for trial finder performance
+    create_index_if_not_exists('idx_ctgov_sponsors_lead_collab', 'sponsors', ['lead_or_collaborator'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_sponsors_nct_lead', 'sponsors', ['nct_id', 'lead_or_collaborator'], 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_sponsors_name_lower', 'sponsors', 'name', 'ctgov')
+    
+    create_lower_index_if_not_exists('idx_ctgov_conditions_name_lower', 'conditions', 'name', 'ctgov')
+    create_index_if_not_exists('idx_ctgov_conditions_downcase_name', 'conditions', ['downcase_name'], 'ctgov')
+    
+    create_index_if_not_exists('idx_ctgov_facilities_status', 'facilities', ['status'], 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_facilities_city_lower', 'facilities', 'city', 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_facilities_state_lower', 'facilities', 'state', 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_facilities_country_lower', 'facilities', 'country', 'ctgov')
+    
+    create_index_if_not_exists('idx_ctgov_eligibilities_gender', 'eligibilities', ['gender'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_eligibilities_adult', 'eligibilities', ['adult'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_eligibilities_child', 'eligibilities', ['child'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_eligibilities_older_adult', 'eligibilities', ['older_adult'], 'ctgov')
+    
+    create_lower_index_if_not_exists('idx_ctgov_interventions_name_lower', 'interventions', 'name', 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_keywords_name_lower', 'keywords', 'name', 'ctgov')
 
+    # --------------------------------------------
+    # Indexes for Trial Finder Materialized View
+    # --------------------------------------------
+    
+    # Primary search and filter indexes for trial finder dashboard
+    create_index_if_not_exists('idx_trial_finder_nct_id', 'kitsa_trial_finder_dashboard', ['nct_id'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_phase', 'kitsa_trial_finder_dashboard', ['phase'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_study_type', 'kitsa_trial_finder_dashboard', ['study_type'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_overall_status', 'kitsa_trial_finder_dashboard', ['overall_status'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_start_date', 'kitsa_trial_finder_dashboard', ['start_date'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_gender', 'kitsa_trial_finder_dashboard', ['gender'], 'kitsa')
+    
+    # Boolean eligibility indexes (used in age range filtering)
+    create_index_if_not_exists('idx_trial_finder_adult', 'kitsa_trial_finder_dashboard', ['adult'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_child', 'kitsa_trial_finder_dashboard', ['child'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_older_adult', 'kitsa_trial_finder_dashboard', ['older_adult'], 'kitsa')
+    
+    # Array column GIN indexes for text search performance
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (conditions)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (interventions)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_keywords_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (keywords)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_dashboard_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_dashboard)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_trial_identifier_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (trial_identifier)
+    """)
+    
+    # Composite indexes for common filter combinations
+    create_index_if_not_exists('idx_trial_finder_status_phase', 'kitsa_trial_finder_dashboard', 
+                              ['overall_status', 'phase'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_start_date_status', 'kitsa_trial_finder_dashboard', 
+                              ['start_date', 'overall_status'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_eligibility_combo', 'kitsa_trial_finder_dashboard', 
+                              ['gender', 'adult', 'child', 'older_adult'], 'kitsa')
+    
+    # Text search optimization for brief_title and lead_sponsor
+    create_lower_index_if_not_exists('idx_trial_finder_brief_title_lower', 'kitsa_trial_finder_dashboard', 
+                                    'brief_title', 'kitsa')
+    create_lower_index_if_not_exists('idx_trial_finder_lead_sponsor_lower', 'kitsa_trial_finder_dashboard', 
+                                    'lead_sponsor', 'kitsa')
+
+    # --------------------------------------------
+    # Indexes for Pipeline Operations
+    # --------------------------------------------
+    
+    # Pipeline definition indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_operations_pipeline_definition', 'kitsa')
+    create_lower_index_if_not_exists('idx_pipeline_def_name_lower', 'kitsa_operations_pipeline_definition', 
+                                    'pipeline_name', 'kitsa')
+    
+    # Pipeline stage definition indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_operations_pipeline_stage_definition', 'kitsa')
+    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_id', 'kitsa_operations_pipeline_stage_definition', 
+                              ['pipeline_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_stage_def_stage_id', 'kitsa_operations_pipeline_stage_definition', 
+                              ['stage_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_stage_def_display_order', 'kitsa_operations_pipeline_stage_definition', 
+                              ['display_order'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_order', 'kitsa_operations_pipeline_stage_definition', 
+                              ['pipeline_id', 'display_order'], 'kitsa')
+    
+    # Pipeline recurring run indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_operations_pipeline_recurring_run', 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_pipeline_id', 'kitsa_operations_pipeline_recurring_run', 
+                              ['pipeline_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_status', 'kitsa_operations_pipeline_recurring_run', 
+                              ['status'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_schedule_type', 'kitsa_operations_pipeline_recurring_run', 
+                              ['schedule_type'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_last_run', 'kitsa_operations_pipeline_recurring_run', 
+                              ['last_run_time'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_start_date', 'kitsa_operations_pipeline_recurring_run', 
+                              ['start_date'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_end_date', 'kitsa_operations_pipeline_recurring_run', 
+                              ['end_date'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_recurring_run_owner', 'kitsa_operations_pipeline_recurring_run', 
+                              ['run_owner'], 'kitsa')
+    
+    # Pipeline run indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_operations_pipeline_run', 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_pipeline_id', 'kitsa_operations_pipeline_run', 
+                              ['pipeline_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_recurring_run_id', 'kitsa_operations_pipeline_run', 
+                              ['recurring_run_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_status', 'kitsa_operations_pipeline_run', 
+                              ['status'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_started_at', 'kitsa_operations_pipeline_run', 
+                              ['started_at'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_completed_at', 'kitsa_operations_pipeline_run', 
+                              ['completed_at'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_owner', 'kitsa_operations_pipeline_run', 
+                              ['run_owner'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_status_started', 'kitsa_operations_pipeline_run', 
+                              ['status', 'started_at'], 'kitsa')
+    
+    # Pipeline run detail indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_operations_pipeline_run_detail', 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_run_id', 'kitsa_operations_pipeline_run_detail', 
+                              ['run_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_id', 'kitsa_operations_pipeline_run_detail', 
+                              ['pipeline_stage_id'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_status', 'kitsa_operations_pipeline_run_detail', 
+                              ['stage_status'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_order', 'kitsa_operations_pipeline_run_detail', 
+                              ['stage_order'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_started_at', 'kitsa_operations_pipeline_run_detail', 
+                              ['started_at'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_completed_at', 'kitsa_operations_pipeline_run_detail', 
+                              ['completed_at'], 'kitsa')
+    create_index_if_not_exists('idx_pipeline_run_detail_run_order', 'kitsa_operations_pipeline_run_detail', 
+                              ['run_id', 'stage_order'], 'kitsa')
+
+    # --------------------------------------------
+    # Indexes for Map Layers Schema
+    # --------------------------------------------
+    
+    # Layer list and organization access indexes
+    create_indexes_for_unique_constraints(list_uq_idx, '_layer_list', 'map_layers')
+    create_lower_index_if_not_exists('idx_layer_list_name_lower', '_layer_list', 'name', 'map_layers')
+    create_index_if_not_exists('idx_layer_list_is_active', '_layer_list', ['is_active'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_is_public', '_layer_list', ['is_public'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_active_public', '_layer_list', 
+                              ['is_active', 'is_public'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l1_id', '_layer_list', ['l1_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l2_id', '_layer_list', ['l2_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_l3_id', '_layer_list', ['l3_id'], 'map_layers')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, '_layer_org_access', 'map_layers')
+    create_index_if_not_exists('idx_layer_org_access_org_id', '_layer_org_access', ['org_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_org_access_layer_id', '_layer_org_access', ['layer_id'], 'map_layers')
+    
+    # Reference metadata indexes
+    create_indexes_for_unique_constraints(list_uq_idx, '_ref_metadata_column', 'map_layers')
+    create_index_if_not_exists('idx_ref_metadata_col_table_name', '_ref_metadata_column', 
+                              ['table_name'], 'map_layers')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, '_ref_metadata_value', 'map_layers')
+    create_index_if_not_exists('idx_ref_metadata_val_table_col', '_ref_metadata_value', 
+                              ['table_name', 'col_name'], 'map_layers')
+    create_index_if_not_exists('idx_ref_metadata_val_col_code', '_ref_metadata_value', 
+                              ['col_code'], 'map_layers')
+    
+    # US Counties reference indexes
+    create_indexes_for_unique_constraints(list_uq_idx, '_ref_us_counties', 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_year', '_ref_us_counties', ['year'], 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_fips_id', '_ref_us_counties', ['fips_id'], 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_state_fips', '_ref_us_counties', ['state_fips'], 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_county_fips', '_ref_us_counties', ['county_fips'], 'map_layers')
+    create_lower_index_if_not_exists('idx_ref_us_counties_county_name', '_ref_us_counties', 
+                                    'county_name_short', 'map_layers')
+    create_lower_index_if_not_exists('idx_ref_us_counties_state_name', '_ref_us_counties', 
+                                    'state_name', 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_state_abbr', '_ref_us_counties', ['state_abbr'], 'map_layers')
+    create_index_if_not_exists('idx_ref_us_counties_centroid', '_ref_us_counties', 
+                              ['centroid_latitude', 'centroid_longitude'], 'map_layers')
+    
+    # PostGIS spatial indexes for geometry columns
+    create_postgis_index_if_not_exists('idx_ref_us_counties_geometry_gist', '_ref_us_counties', 
+                                      'geometry', 'map_layers', method='GIST')
+    
+    # Disease claims indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_disease_claims_icd10', 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_year', 'us_county_disease_claims_icd10', 
+                              ['claim_year'], 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_icd10_code', 'us_county_disease_claims_icd10', 
+                              ['icd10_code'], 'map_layers')
+    create_lower_index_if_not_exists('idx_disease_claims_cancer_type', 'us_county_disease_claims_icd10', 
+                                    'cancer_type', 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_category', 'us_county_disease_claims_icd10', 
+                              ['icd_claim_category'], 'map_layers')
+    
+    # Disease claims layer indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_disease_claims_icd10_layer', 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_layer_year', 'us_county_disease_claims_icd10_layer', 
+                              ['claim_year'], 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_layer_fips', 'us_county_disease_claims_icd10_layer', 
+                              ['fips_id'], 'map_layers')
+    create_index_if_not_exists('idx_disease_claims_layer_icd10', 'us_county_disease_claims_icd10_layer', 
+                              ['icd10_code'], 'map_layers')
+    
+    # PostGIS spatial index for disease claims layer geometry
+    create_postgis_index_if_not_exists('idx_disease_claims_layer_geometry_gist', 'us_county_disease_claims_icd10_layer', 
+                                      'geometry', 'map_layers', method='GIST')
+    
+    # Demographics indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_demographics_layer', 'map_layers')
+    create_index_if_not_exists('idx_demographics_year', 'us_county_demographics_layer', ['year'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_fips', 'us_county_demographics_layer', ['fips_id'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_state', 'us_county_demographics_layer', ['state'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_county', 'us_county_demographics_layer', ['county'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_agegrp', 'us_county_demographics_layer', ['agegrp'], 'map_layers')
+    create_lower_index_if_not_exists('idx_demographics_stname', 'us_county_demographics_layer', 
+                                    'stname', 'map_layers')
+    create_lower_index_if_not_exists('idx_demographics_ctyname', 'us_county_demographics_layer', 
+                                    'ctyname', 'map_layers')
+    
+    # PostGIS spatial index for demographics layer geometry
+    create_postgis_index_if_not_exists('idx_demographics_layer_geometry_gist', 'us_county_demographics_layer', 
+                                      'geometry', 'map_layers', method='GIST')
+    
     # --------------------------------------------
     # Indexes for Kitsa Schema (Curation Tables)
     # --------------------------------------------
