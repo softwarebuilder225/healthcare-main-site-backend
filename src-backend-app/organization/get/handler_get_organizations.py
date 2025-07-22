@@ -31,6 +31,7 @@ class GetOrganizationsForm(BaseModel):
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0,le=100, description="Results per page")
     kitsa_admin  : bool = Field(False, description="If True, return all organizations")
+    add_user    : bool = Field(False, description="If True, add user to the organization if not already a member")
     
     model_config = {
         "json_schema_extra": {
@@ -41,12 +42,13 @@ class GetOrganizationsForm(BaseModel):
                 "org_type": "SMO",
                 "page": 0,
                 "limit": 50,
-                "kitsa_admin": False
+                "kitsa_admin": False,
+                "add_user": False
             }
         }
     }
 
-async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None, kitsa_admin: bool = False):
+async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None, kitsa_admin: bool = False, add_user: bool = False) -> StandardResponse:
     """
     Get organizations with optional filters.
     - If user_id is provided, only returns organizations the user is a member of
@@ -75,17 +77,26 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
 
 
     elif not kitsa_admin and user_id is not None:
-        query = query.join(
-            OrganizationMember, 
-            and_(
-                OrganizationMember.org_id == Organization.id,
-                OrganizationMember.user_id == user_id,
-                or_(
-                    OrganizationMember.role == OrganizationRoleType.ADMIN,
-                    OrganizationMember.role == OrganizationRoleType.SUPERADMIN
+        if add_user:
+            query = query.join(
+                OrganizationMember, 
+                and_(
+                    OrganizationMember.org_id == Organization.id,
+                    OrganizationMember.user_id == user_id,
+                    or_(
+                        OrganizationMember.role == OrganizationRoleType.ADMIN,
+                        OrganizationMember.role == OrganizationRoleType.SUPERADMIN
+                    )
                 )
             )
-        )
+        else:
+            query = query.join(
+                OrganizationMember, 
+                and_(
+                    OrganizationMember.org_id == Organization.id,
+                    OrganizationMember.user_id == user_id
+                )
+            )
     else:
         # This shouldn't happen in normal flow, but handle gracefully
         if user_id is None:
@@ -173,8 +184,9 @@ async def handler(form: GetOrganizationsForm, db: DBSession):
     try:
         user_id = form.user_id
         kitsa_admin = form.kitsa_admin
+        add_user = form.add_user
         
-        return await get_organizations(form, db, user_id=user_id, kitsa_admin=kitsa_admin)
+        return await get_organizations(form, db, user_id=user_id, kitsa_admin=kitsa_admin, add_user=add_user)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving organizations: {str(dbe)}")
