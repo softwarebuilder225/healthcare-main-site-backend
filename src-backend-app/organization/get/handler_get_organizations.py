@@ -79,7 +79,11 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
             OrganizationMember, 
             and_(
                 OrganizationMember.org_id == Organization.id,
-                OrganizationMember.user_id == user_id
+                OrganizationMember.user_id == user_id,
+                or_(
+                    OrganizationMember.role == OrganizationRoleType.ADMIN,
+                    OrganizationMember.role == OrganizationRoleType.SUPERADMIN
+                )
             )
         )
     else:

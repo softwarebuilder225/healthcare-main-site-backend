@@ -2,7 +2,7 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import and_
+from sqlalchemy import and_, update
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -54,8 +54,14 @@ async def handler(user_id: int, db: DBSession):
             # No active organization set, get all user's organizations
             orgs_query = select(
                 OrganizationMember.org_id,
+                Organization.id,
+                Organization.name,
+                Organization.org_type,
                 Organization.org_uq_id,
-                Organization.name
+                Organization.description,
+                Organization.website,
+                Organization.logo_url,
+                OrganizationMember.role
             ).join(
                 Organization,
                 Organization.id == OrganizationMember.org_id
@@ -77,20 +83,38 @@ async def handler(user_id: int, db: DBSession):
                     }
                 )
             
-            # Return list of available organizations for user to choose from
+            # Auto-activate the first organization
+            first_org = orgs[0]
+            org_member_id, org_id, name, org_type, org_uq_id, description, website, logo_url, role = first_org
+            
+            # Update the organization member to set it as active
+            update_query = update(OrganizationMember).where(
+                and_(
+                    OrganizationMember.user_id == user_id,
+                    OrganizationMember.org_id == org_id
+                )
+            ).values(is_active=True)
+            
+            await db.execute(update_query)
+            await db.commit()
+            
+            logger.info(f"Auto-activated organization {org_id} for user {user_id}")
+            
+            # Return the newly activated organization
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message="No active organization set. Please select from available organizations.",
+                message="Active organization set automatically",
                 data={
-                    "active_org": None,
-                    "available_orgs": [
-                        {
-                            "org_id": org_id,
-                            "org_uq_id": org_uq_id,
-                            "org_name": name
-                        }
-                        for org_id, org_uq_id, name in orgs
-                    ]
+                    "active_org": {
+                        "id": org_id,
+                        "name": name,
+                        "org_type": org_type.value,
+                        "org_uq_id": org_uq_id,
+                        "description": description,
+                        "website": website,
+                        "logo_url": logo_url,
+                        "role": role.value
+                    }
                 }
             )
         
