@@ -12,7 +12,7 @@ from common.sqlalchemy_models.operations.pipelines import (
 )
 from common.sqlalchemy_models.user.user import User
 
-from .forms import CreatePipelineDefintionForm
+from ..forms import CreatePipelineDefintionForm
 
 
 # Set up logging

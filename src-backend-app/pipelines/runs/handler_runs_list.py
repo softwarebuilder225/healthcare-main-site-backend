@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Dict, Optional, List
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import selectinload, joinedload
 
@@ -67,6 +67,7 @@ async def handler_pipeline_run_list(
     pipeline_defs_result = await db.execute(
         select(KitsaOperationsPipelineDefinition)
         .options(
+            selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
             selectinload(KitsaOperationsPipelineDefinition.parameters)
             .selectinload(KitsaPipelineParameter.associations)
             .selectinload(KitsaStageParameterAssociation.stage)
@@ -77,12 +78,31 @@ async def handler_pipeline_run_list(
         pd.pipeline_id: pd for pd in pipeline_defs_result.scalars().all()
     }
 
+    parameter_dict: Dict[str, List[dict]] = {}
+
+    for pipeline_id, pipeline_data in pipeline_definitions.items():
+        stage_map = {
+            stage.id: {
+                "id": stage.id, 
+                "stage_id": stage.stage_id,
+                "stage_name": stage.stage_name
+            } 
+            for stage in pipeline_data.stage_definitions
+        }
+
+        parameter_dict[pipeline_id] = [
+            {
+                'id': item.id,
+                'name': item.name,
+                'param_type': item.param_type.value,
+                'choices': item.choices,
+                'default': item.default, # TODO: need to replaced with value from run_config
+                'stages': [stage_map[assoc.stage_id] for assoc in item.associations]
+            } for item in pipeline_data.parameters]
+
     # Build the response
     runs_data = []
     for run in pipeline_runs:
-        # Get pipeline definition for this run
-        pipeline_def = pipeline_definitions.get(run.pipeline_id)
-        
         # Build stages data from run_details
         stages_data = []
         for detail in sorted(run.run_details, key=lambda x: x.stage_order):
@@ -102,44 +122,13 @@ async def handler_pipeline_run_list(
             })
 
         # Build parameters data from pipeline definition
-        parameters_data = []
-        if pipeline_def:
-            # Create a map of stage_id to stage info for this run
-            run_stage_map = {
-                detail.pipeline_stage_key: {
-                    "id": detail.id,
-                    "pipeline_stage_key": detail.pipeline_stage_key,
-                    "pipeline_stage_name": detail.pipeline_stage_name,
-                    "stage_order": detail.stage_order
-                }
-                for detail in run.run_details
-            }
-
-            # Build parameter to stages mapping
-            param_to_stages = {}
-            for param in pipeline_def.parameters:
-                param_data = {
-                    "id": param.id,
-                    "name": param.name,
-                    "param_type": param.param_type.value,
-                    "default": param.default,
-                    "choices": param.choices,
-                    "description": param.description,
-                    "stages": []
-                }
-                
-                # Add stages that use this parameter (only for stages in this run)
-                for assoc in param.associations:
-                    stage_key = assoc.stage.stage_id  # Get stage_id from the association
-                    if stage_key in run_stage_map:
-                        param_data["stages"].append(run_stage_map[stage_key])
-                
-                parameters_data.append(param_data)
-
-        # Extract user parameter values from run_config
-        user_parameters = {}
-        if run.run_config and "user_parameters" in run.run_config:
-            user_parameters = run.run_config["user_parameters"]
+        original_payload = run.run_config.get('payload', {})
+        parameters = []
+        for param in parameter_dict[run.pipeline_id]:
+            temp = param.copy()
+            if temp['stages'][0]['stage_id'] in original_payload and temp['name'] in original_payload[temp['stages'][0]['stage_id']]:
+                temp['default'] = original_payload[temp['stages'][0]['stage_id']][temp['name']]
+            parameters.append(temp)
 
         runs_data.append({
             "id": run.id,
@@ -160,8 +149,7 @@ async def handler_pipeline_run_list(
             "tags": run.tags,
             "notes": run.notes,
             "stages": stages_data,
-            "parameters": parameters_data,
-            "user_parameters": user_parameters  # Actual parameter values used in this run
+            "parameters": parameters,
         })
 
     return StandardResponse(

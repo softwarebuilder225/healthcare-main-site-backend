@@ -14,7 +14,7 @@ from common.sqlalchemy_models.operations.pipelines import (
 )
 from common.sqlalchemy_models.user.user import User
 
-from .forms import UpdatePipelineDefintionForm, UpdatePipelineParameterForm
+from ..forms import UpdatePipelineDefintionForm, UpdatePipelineParameterForm
 
 
 logger = logging.getLogger(__name__)
