@@ -54,7 +54,6 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('layer_id', name='uq_layer_list'),
     ],
         schema='map_layers'
     )

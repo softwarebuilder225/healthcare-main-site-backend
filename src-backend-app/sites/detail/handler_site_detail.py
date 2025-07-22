@@ -513,9 +513,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        profile_id="abiodun-akinwun-kansas-cit-kansas-66c6a1",
+        profile_id="12-12-inc-tulsa-oklahoma-182682",
         trials_page=0,
-        trials_limit=10,
+        trials_limit=2,
         trials_sort_by="start_date",
         trials_sort_dir="desc"
     )
