@@ -104,6 +104,7 @@ class PipelineParameterForm(BaseModel):
     choices: Optional[List[str]] = None
     stages: List[int]  # list of stage PKs
 
+
 class UpdatePipelineParameterForm(BaseModel):
     parameters: List[PipelineParameterForm]
 
@@ -117,3 +118,60 @@ class PipelineStartForm(BaseModel):
     stages: List[int]
     parameters: List[ParameterValueForm]
     resource_config: ResourceConfig
+
+
+class PipelineRerunForm(BaseModel):
+    """Form for rerunning an existing pipeline run with custom parameters"""
+    
+    stages: Optional[List[int]] = Field(
+        default=None, 
+        description="List of stage keys to run. If None, runs all original stages"
+    )
+
+    resource_config: ResourceConfig = Field(
+        description="Resource configuration for the rerun"
+    )
+    
+    parameters: List[ParameterValueForm] = Field(
+        default_factory=list,
+        description="Updated parameter values for the rerun"
+    )
+    
+    notify_on_failure: Optional[bool] = Field(
+        default=None,
+        description="Override notification on failure setting"
+    )
+    
+    notify_on_success: Optional[bool] = Field(
+        default=None, 
+        description="Override notification on success setting"
+    )
+    
+    tags: Optional[List[str]] = Field(
+        default=None,
+        description="Additional tags for the rerun"
+    )
+    
+    notes: Optional[str] = Field(
+        default=None,
+        description="Notes for the rerun"
+    )
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "stages": ["stage1", "stage2"],
+                "resource_config": {
+                    "cpu": "512",
+                    "memory": "1024"
+                },
+                "parameters": [
+                    {
+                        "parameter_id": 1,
+                        "parameter_value": "updated_value"
+                    }
+                ],
+                "notify_on_failure": True,
+                "notes": "Rerun with updated parameters"
+            }
+        }

@@ -19,6 +19,7 @@ from .definitions.handler_pipeline_definition_update  import (
 from .definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
 from .definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
 from .runs.handler_runs_list                          import handler_pipeline_run_list
+from .runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
 # Type aliases
 UserID = Annotated[int, Depends(get_current_user_id)]
 
@@ -230,3 +231,50 @@ async def list_pipeline_definitions(
     ```
     """
     return await handler_pipeline_run_list(db, keyword=keyword, page=page, limit=limit)
+
+
+@pipelines_router.put(
+    "/runs/{run_id}/rerun",
+    summary="Rerun an existing pipeline run",
+    description="""
+    Rerun an existing pipeline run with customizable configuration.
+    
+    This endpoint allows you to:
+    - Run a subset of stages from the original pipeline
+    - Update resource configuration (CPU/memory)
+    - Modify parameter values
+    - Override notification settings
+    
+    The rerun updates the existing pipeline run record and increments the run_count
+    while maintaining a history of previous attempts in the run_summary.
+    """
+)
+async def rerun_pipeline(
+    payload: PipelineRerunForm,
+    db: DBSession,
+    user_id: UserID,
+    run_id: int = Path(..., description="ID of the pipeline run to rerun"),
+):
+    """
+    Rerun an existing pipeline run with updated configuration
+    
+    Args:
+        run_id: ID of the pipeline run to rerun (same record will be updated)
+        payload: Rerun configuration including stages, resources, and parameters
+        db: Database session
+        current_user: Current authenticated user
+        
+    Returns:
+        StandardResponse with updated run details and task information
+        
+    Raises:
+        404: If pipeline run not found
+        400: If invalid stages or parameters provided
+        500: If database or ECS task creation fails
+    """
+    return handler_rerun_pipeline(
+        run_id=run_id,
+        payload=payload,
+        db=db,
+        user_id=user_id
+    )
