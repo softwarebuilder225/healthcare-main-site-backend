@@ -44,13 +44,13 @@ async def create_organization(
 async def get_organizations(
     user_id: UserID, 
     db: DBSession,
+    module: str = Query(..., description="Module name to get whether to return all organizations or user-specific ones"),
     org_uq_id: Optional[str] = Query(None, description="Filter by organization unique ID (partial match)"),
     name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
     org_type: Optional[str] = Query(None, description="Filter by organization type (sponsor, site, cro, smo, provider, kitsa)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
     kitsa_admin: bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all orgs)"),
-    add_user: bool = Query(False, description="Whether to add user to the organization if not already a member")
 ):
     """
     Get organizations with optional filtering - Kitsa Admin / Super admin see all, others see their own organizations
@@ -69,13 +69,13 @@ async def get_organizations(
     # Create the form object with the request parameters
     form = GetOrganizationsForm(
         user_id     = user_id,
+        module      = module,
         org_uq_id   = org_uq_id,
         name        = name,
         org_type    = org_type,
         page        = page,
         limit       = limit,
-        kitsa_admin = kitsa_admin,
-        add_user    = add_user
+        kitsa_admin = kitsa_admin
     )
     
     return await get_orgs_handler(form, db)
