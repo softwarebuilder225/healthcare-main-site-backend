@@ -272,7 +272,7 @@ async def rerun_pipeline(
         400: If invalid stages or parameters provided
         500: If database or ECS task creation fails
     """
-    return handler_rerun_pipeline(
+    return await handler_rerun_pipeline(
         run_id=run_id,
         payload=payload,
         db=db,
