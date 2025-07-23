@@ -121,6 +121,9 @@ async def handler_rerun_pipeline(
             param_name, param_stages = parameters_dict[parameter.parameter_id]
             for stage_pk in param_stages:
                 stage_key = valid_stage_ids[stage_pk]
+                if stage_key not in run_config:
+                    run_config[stage_key] = {}
+
                 if param_name in run_config[stage_key]:
                     logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
                 run_config[stage_key][param_name] = parameter.parameter_value
