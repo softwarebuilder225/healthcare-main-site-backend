@@ -1,18 +1,20 @@
 import logging
 from typing import List, Dict, Any, Optional
-from collections import defaultdict
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy import func, select, and_, or_
+from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.user        import Organization, User
+from common.sqlalchemy_models.user        import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
 
 logger = logging.getLogger(__name__)
-
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 
 class OrgInfo(BaseModel):
     """Organization information model"""
@@ -23,70 +25,40 @@ class OrgInfo(BaseModel):
 
 class GeneralFilterValuesForm(BaseModel):
     """Request model for general filter values"""
+    user_id             : int = Field(..., description="User ID making the request")
     module              : str = Field(..., description="Module name to get filter values for")
-    org_id              : Optional[int] = Field(None, description="Organization ID")
     selected_org_ids    : Optional[List[str]] = Field(None, description="Selected organization IDs")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
     active_org_type     : Optional[str] = Field(None, description="Active organization type")
+    kitsa_admin         : bool = Field(False, description="If True, return all organizations (requires Kitsa membership)")
 
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id"           : 1,
                 "module"            : "trial_finder_dashboard",
-                "org_id"            : 1,
                 "selected_org_ids"  : [],
                 "active_org_id"     : 1,
-                "active_org_type"   : "kitsa"
+                "active_org_type"   : "kitsa",
+                "kitsa_admin"       : False
             }
         }
     }
-
-
-class FilterValuesResponse(BaseModel):
-    """Response model for filter values"""
-    tags: Optional[List[str]] = None
-    status: Optional[List[Dict[str, str]]] = None
-    list_names: Optional[List[str]] = None
-    org_ids: Optional[List[OrgInfo]] = None
-    display_races: Optional[List[str]] = None
-    display_ethnicities: Optional[List[str]] = None
-    nct_ids: Optional[List[str]] = None
-    active_version_ids: Optional[List[str]] = None
-    study_phases: Optional[List[str]] = None
-    study_types: Optional[List[str]] = None
-    trial_statuses: Optional[List[str]] = None
-    countries: Optional[List[str]] = None
-    date_range: Optional[Dict[str, Optional[str]]] = None
-    ehrs: Optional[List[str]] = None
-    resources: Optional[List[Dict[str, Any]]] = None
-    status_values: Optional[List[str]] = None
 
 
 
 async def handler(form: GeneralFilterValuesForm, db: DBSession):
     """FastAPI async handler for general filter values"""
     try:
-        org_id = form.org_id or form.active_org_id
         module = form.module
-        selected_org_ids = form.selected_org_ids
+        user_id = form.user_id
+        kitsa_admin = form.kitsa_admin
         
         # Initialize output
         output = {}
         
 
-        if module == 'kitsa_iam' and form.active_org_type == 'kitsa':
-            org_query = select(Organization.id, Organization.name, Organization.org_type)
-            result = await db.execute(org_query)
-            org_ids = result.fetchall()
-            
-            org_list = [
-                {'org_id': org.id, 'org_name': org.name, 'org_type': org.org_type} 
-                for org in org_ids
-            ]
-            output = {'org_ids': org_list}
-
-
-        elif module == 'trial_finder_dashboard':
+        if module == 'trial_finder_dashboard':
             # Get unique study phases
             phases_query = select(Studies.phase).distinct().where(Studies.phase.isnot(None))
             phases_result = await db.execute(phases_query)
@@ -128,6 +100,57 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
 
+        elif module == 'user_management':
+            if kitsa_admin:
+                # Check if user is a part of Kitsa Org and get all organizations in one query
+                query = select(Organization).where(
+                    # Ensure user is a Kitsa member by checking existence
+                    select(OrganizationMember.id)
+                    .join(Organization, OrganizationMember.org_id == Organization.id)
+                    .where(
+                        and_(
+                            Organization.org_type == OrgType.KITSA,
+                            OrganizationMember.user_id == user_id
+                        )
+                    ).exists()
+                )
+            else:
+                # Standard users: only see organizations where they have admin/superadmin role
+                query = select(Organization).join(
+                    OrganizationMember, 
+                    and_(
+                        OrganizationMember.org_id == Organization.id,
+                        OrganizationMember.user_id == user_id,
+                        or_(
+                            OrganizationMember.role == OrganizationRoleType.ADMIN,
+                            OrganizationMember.role == OrganizationRoleType.SUPERADMIN
+                        )
+                    )
+                )
+            
+            result = await db.execute(query)
+            organizations = result.scalars().all()
+            
+            # If kitsa_admin was requested but user is not a Kitsa member, organizations will be empty
+            if kitsa_admin and not organizations:
+                logger.error(f"User {user_id} is not a member of Kitsa organization")
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="User does not have permission to access all organizations"
+                )
+            
+            orgs_data = []
+            for org in organizations:
+                org_dict = {
+                    "id": org.id,
+                    "org_uq_id": org.org_uq_id,
+                    "name": org.name,
+                    "org_type": org.org_type.value,
+                }
+                orgs_data.append(org_dict)
+            output = {"organizations": orgs_data}
+
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -147,11 +170,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = GeneralFilterValuesForm(
-        org_id= 1,
-        module="kitsa_iam",
-        selected_org_ids=[],
-        active_org_id=1,
-        active_org_type="kitsa"
+        user_id=10,
+        module="user_management",
+        kitsa_admin=False
     )
     
     result = test_handler(handler, request, stage='dev')
