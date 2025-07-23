@@ -1,14 +1,13 @@
 import logging
 from typing import List, Dict, Any, Optional
-from collections import defaultdict
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
+from sqlalchemy import func, select, and_, or_
+from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.user        import Organization, User
+from common.sqlalchemy_models.user        import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
 
 logger = logging.getLogger(__name__)
@@ -23,20 +22,24 @@ class OrgInfo(BaseModel):
 
 class GeneralFilterValuesForm(BaseModel):
     """Request model for general filter values"""
+    user_id             : int = Field(..., description="User ID making the request")
     module              : str = Field(..., description="Module name to get filter values for")
-    org_id              : Optional[int] = Field(None, description="Organization ID")
+    org_uq_id           : Optional[str] = Field(None, description="Specific organization ID to fetch (partial match allowed)")
     selected_org_ids    : Optional[List[str]] = Field(None, description="Selected organization IDs")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
     active_org_type     : Optional[str] = Field(None, description="Active organization type")
+    kitsa_admin         : bool = Field(False, description="If True, return all organizations (requires Kitsa membership)")
 
     model_config = {
         "json_schema_extra": {
             "example": {
+                "user_id"           : 1,
                 "module"            : "trial_finder_dashboard",
-                "org_id"            : 1,
+                "org_uq_id"         : "kitsa",
                 "selected_org_ids"  : [],
                 "active_org_id"     : 1,
-                "active_org_type"   : "kitsa"
+                "active_org_type"   : "kitsa",
+                "kitsa_admin"       : False
             }
         }
     }
@@ -66,9 +69,9 @@ class FilterValuesResponse(BaseModel):
 async def handler(form: GeneralFilterValuesForm, db: DBSession):
     """FastAPI async handler for general filter values"""
     try:
-        org_id = form.org_id or form.active_org_id
         module = form.module
-        selected_org_ids = form.selected_org_ids
+        user_id = form.user_id
+        kitsa_admin = form.kitsa_admin
         
         # Initialize output
         output = {}
@@ -126,6 +129,66 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     'max': date_range.max_date.isoformat() if date_range.max_date else None
                 }
             }
+        elif module == 'user_management':
+            query = select(Organization)
+
+            # Validate Kitsa admin access if requested
+            if kitsa_admin:
+                # Get the Kitsa organization
+                kitsa_org = await db.execute(select(Organization).where(Organization.org_type == OrgType.KITSA))
+                kitsa_org = kitsa_org.scalars().first()
+                
+                if not kitsa_org:
+                    logger.error("Kitsa organization not found in database")
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Kitsa organization configuration error"
+                    )
+                
+                # Check if user is a member of Kitsa organization
+                is_kitsa_member = await db.execute(
+                    select(OrganizationMember).where(
+                        and_(
+                            OrganizationMember.org_id == kitsa_org.id, 
+                            OrganizationMember.user_id == user_id
+                        )
+                    )
+                )
+                
+                if not is_kitsa_member.scalars().first():
+                    logger.error(f"User {user_id} attempted admin access without Kitsa membership")
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="User does not have permission to access all organizations"
+                    )
+    
+            else:
+                # Standard users: only see organizations where they have admin/superadmin role
+                query = query.join(
+                    OrganizationMember, 
+                    and_(
+                        OrganizationMember.org_id == Organization.id,
+                        OrganizationMember.user_id == user_id,
+                        or_(
+                            OrganizationMember.role == OrganizationRoleType.ADMIN,
+                            OrganizationMember.role == OrganizationRoleType.SUPERADMIN
+                        )
+                    )
+                )
+            
+            result = await db.execute(query)
+            organizations = result.scalars().all()
+            
+            orgs_data = []
+            for org in organizations:
+                org_dict = {
+                    "id": org.id,
+                    "org_uq_id": org.org_uq_id,
+                    "name": org.name,
+                    "org_type": org.org_type.value,
+                }
+                orgs_data.append(org_dict)
+            output = {"organizations": orgs_data}
 
 
         return StandardResponse(
@@ -147,7 +210,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = GeneralFilterValuesForm(
-        org_id= 1,
+        user_id=10,
+        org_uq_id="kitsa",
         module="kitsa_iam",
         selected_org_ids=[],
         active_org_id=1,

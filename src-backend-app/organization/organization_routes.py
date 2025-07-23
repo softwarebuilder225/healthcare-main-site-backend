@@ -42,7 +42,7 @@ async def create_organization(
 
 @org_router.get("/get_orgs")
 async def get_organizations(
-    user_id: UserID, 
+    user_id: UserID,
     db: DBSession,
     module: str = Query(..., description="Module name to get whether to return all organizations or user-specific ones"),
     org_uq_id: Optional[str] = Query(None, description="Filter by organization unique ID (partial match)"),
