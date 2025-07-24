@@ -11,7 +11,7 @@ from common.cache.redis_dependencies    import RedisSession
 
 
 from layers.list.handler_layers_list_user             import handler as handler_layers_list_user, LayersListForm
-from layers.list.handler_layers_list_admin            import handler as handler_layers_list_admin
+from layers.list.handler_layers_list_admin            import handler as handler_layers_list_admin, AdminFetchOrgLayers
 from layers.access.create.handler_create_layer_access import handler as handler_create_layer_access,AdminCreateAccess
 from layers.access.delete.handler_delete_layer_access import handler as handler_delete_layer_access, AdminDeleteAccess
 
@@ -46,9 +46,60 @@ async def get_layers_list(
 
 
 @layer_router.get("/admin/list", summary="View all layers in system (admin only)")
-async def admin_list_all_layers(db: DBSession):
-    """View all layers in the system."""
-    return await handler_layers_list_admin(db)
+async def admin_list_all_layers(
+    user_id: UserID,
+    db: DBSession,
+    # Pagination parameters (broken down individually)
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, layer_id, is_public)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc, desc)"),
+    # Filter parameters (broken down individually)
+    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
+    is_public: Optional[bool] = Query(None, description="Filter by public/private status"),
+):
+    """
+    View all layers in the system - requires Kitsa Admin or higher
+    
+    **Access Control:**
+    - Requires Kitsa admin or superadmin permissions
+    - Returns all layers with organization access information
+    
+    **Parameters:**
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 20
+    - **sort_by**: Sort by field (name, layer_id, is_public) - Default: name
+    - **sort_dir**: Sort direction (asc, desc) - Default: asc
+    - **org_id**: Filter by organization ID - Optional
+    - **is_public**: Filter by public/private status - Optional
+    
+    **Returns:**
+    List of all layers in the system with associated organization details and pagination
+    """
+    # Construct the pagination object
+    pagination = {
+        "page": page,
+        "limit": limit,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir
+    }
+    
+    # Construct the filters object (only include non-None values)
+    filters = {}
+    if org_id is not None:
+        filters["org_id"] = org_id
+    if is_public is not None:
+        filters["is_public"] = is_public
+    
+    # Create the form object
+    form = AdminFetchOrgLayers(
+        user_id=user_id,
+        pagination=pagination,
+        filters=filters  # Note: make sure your AdminFetchOrgLayers expects 'filters' not 'filter'
+    )
+    
+    # Call the handler
+    return await handler_layers_list_admin(form, db)
 
 
 @layer_router.post("/admin/create", summary="Create Organization Layer Access")
