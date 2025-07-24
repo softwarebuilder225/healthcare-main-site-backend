@@ -20,7 +20,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade():
     op.execute("""
-DROP MATERIALIZED VIEW kitsa.kitsa_trial_finder_dashboard;
+DROP MATERIALIZED VIEW IF EXISTS kitsa.kitsa_trial_finder_dashboard;
 CREATE MATERIALIZED VIEW kitsa.kitsa_trial_finder_dashboard AS
 SELECT 
     a.nct_id,

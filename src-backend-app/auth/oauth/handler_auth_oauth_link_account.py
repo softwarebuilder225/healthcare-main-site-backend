@@ -45,8 +45,9 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
         )
         
         # Create access token
-        access_token, expires = create_access_token(
-            data={"sub": str(account_data.user_id), "verified": True}
+        access_token, expires = await create_access_token(
+            data={"sub": str(account_data.user_id), "verified": True},
+            db=db
         )
         
         # Create session
