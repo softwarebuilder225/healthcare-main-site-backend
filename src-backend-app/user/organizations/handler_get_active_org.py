@@ -51,69 +51,22 @@ async def handler(user_id: int, db: DBSession):
         active_org = active_org_result.first()
         
         if not active_org:
-            # No active organization set, get all user's organizations
-            orgs_query = select(
-                OrganizationMember.org_id,
-                Organization.id,
-                Organization.name,
-                Organization.org_type,
-                Organization.org_uq_id,
-                Organization.description,
-                Organization.website,
-                Organization.logo_url,
-                OrganizationMember.role
-            ).join(
-                Organization,
-                Organization.id == OrganizationMember.org_id
-            ).where(
-                OrganizationMember.user_id == user_id
-            )
+            logger.info(f"return No Org for user {user_id}")
             
-            orgs_result = await db.execute(orgs_query)
-            orgs = orgs_result.all()
-            
-            if not orgs:
-                # User doesn't belong to any organization
-                return StandardResponse(
-                    status=ResponseStatus.SUCCESS,
-                    message="User doesn't belong to any organization",
-                    data={
-                        "active_organization": None,
-                        "available_organizations": []
-                    }
-                )
-            
-            # Auto-activate the first organization
-            first_org = orgs[0]
-            org_member_id, org_id, name, org_type, org_uq_id, description, website, logo_url, role = first_org
-            
-            # Update the organization member to set it as active
-            update_query = update(OrganizationMember).where(
-                and_(
-                    OrganizationMember.user_id == user_id,
-                    OrganizationMember.org_id == org_id
-                )
-            ).values(is_active=True)
-            
-            await db.execute(update_query)
-            await db.commit()
-            
-            logger.info(f"Auto-activated organization {org_id} for user {user_id}")
-            
-            # Return the newly activated organization
+            # Return a response indicating no active organization
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message="Active organization set automatically",
+                message="No active organization found for user",
                 data={
                     "active_org": {
-                        "id": org_id,
-                        "name": name,
-                        "org_type": org_type.value,
-                        "org_uq_id": org_uq_id,
-                        "description": description,
-                        "website": website,
-                        "logo_url": logo_url,
-                        "role": role.value
+                        "id": None,
+                        "name": "No Organization",
+                        "org_type": "no-org",
+                        "org_uq_id": "no-org",
+                        "description": "No Organization",
+                        "website": None,
+                        "logo_url": None,
+                        "role": "viewer" # Default role when no org is active
                     }
                 }
             )
