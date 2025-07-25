@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, update
+from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -17,12 +18,13 @@ logger = logging.getLogger(__name__)
 # Define request model
 class SetActiveOrgForm(BaseModel):
     """Set active organization request model"""
-    org_id: int
+    org_id: Optional[int] = None  # Made optional to allow None
     user_id: int  # Added by system, not from request
 
 async def handler(data: SetActiveOrgForm, db: DBSession):
     """
     Set a user's active organization.
+    If org_id is None, deactivate the currently active organization.
     User can only set active organization to one they are a member of.
     """
     try:
@@ -40,6 +42,52 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 detail=f"User with ID {user_id} not found"
             )
         
+        # Handle case where org_id is None - deactivate currently active organization
+        if org_id is None:
+            # Find currently active organization membership
+            active_membership_query = select(OrganizationMember).where(
+                and_(
+                    OrganizationMember.user_id == user_id,
+                    OrganizationMember.is_active == True
+                )
+            )
+            active_membership_result = await db.execute(active_membership_query)
+            active_membership = active_membership_result.scalars().first()
+            
+            if active_membership:
+                # Deactivate the currently active organization
+                deactivate_query = update(OrganizationMember).where(
+                    and_(
+                        OrganizationMember.user_id == user_id,
+                        OrganizationMember.is_active == True
+                    )
+                ).values(is_active=False)
+                
+                await db.execute(deactivate_query)
+                await db.commit()
+                
+                # Issue new JWT token without active org info
+                new_access_token, expires = await create_access_token(
+                    data={"sub": str(user_id), "verified": user.is_email_verified},
+                    db=db
+                )
+                
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="Active organization deactivated successfully",
+                data={
+                    "user_id": user_id,
+                    "org_uq_id": "no-org",
+                    "org_id": None,
+                    "org_name": "No Organization",
+                    "org_type": "no-org",
+                    "role": "viewer", # Default role when no org is active
+                    # Return new token so frontend can update it immediately
+                    "access_token": new_access_token,
+                    "expires_at": int(expires.timestamp())
+                }
+            )
+
         # Check if organization exists
         org_query = select(Organization).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
@@ -129,9 +177,19 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    profile_data = SetActiveOrgForm(
+    
+    # Test deactivating active organization
+    profile_data_deactivate = SetActiveOrgForm(
+        user_id=1,
+        org_id=None  # Deactivate active organization
+    )
+    result = test_handler(handler, profile_data_deactivate, stage='dev')
+    print("Deactivate result:", result)
+    
+    # Test setting active organization
+    profile_data_activate = SetActiveOrgForm(
         user_id=1,
         org_id=1  # Example organization ID
     )
-    result = test_handler(handler, profile_data, stage='dev')
-    print(result)
+    result = test_handler(handler, profile_data_activate, stage='dev')
+    print("Activate result:", result)
