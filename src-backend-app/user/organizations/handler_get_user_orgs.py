@@ -77,6 +77,16 @@ async def handler(form: GetUserOrgsForm, db: DBSession):
         orgs_with_roles = result.all()
         
         # Format response
+        no_org = {
+            "id": None,
+            "name": "No Organization",
+            "org_type": "no-org",
+            "org_uq_id": "no-org",
+            "description": "No Organization",
+            "website": None,
+            "logo_url": None,
+            "role": "viewer" # Default role when no org is active
+        }
         orgs_data = [
             {
                 "id": org.id,
@@ -94,7 +104,7 @@ async def handler(form: GetUserOrgsForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="User organizations retrieved successfully",
             data={
-                "orgs": orgs_data
+                "orgs": [no_org, *orgs_data]
             }
         )
         
