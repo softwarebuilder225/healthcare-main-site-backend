@@ -1,0 +1,380 @@
+import logging
+from typing import Dict, List, Optional, Tuple
+from datetime import datetime, timezone
+from collections import defaultdict
+from fastapi import HTTPException, status
+from sqlalchemy.orm import selectinload
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.future import select
+
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.operations.pipelines import (
+    KitsaOperationsPipelineDefinition, 
+    KitsaPipelineParameter, 
+    KitsaOperationsPipelineRun,
+    KitsaOperationsPipelineRunDetail,
+    PipelineRunStatus,
+    PipelineStageStatus
+)
+from common.sqlalchemy_models.user.user import User
+from common.utils.config_settings import get_settings
+from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
+
+from ..definitions.handler_pipeline_start import get_pipeline_sm_parameter_mapping
+from ..forms import PipelineRerunForm
+
+logger = logging.getLogger(__name__)
+
+
+async def handler_rerun_pipeline(
+    run_id: int,
+    payload: PipelineRerunForm,
+    db: DBSession,
+    user_id: Optional[int] = None
+):
+    ecs_helper = ECSFargateHelper()
+
+    try:
+        # Step 1: Fetch and validate existing pipeline run with details
+        pipeline_run_result = await db.execute(
+            select(KitsaOperationsPipelineRun)
+            .options(selectinload(KitsaOperationsPipelineRun.run_details))
+            .where(KitsaOperationsPipelineRun.id == run_id)
+        )
+        pipeline_run = pipeline_run_result.scalar_one_or_none()
+
+        if not pipeline_run:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f'Pipeline run with id {run_id} not found'
+            )
+
+        # Step 2: Fetch the pipeline definition
+        pipeline_result = await db.execute(
+            select(KitsaOperationsPipelineDefinition)
+            .options(
+                selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
+                selectinload(KitsaOperationsPipelineDefinition.parameters)
+            )
+            .where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_run.pipeline_id)
+        )
+        pipeline_definition = pipeline_result.scalar_one_or_none()
+
+        if not pipeline_definition:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f'Pipeline definition for run {run_id} not found'
+            )
+
+        # Step 3: Validate stages belong to the pipeline
+        valid_stage_ids = {stage.id: stage.stage_id for stage in pipeline_definition.stage_definitions}
+        existing_stage_details = {detail.pipeline_stage_id: detail for detail in pipeline_run.run_details}
+        
+        if payload.stages:
+            invalid_stages = set(payload.stages) - set(valid_stage_ids.keys())
+            if invalid_stages:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f'Invalid stages for pipeline {pipeline_run.pipeline_id}: {list(invalid_stages)}'
+                )
+            selected_stage_ids = payload.stages
+        else:
+            # If no stages specified, use all existing stages from the original run
+            selected_stage_ids = list(existing_stage_details.keys())
+
+        # Step 4: Handle parameters - merge with existing run parameters
+        valid_parameter_names = {param.id: param.name for param in pipeline_definition.parameters}
+        
+        # Start with existing run's parameter configuration
+        existing_payload = pipeline_run.run_config.get('payload', {})
+        
+        # Validate new parameters
+        if payload.parameters:
+            provided_parameter_ids = set([item.parameter_id for item in payload.parameters])
+            invalid_parameters = provided_parameter_ids - set(valid_parameter_names.keys())
+            if invalid_parameters:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f'Invalid parameters for pipeline {pipeline_run.pipeline_id}: {list(invalid_parameters)}'
+                )
+
+        # Build updated parameter configuration
+        parameters_result = await db.execute(
+            select(KitsaPipelineParameter)
+            .options(selectinload(KitsaPipelineParameter.associations))
+            .where(KitsaPipelineParameter.pipeline_id == pipeline_run.pipeline_id)
+        )
+        parameters = parameters_result.scalars().all()
+        parameters_dict: Dict[int, Tuple[str, List[int]]] = {
+            param.id: (param.name, [item.stage_id for item in param.associations]) 
+            for param in parameters
+        }
+
+        # Start with existing configuration and apply updates
+        run_config = defaultdict(dict)
+        for stage_key, stage_params in existing_payload.items():
+            run_config[stage_key] = stage_params.copy()
+
+        # Apply parameter updates
+        for parameter in payload.parameters:
+            param_name, param_stages = parameters_dict[parameter.parameter_id]
+            for stage_pk in param_stages:
+                stage_key = valid_stage_ids[stage_pk]
+                if stage_key not in run_config:
+                    run_config[stage_key] = {}
+
+                if param_name in run_config[stage_key]:
+                    logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
+                run_config[stage_key][param_name] = parameter.parameter_value
+
+        # Step 5: Update existing pipeline run record
+        current_time = datetime.now(timezone.utc)
+
+        # Reset and update pipeline run for rerun
+        pipeline_run.status = PipelineRunStatus.INITIATED
+        pipeline_run.started_at = current_time
+        pipeline_run.completed_at = None
+        pipeline_run.error_details = None
+        pipeline_run.run_count += 1
+        pipeline_run.updated_by = user_id
+        
+        # Update run configuration
+        pipeline_run.run_config.update({
+            'resource_config': {
+                'cpu': payload.resource_config.cpu,
+                'memory': payload.resource_config.memory
+            },
+            'payload': dict(run_config),
+            'selected_stages': [valid_stage_ids[stage_id] for stage_id in selected_stage_ids],
+            'last_rerun_at': current_time.isoformat(),
+            'rerun_by': user_id
+        })
+
+        # Update notification and metadata settings if provided
+        if payload.notify_on_failure is not None:
+            pipeline_run.notify_on_failure = payload.notify_on_failure
+        if payload.notify_on_success is not None:
+            pipeline_run.notify_on_success = payload.notify_on_success
+        if payload.tags:
+            # Merge new tags with existing ones, avoiding duplicates
+            existing_tags = set(pipeline_run.tags or [])
+            new_tags = set(payload.tags)
+            pipeline_run.tags = list(existing_tags.union(new_tags))
+        if payload.notes:
+            pipeline_run.notes = f"{pipeline_run.notes or ''}\n[Rerun #{pipeline_run.run_count}] {payload.notes}".strip()
+
+        # Step 6: Update existing pipeline run detail records for selected stages
+        selected_stages = [
+            stage for stage in pipeline_definition.stage_definitions 
+            if stage.id in selected_stage_ids
+        ]
+
+        # Sort by display order to maintain execution sequence
+        selected_stages.sort(key=lambda x: x.display_order)
+
+        stage_details_to_run = []
+        
+        # Reset status for all existing stage details first
+        for stage_detail in pipeline_run.run_details:
+            stage_detail.stage_status = PipelineStageStatus.SKIPPED
+            stage_detail.started_at = None
+            stage_detail.completed_at = None
+            stage_detail.updated_by = user_id
+
+        # Update selected stages for execution
+        for order, stage in enumerate(selected_stages, 1):
+            existing_detail = existing_stage_details.get(stage.id)
+            
+            if existing_detail:
+                # Update existing stage detail
+                existing_detail.stage_status = PipelineStageStatus.PENDING
+                existing_detail.stage_order = order
+                existing_detail.started_at = None
+                existing_detail.completed_at = None
+                existing_detail.run_count += 1
+                existing_detail.updated_by = user_id
+                
+                # Merge stage run config with updated parameters
+                stage_run_config = stage.stage_run_config.copy()
+                stage_run_config.update(run_config[stage.stage_id])
+                existing_detail.stage_run_config = stage_run_config
+                
+                stage_details_to_run.append(existing_detail)
+            else:
+                # Create new stage detail if it doesn't exist (edge case)
+                stage_run_config = stage.stage_run_config.copy()
+                stage_run_config.update(run_config[stage.stage_id])
+
+                new_detail = KitsaOperationsPipelineRunDetail(
+                    run_id=pipeline_run.id,
+                    pipeline_stage_id=stage.id,
+                    pipeline_stage_key=stage.stage_id,
+                    pipeline_stage_name=stage.stage_name,
+                    stage_status=PipelineStageStatus.PENDING,
+                    stage_order=order,
+                    stage_run_config=stage_run_config,
+                    details=stage.details.copy(),
+                    run_count=1,
+                    notes=stage.notes,
+                    created_by=user_id,
+                    updated_by=user_id
+                )
+
+                stage_details_to_run.append(new_detail)
+                db.add(new_detail)
+
+        # Step 7: Commit the transaction
+        await db.commit()
+
+        # Step 8: Initialize ECS Fargate task execution
+        try:
+            # Get the parameter store path for this pipeline
+            parameter_mapping = get_pipeline_sm_parameter_mapping()
+            parameter_store_path = parameter_mapping.get(pipeline_run.pipeline_id)
+            
+            if not parameter_store_path:
+                logger.error(f"No parameter store path found for pipeline {pipeline_run.pipeline_id}. Pipeline rerun failed.")
+                pipeline_run.status = PipelineRunStatus.FAILED
+                pipeline_run.run_summary.update({
+                    "message": "Pipeline rerun failed - no ECS task configuration found",
+                    "requires_manual_execution": True,
+                    "rerun_attempt": pipeline_run.run_count
+                })
+                await db.commit()
+            else:
+                # Retrieve task definition info from parameter store
+                cluster_info = await ecs_helper.get_cluster_info(parameter_store_path)
+
+                if pipeline_run.pipeline_id not in cluster_info.tasks:
+                    logger.error(f'Unregistered task found: {pipeline_run.pipeline_id}')
+                    pipeline_run.status = PipelineRunStatus.FAILED
+                    pipeline_run.run_summary.update({
+                        "message": f'Unregistered task found: {pipeline_run.pipeline_id}',
+                        "requires_manual_execution": True,
+                        "rerun_attempt": pipeline_run.run_count
+                    })
+                    await db.commit()
+                else:
+                    task_definition_info = cluster_info.tasks[pipeline_run.pipeline_id]
+                    
+                    # Create Fargate task request
+                    fargate_request = FargateTaskRequest(
+                        cluster_name=cluster_info.name,
+                        pipeline_id=pipeline_run.pipeline_id,
+                        cpu=payload.resource_config.cpu,
+                        memory=payload.resource_config.memory,
+                        stages=[stage.pipeline_stage_key for stage in stage_details_to_run],
+                        run_id=pipeline_run.id,
+                        task_definition_info=task_definition_info,
+                        run_config=pipeline_run.run_config
+                    )
+
+                    # Start the Fargate task
+                    task_arn = await ecs_helper.start_fargate_task(fargate_request)
+
+                    # Update pipeline run with task information and status
+                    pipeline_run.status = PipelineRunStatus.QUEUED
+                    pipeline_run.run_summary.update({
+                        "ecs_task_arn": task_arn,
+                        "task_definition_arn": task_definition_info.task_definition_arn,
+                        "container_name": task_definition_info.container_name,
+                        "started_by_api": True,
+                        "rerun_task_started": True,
+                        "rerun_attempt": pipeline_run.run_count
+                    })
+
+                    # Update the first stage to queued status
+                    if stage_details_to_run:
+                        stage_details_to_run[0].stage_status = PipelineStageStatus.QUEUED
+                    
+                    await db.commit()
+
+                    logger.info(f"Fargate task started successfully for pipeline rerun {pipeline_run.id} (attempt #{pipeline_run.run_count}): {task_arn}")
+
+        except ValueError as e:
+            # Handle parameter store or validation errors
+            logger.error(f"Configuration error starting Fargate task for rerun: {str(e)}")
+            pipeline_run.status = PipelineRunStatus.FAILED
+            pipeline_run.error_details = {
+                "error_type": "configuration_error",
+                "error_message": str(e),
+                "failed_at": "rerun_task_startup",
+                "rerun_attempt": pipeline_run.run_count
+            }
+            pipeline_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+            
+        except Exception as e:
+            # Handle unexpected errors in task execution
+            logger.error(f"Unexpected error starting Fargate task for rerun: {str(e)}")
+            pipeline_run.status = PipelineRunStatus.FAILED
+            pipeline_run.error_details = {
+                "error_type": "execution_error", 
+                "error_message": str(e),
+                "failed_at": "rerun_task_startup",
+                "rerun_attempt": pipeline_run.run_count
+            }
+            pipeline_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+
+        logger.info(
+            f"Pipeline rerun processed successfully: run_id={pipeline_run.id}, "
+            f"pipeline_id={pipeline_run.pipeline_id}, attempt={pipeline_run.run_count}, "
+            f"stages={len(stage_details_to_run)}, status={pipeline_run.status.value}, user_id={user_id}"
+        )
+
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Pipeline rerun initiated successfully",
+            data={
+                "run_id": pipeline_run.id,  # Same run ID
+                "pipeline_id": pipeline_run.pipeline_id,
+                "pipeline_name": pipeline_run.pipeline_name,
+                "status": pipeline_run.status.value,
+                "started_at": pipeline_run.started_at.isoformat(),
+                "run_count": pipeline_run.run_count,  # Incremented count
+                "stages_count": len(stage_details_to_run),
+                "ecs_task_arn": pipeline_run.run_summary.get("ecs_task_arn") if pipeline_run.run_summary else None,
+                "stages": [
+                    {
+                        "stage_id": detail.pipeline_stage_key,
+                        "stage_name": detail.pipeline_stage_name,
+                        "order": detail.stage_order,
+                        "status": detail.stage_status.value
+                    }
+                    for detail in stage_details_to_run
+                ],
+                "rerun_info": {
+                    "is_rerun": True,
+                    "attempt_number": pipeline_run.run_count,
+                    "previous_attempts": len(pipeline_run.run_summary.get('rerun_history', [])),
+                    "resource_config": {
+                        "cpu": payload.resource_config.cpu,
+                        "memory": payload.resource_config.memory
+                    },
+                    "updated_parameters_count": len(payload.parameters),
+                    "selected_stages_count": len(selected_stage_ids),
+                    "total_available_stages": len(valid_stage_ids)
+                },
+                "error_details": pipeline_run.error_details
+            }
+        )
+
+    except HTTPException:
+        # Re-raise HTTP exceptions as-is
+        raise
+    except SQLAlchemyError as e:
+        logger.error(f"Database error in pipeline rerun: {str(e)}")
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error occurred while processing pipeline rerun"
+        )
+    except Exception as e:
+        logger.error(f"Unexpected error in pipeline rerun: {str(e)}")
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while processing pipeline rerun"
+        )

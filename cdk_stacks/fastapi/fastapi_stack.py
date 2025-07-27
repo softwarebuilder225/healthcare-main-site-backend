@@ -142,10 +142,38 @@ class fastapi_stack(Stack):
             resources = ["*"]
         )
 
+        policy_ecs_access = _iam.PolicyStatement(
+            actions=[
+                "ecs:RunTask",
+                "ecs:DescribeTasks",
+                "ecs:ListTasks",
+                "ecs:DescribeTaskDefinition",
+                "ecr:GetAuthorizationToken",
+                "ecr:BatchGetImage",
+                "ecr:GetRepositoryPolicy"
+            ],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f'arn:aws:ecs:{env_region}:{env_account}:task-definition/*',  # ECS task definition
+                f'arn:aws:ecr:{env_region}:{env_account}:repository/*'  # ECR repository
+            ]
+        )
+        policy_iam_pass_role_access = _iam.PolicyStatement(
+            actions=[
+                "iam:PassRole"
+            ],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f'arn:aws:iam::{env_account}:role/kitsa-*'
+            ]
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
