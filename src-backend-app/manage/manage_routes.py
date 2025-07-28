@@ -1,281 +1,104 @@
-from fastapi import APIRouter, Path, Query, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Query, Depends
 from typing import Dict, Any, List, Optional, Annotated
-import json
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_optional_user_id
-from common.models.api_models   import StandardResponse, ResponseStatus
-from common.cache.redis_dependencies import RedisSession
+from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
 
 
 # Import handlers
-from sites.site_list.handler_map_site_list          import handler as handler_map_site_list, MapSiteListForm
-from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
-from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
-from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
+from manage.claim_site.handler_manage_claim_site_add import handler as add_claim_site_handler, AddClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_list import handler as list_claim_sites_handler, ListClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_delete import handler as delete_claim_site_handler, DeleteClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_approve import handler as update_claim_site_handler, UpdateClaimSiteForm
+
 
 # Create router with prefix and tag
-sites_router = APIRouter()
+manage_router = APIRouter()
 
-UserID = Annotated[int, Depends(get_optional_user_id)]
+UserID          = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+
+# -----------------------------------------
+# Claim Site Management
+# -----------------------------------------
+@manage_router.post("/claim-site/add")
+async def add_claim_site(
+    claim_site_data: AddClaimSiteForm,
+    db: DBSession
+):
+    """Create a new claim site request"""
+    return await add_claim_site_handler(claim_site_data, db)
 
 
-# Site List Tile Route - GET with path parameters
-@sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
-async def get_site_list_mvt(
-    user_id: UserID,
-    db: DBSession,
-    redis: RedisSession,
-    z: int = Path(..., ge=0, le=22), 
-    x: int = Path(..., ge=0), 
-    y: int = Path(..., ge=0),
-    nlq                     : Optional[str] = Query(None),
-    conditions              : Optional[str] = Query(None),
-    sponsors                : Optional[str] = Query(None),
-    recruit_status          : Optional[str] = Query(None),
-    study_phase             : Optional[str] = Query(None),
-    state                   : Optional[str] = Query(None),
-    city                    : Optional[str] = Query(None),
-    facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
-    nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
-    limit                   : Optional[int] = Query(500, ge=1, le=500)
+@manage_router.get("/claim-site/list")
+async def get_claim_sites(
+    db      : DBSession,
+    page    : int = Query(0, description="Page number (0-based)"),
+    limit   : int = Query(20, description="Max number of results"),
+    sort_by : str = Query("name", description="Sort field"),
+    sort_dir: str = Query("asc", description="Sort direction (asc/desc)")
 ):
     """
-    Get a vector tile for the requested map coordinates
+    Get claim sites for an organization with optional filtering
     
-    - **z**: Zoom level
-    - **x**: Tile X coordinate
-    - **y**: Tile Y coordinate
-    - **conditions**: Optional search query
-    - **sponsors**: Optional sponsor filter
-    - **recruit_status**: Optional trial recruitment status filter
-    - **state**: Optional state filter
-    - **city**: Optional city filter
-    - **facility_name**: Optional facility name filter (partial match)
-    - **nct_id**: Optional NCT ID filter (partial match)
-    - **limit**: Maximum number of results
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results to return
+    - **sort_by**: Field to sort by (name)
+    - **sort_dir**: Sort direction (asc/desc)
     """
-    # Create simple filters dict from query parameters
-    filters = {}
-    if nlq:
-        filters["nlq"] = nlq
-    if conditions:
-        filters["conditions"] = conditions
-    if sponsors:
-        filters["sponsors"] = sponsors
-    if recruit_status:
-        filters["recruit_status"] = recruit_status
-    if study_phase:
-        filters["study_phase"] = study_phase
-    if state:
-        filters["state"] = state
-    if city:
-        filters["city"] = city
-    if facility_name:
-        filters["facility_name"] = facility_name
-    if nct_id:
-        filters["nct_id"] = nct_id
-    if limit and limit != 10000:
-        filters["limit"] = limit
-        
-    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
-    return await handler_map_site_list(form, db, redis)
-
-# New GeoJSON Route
-@sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
-async def get_site_list_geojson(
-    user_id: UserID,
-    db: DBSession,
-    redis: RedisSession,
-    z: int = Path(..., ge=0, le=22), 
-    x: int = Path(..., ge=0), 
-    y: int = Path(..., ge=0),
-    nlq                     : Optional[str] = Query(None),
-    conditions              : Optional[str] = Query(None),
-    sponsors                : Optional[str] = Query(None),
-    recruit_status          : Optional[str] = Query(None),
-    study_phase             : Optional[str] = Query(None),
-    state                   : Optional[str] = Query(None),
-    city                    : Optional[str] = Query(None),
-    facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
-    nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
-    limit                   : Optional[int] = Query(500, ge=1, le=500)
-):
-    """
-    Get GeoJSON for the requested map coordinates
     
-    - **z**: Zoom level
-    - **x**: Tile X coordinate
-    - **y**: Tile Y coordinate
-    - **conditions**: Optional search query
-    - **sponsors**: Optional sponsor filter
-    - **recruit_status**: Optional trial recruitment status filter
-    - **state**: Optional state filter
-    - **city**: Optional city filter
-    - **facility_name**: Optional facility name filter (partial match)
-    - **nct_id**: Optional NCT ID filter (partial match)
-    - **limit**: Maximum number of results
-    """
-    # Create simple filters dict from query parameters
-    filters = {}
-    if nlq:
-        filters["nlq"] = nlq
-    if conditions:
-        filters["conditions"] = conditions
-    if sponsors:
-        filters["sponsors"] = sponsors
-    if recruit_status:
-        filters["recruit_status"] = recruit_status
-    if study_phase:
-        filters["study_phase"] = study_phase
-    if state:
-        filters["state"] = state
-    if city:
-        filters["city"] = city
-    if facility_name:
-        filters["facility_name"] = facility_name
-    if nct_id:
-        filters["nct_id"] = nct_id
-    if limit and limit != 10000:
-        filters["limit"] = limit
-        
-    form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
-    return await handler_map_site_list(form, db, redis)
-
-
-@sites_router.get("/site_list_table", summary="Get Paginated Site List")
-async def get_site_list_table(
-    user_id                 : UserID,
-    db                      : DBSession,
-    nlq                     : Optional[str] = Query(None, description="Natural language query for filtering sites"),
-    conditions              : Optional[List[str]] = Query(None, description="List of medical conditions to filter by"),
-    sponsors                : Optional[List[str]] = Query(None, description="List of sponsors to filter by"),
-    recruit_status          : Optional[str] = Query(None, description="Trial recruitment status to filter by"),
-    state                   : Optional[str] = Query(None, description="State/province to filter by"),
-    city                    : Optional[str] = Query(None, description="City to filter by"),
-    zip                     : Optional[str] = Query(None, description="ZIP/postal code to filter by"),
-    country                 : Optional[str] = Query(None, description="Country to filter by"),
-    facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
-    nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
-    page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
-    limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
-    sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
-    sort_dir                : Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
-    west                    : Optional[float] = Query(None, description="Western longitude boundary"),
-    south                   : Optional[float] = Query(None, description="Southern latitude boundary"),
-    east                    : Optional[float] = Query(None, description="Eastern longitude boundary"),
-    north                   : Optional[float] = Query(None, description="Northern latitude boundary")
-):
-    """
-    Get a paginated list of sites with filtering options.
-    
-    - **nlq**: Natural language query (e.g., "breast cancer trials from Pfizer")
-    - **conditions**: List of specific medical conditions
-    - **sponsors**: List of trial sponsors
-    - **recruit_status**: Recruitment status of the trial
-    - **state/city/zip/country**: Location filters
-    - **facility_name**: Filter by facility name (partial match)
-    - **nct_id**: Filter by NCT ID (partial match)
-    - **page/limit**: Pagination controls
-    - **sort_by/sort_dir**: Sorting controls
-    - **west/south/east/north**: Map bounds for geographic filtering
-    """
-    # Build filters from query parameters
-    filters = {}
-    if nlq:
-        filters["nlq"] = nlq
-    if conditions:
-        filters["conditions"] = conditions
-    if sponsors:
-        filters["sponsors"] = sponsors
-    if recruit_status:
-        filters["recruit_status"] = recruit_status
-    if state:
-        filters["state"] = state
-    if city:
-        filters["city"] = city
-    if zip:
-        filters["zip"] = zip
-    if country:
-        filters["country"] = country
-    if facility_name:
-        filters["facility_name"] = facility_name
-    if nct_id:
-        filters["nct_id"] = nct_id
-    
-    # Create bounds if all coordinates are provided
-    bounds = None
-    if all(coord is not None for coord in [west, south, east, north]):
-        bounds = (west, south, east, north)
-    
-    # Create the request form
-    form = SiteListForm(
-        user_id=user_id,
-        filters=filters if filters else None,
+    # Create the form object with the request parameters
+    form = ListClaimSiteForm(
         pagination={
             "page": page,
             "limit": limit,
             "sort_by": sort_by,
             "sort_dir": sort_dir
-        },
-        bounds=bounds
-    )
-    
-    # Call the handler
-    return await handler_site_list(form, db)
-
-
-# Featured Sites Route
-@sites_router.get("/featured_sites", summary="Get Featured Sites")
-async def get_featured_sites(
-    user_id         : UserID,
-    db              : DBSession,
-    feature_type    : Optional[str] = Query(None, description="Type of featured site (standard, spotlight, partner, etc.)"),
-    is_active       : Optional[bool] = Query(True, description="Whether to return only active featured sites"),
-    page            : int = Query(0, ge=0, description="Page number (0-indexed)"),
-    limit           : int = Query(10, ge=1, le=50, description="Number of results per page"),
-    sort_by         : Optional[str] = Query("display_order", description="Field to sort by"),
-    sort_dir        : Optional[str] = Query("asc", description="Sort direction (asc or desc)")
-):
-    """
-    Get a list of featured sites with optional filtering by feature type and active status.
-    
-    - **feature_type**: Optional filter for specific feature types (standard, spotlight, partner)
-    - **is_active**: Whether to return only active featured sites
-    - **page/limit**: Pagination controls
-    - **sort_by/sort_dir**: Sorting controls (defaults to display_order ascending)
-    """
-    # Create the request form
-    form = FeaturedSitesForm(
-        user_id=user_id,
-        feature_type=feature_type,
-        is_active=is_active,
-        pagination = {
-            "page"      : page,
-            "limit"     : limit,
-            "sort_by"   : sort_by,
-            "sort_dir"  : sort_dir
         }
     )
     
-    # Call the handler
-    return await handler_featured_sites(form, db)
+    return await list_claim_sites_handler(form, db)
 
 
-# Site Detail Route
-@sites_router.get("/detail", summary="Get Detailed Site Information")
-async def site_detail(
-    user_id: UserID,
-    db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
+@manage_router.put("/claim-site/update/{claim_site_id}")
+async def update_claim_site(
+    update_data: UpdateClaimSiteForm,
+    claim_site_id: int,
+    db: DBSession
 ):
     """
-    Get comprehensive information about a specific site including locations, capabilities,
-    staff, therapeutic areas, operational info, statistics, and clinical trials.
+    Update a claim site's information
     
-    - **profile_id**: The Profile ID of the site to retrieve detailed information for
+    - **claim_site_id**: Claim site ID to update
+    - **name**: Optional name to update
+    - **contact_email**: Optional contact email to update
+    - **contact_phone**: Optional contact phone to update
+    - **role**: Optional role to update
+    - **comment**: Optional comment to update
+    - **status**: Optional status to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
     """
-    request = SiteDetailRequest(profile_id=profile_id)
-    return await handler_site_detail(request, db)
+    update_data.claim_site_id = claim_site_id
+    
+    return await update_claim_site_handler(update_data, db)
+
+
+@manage_router.delete("/claim-site/delete/{claim_site_id}")
+async def delete_claim_site(
+    claim_site_id: int,
+    db: DBSession
+):
+    """
+    Delete a claim site by its ID
+    
+    - **claim_site_id**: Claim site ID to delete
+    """
+    
+    # Create the form object with the request parameters
+    form = DeleteClaimSiteForm(
+        claim_site_id=claim_site_id
+    )
+    
+    return await delete_claim_site_handler(form, db)
