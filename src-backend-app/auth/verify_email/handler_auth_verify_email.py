@@ -1,7 +1,7 @@
 import secrets
 import logging
 from fastapi            import HTTPException, status
-from pydantic           import BaseModel, EmailStr
+from pydantic           import BaseModel, EmailStr, field_validator
 from passlib.context    import CryptContext
 from typing             import Optional
 
@@ -9,7 +9,7 @@ from common.db.dependencies                 import DBSession
 
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.auth.jwt_utils                  import create_access_token
-from common.auth.auth_service               import verify_email_create_user, create_session
+from common.auth.auth_service               import validate_password, verify_email_create_user, create_session
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -21,19 +21,30 @@ class VerifyEmailRequest(BaseModel):
     email   : EmailStr
     token   : str
     password: Optional[str] = None
+    
+    @field_validator('password')
+    @classmethod
+    def validate_password_field(cls, v: str | None) -> str | None:
+        """Pydantic V2 field validator for password field"""
+        if v is not None:
+            # Remove leading/trailing whitespace
+            v = v.strip()
+            if v:  # Only validate if password is provided and not empty after strip
+                validate_password(v)
+        return v
 
 async def handler(verification_data: VerifyEmailRequest, db: DBSession):
     """
     Verify user's email with token
     """
     try:
-        # Verify email
         if verification_data.password:
+            hashed_password = pwd_context.hash(verification_data.password)
             user = await verify_email_create_user(
                 db=db,
                 email=verification_data.email,
                 token=verification_data.token,
-                password=pwd_context.hash(verification_data.password)
+                password=hashed_password
             )
         else:
             user = await verify_email_create_user(
