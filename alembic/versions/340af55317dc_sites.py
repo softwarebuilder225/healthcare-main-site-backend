@@ -59,6 +59,12 @@ def upgrade() -> None:
         schema='sites',
         create_type=False
     )
+
+    request_site_status = ENUM(
+        'new_request', 'in_review', 'approved', 'rejected',
+        name='requestsitestatus',
+        schema='sites'
+    )
     
     # Create therapeutic_areas table
     create_table_safely('therapeutic_areas',
@@ -428,6 +434,86 @@ def upgrade() -> None:
         schema='sites'
     )
 
+    # Create ClaimSiteRequest table
+    create_table_safely(
+        'claim_site_request',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('name', sa.String(255), nullable=False),
+            sa.Column('contact_email', sa.String(255), nullable=False),
+            sa.Column('contact_phone', sa.String(255), nullable=True),
+            sa.Column('role', sa.String(255), nullable=True),
+            sa.Column('comment', sa.String(500), nullable=True),
+            sa.Column('status', request_site_status, nullable=False, server_default='new_request'),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
+            sa.Column('notes', sa.Text(), nullable=True),
+            # Base columns (added by default)
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [],
+        schema='sites'
+    )
+
+    # Create RegisterSiteRequest table
+    create_table_safely(
+        'register_site_request',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('site_name', sa.String(255), nullable=False),
+            sa.Column('site_address', sa.String(255), nullable=False),
+            sa.Column('site_address2', sa.String(255), nullable=True),
+            sa.Column('site_city', sa.String(255), nullable=False),
+            sa.Column('site_state', sa.String(255), nullable=False),
+            sa.Column('site_zip_code', sa.String(255), nullable=False),
+            sa.Column('site_country', sa.String(255), nullable=False),
+            sa.Column('site_latitude', sa.Numeric(10, 6), nullable=True),
+            sa.Column('site_longitude', sa.Numeric(10, 6), nullable=True),
+            sa.Column('contact_name', sa.String(255), nullable=False),
+            sa.Column('contact_email', sa.String(255), nullable=False),
+            sa.Column('contact_phone', sa.String(255), nullable=True),
+            sa.Column('role', sa.String(255), nullable=True),
+            sa.Column('comment', sa.String(500), nullable=True),
+            sa.Column('status', request_site_status, nullable=False, server_default='new_request'),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default=sa.text("'{}'::text[]")),
+            sa.Column('notes', sa.Text(), nullable=True),
+            # Additional workflow columns
+            sa.Column('approved_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete='SET NULL'), nullable=True),
+            sa.Column('approved_at', sa.DateTime(timezone=True), nullable=True),
+            sa.Column('rejection_reason', sa.Text(), nullable=True),
+            # Base columns (added by default)
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [],
+        schema='sites'
+    )
+
+    create_table_safely(
+        'organization_site_association',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('org_id', sa.BigInteger(), sa.ForeignKey('users.organizations.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            # Unique constraint ensuring one organization-site combination
+            sa.UniqueConstraint('org_id', 'site_id', name='uq_organization_site_association'),
+        ],
+        schema='sites'
+    )
+
 
 def downgrade() -> None:
     # Drop tables in reverse order
@@ -445,4 +531,8 @@ def downgrade() -> None:
     op.drop_table('sites', schema='sites')
     op.drop_table('site_organizations', schema='sites')
     op.drop_table('therapeutic_areas', schema='sites')
-    
+    op.drop_table('organization_site_association', schema='sites')
+    op.drop_table('register_site_request', schema='sites')
+    op.drop_table('claim_site_request', schema='sites')
+
+    op.execute("DROP TYPE IF EXISTS sites.requestsitestatus")
