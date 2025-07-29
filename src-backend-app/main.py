@@ -14,6 +14,7 @@ from curation.curation_routes           import curation_router
 from trial_finder.trial_finder_routes   import trial_finder_router
 from pipelines.pipeline_routes          import pipelines_router
 from layers.layer_routes                import layer_router
+from manage.manage_routes               import manage_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -113,6 +114,7 @@ app.include_router(curation_router      , prefix="/curation"        , tags=["cur
 app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["trial_finder"])
 app.include_router(pipelines_router    , prefix="/pipelines"       , tags=["pipeline", "stage"])
 app.include_router(layer_router         , prefix="/layers"          , tags=["layers"])
+app.include_router(manage_router        , prefix="/manage"          , tags=["manage", "site", "register", "claim"])
 
 # Root endpoint
 @app.get("/")

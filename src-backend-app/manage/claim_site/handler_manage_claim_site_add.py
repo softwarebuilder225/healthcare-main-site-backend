@@ -2,9 +2,10 @@ import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.manage.claim_register_site import ClaimSiteRequest
+from common.db.dependencies                                 import DBSession
+from common.models.api_models                               import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.manage.claim_register_site    import ClaimSiteRequest
+from common.auth.email_service                              import EmailService
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -50,9 +51,11 @@ class ClaimSiteResponse(BaseModel):
     status                  : str
     tags                    : List[str]
     notes                   : Optional[str] = None
+    created_at              : str
+    updated_at              : str
 
 
-async def handler(form: AddClaimSiteForm, db: DBSession):
+async def handler(form: AddClaimSiteForm, db: DBSession, user_id: Optional[int] = None):
     try:
         # Create the claim site
         new_claim_site = ClaimSiteRequest(
@@ -63,7 +66,9 @@ async def handler(form: AddClaimSiteForm, db: DBSession):
             role                    = form.role,
             comment                 = form.comment,
             tags                    = form.tags or [],
-            notes                   = form.notes
+            notes                   = form.notes,
+            created_by              = user_id,
+            updated_by              = user_id
         )
         
         # Add to database
@@ -82,7 +87,24 @@ async def handler(form: AddClaimSiteForm, db: DBSession):
             comment         = new_claim_site.comment,
             status          = new_claim_site.status.value,
             tags            = new_claim_site.tags or [],
-            notes           = new_claim_site.notes
+            notes           = new_claim_site.notes,
+            created_at      = new_claim_site.created_at.isoformat(),
+            updated_at      = new_claim_site.updated_at.isoformat()
+        )
+        
+        # Send email to user
+        email_service = EmailService()
+        email_service.send_claim_site_email(
+            email=new_claim_site.contact_email,
+            claim_data={
+                'name': new_claim_site.name,
+                'contact_email': new_claim_site.contact_email,
+                'contact_phone': new_claim_site.contact_phone,
+                'role': new_claim_site.role,
+                'comment': new_claim_site.comment,
+                'status': new_claim_site.status.value,
+                'site_id': new_claim_site.site_id
+            }
         )
         
         return StandardResponse(
