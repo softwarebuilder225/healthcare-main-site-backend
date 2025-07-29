@@ -15,6 +15,7 @@ from sites.site_list.handler_map_site_list          import handler as handler_ma
 from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
 from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
+from sites.site_request.handler_site_register       import handler as handler_site_register, CreateSiteRegistrationForm
 
 # Create router with prefix and tag
 sites_router = APIRouter()
@@ -279,3 +280,18 @@ async def site_detail(
     """
     request = SiteDetailRequest(profile_id=profile_id)
     return await handler_site_detail(request, db)
+
+
+@sites_router.post("/register", summary="Register a New Site")
+async def register_site(
+    form: CreateSiteRegistrationForm,
+    db: DBSession,
+    user_id: UserID
+) -> StandardResponse:
+    """
+    Register a new site in the system.
+    
+    - **form**: The site registration form data
+    - **user_id**: ID of the user creating the request
+    """
+    return await handler_site_register(form, db, user_id)
