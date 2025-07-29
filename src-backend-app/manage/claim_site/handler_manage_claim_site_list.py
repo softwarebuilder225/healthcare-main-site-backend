@@ -1,4 +1,6 @@
+
 import logging
+from fastapi import Query
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, desc, asc
@@ -14,16 +16,18 @@ logging.basicConfig(level=logging.INFO)
 
 class ListClaimSiteForm(BaseModel):
     """Request model for retrieving a list of claim sites"""
+    name        : Optional[str] = Query(None, description="Filter by name (partial match)")
     pagination  : PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
     
     model_config = {
         "json_schema_extra": {
             "example": {
+                "name": "John Smith",
                 "pagination": {
                     "page": 0,
                     "limit": 20,
-                    "sort_by": "name",
-                    "sort_dir": "asc"
+                    "sort_by": "created_at",
+                    "sort_dir": "desc"
                 }
             }
         }
@@ -42,16 +46,23 @@ class ClaimSiteListItemResponse(BaseModel):
     status: str
     tags: List[str]
     notes: Optional[str] = None
+    created_at: str
+    updated_at: str
 
 
 async def handler(form: ListClaimSiteForm, db: DBSession):
     try:
         # Build base query
         query = select(ClaimSiteRequest)
-        
-        # Get total count for pagination
         count_query = select(func.count(ClaimSiteRequest.id))
         
+        # Apply name filter if provided
+        if form.name:
+            name_filter = ClaimSiteRequest.name.ilike(f"%{form.name}%")
+            query = query.where(name_filter)
+            count_query = count_query.where(name_filter)
+        
+        # Get total count for pagination
         total_result = await db.execute(count_query)
         total_claim_sites = total_result.scalar() or 0
         
@@ -59,7 +70,7 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
         offset = form.pagination.page * form.pagination.limit
         
         # Apply sorting
-        sort_column = getattr(ClaimSiteRequest, form.pagination.sort_by, ClaimSiteRequest.name)
+        sort_column = getattr(ClaimSiteRequest, form.pagination.sort_by, ClaimSiteRequest.created_at)
         if form.pagination.sort_dir.lower() == "desc":
             query = query.order_by(desc(sort_column))
         else:
@@ -86,12 +97,14 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                 status=claim_site.status.value,
                 tags=claim_site.tags or [],
                 notes=claim_site.notes,
+                created_at=claim_site.created_at.isoformat(),
+                updated_at=claim_site.updated_at.isoformat()
             )
             items.append(item)
         
         # Get pagination info
         pagination_info = get_pagination_dict(
-            total_items=total_claim_sites,
+            total_count=total_claim_sites,
             page=form.pagination.page,
             limit=form.pagination.limit
         )
