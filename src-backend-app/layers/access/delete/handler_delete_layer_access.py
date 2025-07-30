@@ -22,7 +22,7 @@ class AdminDeleteAccess(BaseModel):
     """Delete organization layer access request model"""
     user_id: int = Field(..., description="User ID making the request - Added by system")
     target_org_id: int = Field(..., description="Organisation id to delete access from")
-    target_layer_ids: List[int] = Field(..., description="List of layer ids to delete access from", min_length=1)
+    target_layer_ids: List[int] = Field(..., description="List of layer ids to delete access from", min_items=1)
     model_config = {
         "json_schema_extra": {
             "example": {

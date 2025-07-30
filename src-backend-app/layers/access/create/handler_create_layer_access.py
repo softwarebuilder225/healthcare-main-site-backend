@@ -22,7 +22,7 @@ class AdminCreateAccess(BaseModel):
     """Create organization layer access request model"""
     user_id: int = Field(..., description="User ID making the request - Added by system")
     target_org_id: int = Field(..., description="Organisation id to add access to")
-    target_layer_ids: List[int] = Field(..., description="List of layer ids to add access to", min_length=1)
+    target_layer_ids: List[int] = Field(..., description="List of layer ids to add access to", min_items=1)
     model_config = {
         "json_schema_extra": {
             "example": {
