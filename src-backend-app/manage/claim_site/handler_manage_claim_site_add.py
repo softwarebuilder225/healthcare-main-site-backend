@@ -1,6 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from common.db.dependencies                                 import DBSession
 from common.models.api_models                               import StandardResponse, ResponseStatus
@@ -57,6 +58,21 @@ class ClaimSiteResponse(BaseModel):
 
 async def handler(form: AddClaimSiteForm, db: DBSession, user_id: Optional[int] = None):
     try:
+        # Check if a claim already exists for this site_id and contact_email
+        existing_claim_query = select(ClaimSiteRequest).where(
+            ClaimSiteRequest.site_id == form.site_id,
+            ClaimSiteRequest.contact_email == form.contact_email
+        )
+        existing_claim_result = await db.execute(existing_claim_query)
+        existing_claim = existing_claim_result.scalar_one_or_none()
+        
+        if existing_claim:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="You already submitted site claim",
+                data=None
+            )
+        
         # Create the claim site
         new_claim_site = ClaimSiteRequest(
             site_id                 = form.site_id,
