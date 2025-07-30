@@ -43,15 +43,9 @@ class AdminFetchOrgLayers(BaseModel):
     }
 
 
-class OrganizationInfo(BaseModel):
-    """Organization information for layer access"""
-    org_id: int
-    org_uq_id: Optional[str] = None
-    org_name: Optional[str] = None
-    org_type: Optional[str] = None
 
 
-class LayerWithOrgsResponse(BaseModel):
+class LayerInfo(BaseModel):
     """Response model for a single layer with its organizations"""
     id: int
     layer_id: str
@@ -70,13 +64,21 @@ class LayerWithOrgsResponse(BaseModel):
     l3_name: Optional[str] = None
     l3_v_value: Optional[str] = None
     l3_v_label: Optional[str] = None
-    organizations: List[OrganizationInfo] = []
-    organization_count: int = 0
 
 
-class AdminLayersListResponse(BaseModel):
+class OrganizationWithLayersResponse(BaseModel):
+    """Organization information for layer access"""
+    org_id: int
+    org_uq_id: Optional[str] = None
+    org_name: Optional[str] = None
+    org_type: Optional[str] = None
+    layers: Optional[List[LayerInfo]] = None
+    layer_count: int = 0
+
+
+class AdminOrgLayersListResponse(BaseModel):
     """Complete response model for admin layers list"""
-    layers: List[LayerWithOrgsResponse]
+    orgs: List[OrganizationWithLayersResponse] 
     pagination: Dict[str, Any]
     filters: Optional[Dict[str, Any]] = None
 
@@ -99,78 +101,67 @@ def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
         # Otherwise get all active layers
         base_query = select(LayerList.id).where(LayerList.is_active == True)
     
-    # Apply is_public filter if specified
-    if filters and 'is_public' in filters:
-        base_query = base_query.where(LayerList.is_public == filters['is_public'])
+    # Apply additional filters if specified
+    if filters:
+        if 'is_public' in filters:
+            base_query = base_query.where(LayerList.is_public == filters['is_public'])
+        if 'layer_id' in filters:
+            base_query = base_query.where(LayerList.layer_id == filters['layer_id'])
     
     return base_query
 
 
-async def _format_layers_response(layers, pagination_dict, filters) -> AdminLayersListResponse:
+async def _format_layers_response(layers, pagination_dict, filters) -> AdminOrgLayersListResponse:
     
     # Group organizations by layer using defaultdict
-    layer_orgs_dict = defaultdict(list)
-    layers_dict = {}
+    org_layers_dict = defaultdict(list)
     
-    # First pass: collect unique layers and group organizations by layer
+    # First pass: group layers by organization
     for row in layers:
-        layer_id = row.id
-        
-        # Store layer info (only once per layer)
-        if layer_id not in layers_dict:
-            layers_dict[layer_id] = {
-                'id': row.id,
-                'layer_id': row.layer_id,
-                'name': row.name,
-                'is_active': row.is_active,
-                'is_public': row.is_public,
-                'l1_id': row.l1_id,
-                'l1_name': row.l1_name,
-                'l1_v_value': row.l1_v_value,
-                'l1_v_label': row.l1_v_label,
-                'l2_id': row.l2_id,
-                'l2_name': row.l2_name,
-                'l2_v_value': row.l2_v_value,
-                'l2_v_label': row.l2_v_label,
-                'l3_id': row.l3_id,
-                'l3_name': row.l3_name,
-                'l3_v_value': row.l3_v_value,
-                'l3_v_label': row.l3_v_label,
-            }
-        
-        # Add organization info if it exists
-        if row.org_id is not None:
-            org_info = OrganizationInfo(
-                org_id=row.org_id,
-                org_uq_id=row.org_uq_id,
-                org_name=row.org_name,
-                org_type=row.org_type
-            )
-            layer_orgs_dict[layer_id].append(org_info)
+        org_layers_dict[row.org_id].append(row)
     
-    # Second pass: create LayerWithOrgsResponse objects
-    layer_responses = []
-    
-    for layer_id, layer_data in layers_dict.items():
-        organizations = layer_orgs_dict[layer_id]
-        
-        layer_response = LayerWithOrgsResponse(
-            **layer_data,
-            organizations=organizations,
-            organization_count=len(organizations)
+# Second pass: create OrgLayerResponse objects
+    org_layers: Dict[int, OrganizationWithLayersResponse] = {}
+    for org_id, org_layer_list in org_layers_dict.items():
+        first_layer = org_layer_list[0]  # Get org info from first layer
+        layers_in_org : List[LayerInfo] = [
+            LayerInfo(
+                id=layer.id,
+                layer_id=layer.layer_id,
+                name=layer.name,
+                is_active=layer.is_active,
+                is_public=layer.is_public,
+                l1_id=layer.l1_id,
+                l1_name=layer.l1_name,
+                l1_v_value=layer.l1_v_value,
+                l1_v_label=layer.l1_v_label,
+                l2_id=layer.l2_id,
+                l2_name=layer.l2_name,
+                l2_v_value=layer.l2_v_value,
+                l2_v_label=layer.l2_v_label,
+                l3_id=layer.l3_id,
+                l3_name=layer.l3_name,
+                l3_v_value=layer.l3_v_value,
+                l3_v_label=layer.l3_v_label
+            ) for layer in org_layer_list
+        ]
+        if org_id is None:
+            org_id = 0
+        org_layers[org_id] = OrganizationWithLayersResponse(
+            org_id=org_id,
+            org_uq_id=first_layer.org_uq_id,
+            org_name=first_layer.org_name,
+            org_type=first_layer.org_type,
+            layers=layers_in_org,
+            layer_count=len(layers_in_org)
         )
-        
-        layer_responses.append(layer_response)
-        
-    
-    # Sort layers by name for consistent output
-    layer_responses.sort(key=lambda x: x.name)
-    
-    return AdminLayersListResponse(
-        layers=layer_responses,
+    return AdminOrgLayersListResponse(
+        orgs=list(org_layers.values()),
         pagination=pagination_dict,
         filters=filters
     )
+
+ 
 
 
 async def handler(form: AdminFetchOrgLayers, db: DBSession):
@@ -232,8 +223,8 @@ async def handler(form: AdminFetchOrgLayers, db: DBSession):
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="No layers found matching the filters.",
-                data=AdminLayersListResponse(
-                    layers=[],
+                data=AdminOrgLayersListResponse(
+                    orgs=[],
                     pagination=pagination_dict,
                     filters=filters
                 ).model_dump()
@@ -294,7 +285,7 @@ async def handler(form: AdminFetchOrgLayers, db: DBSession):
         # Format the response
         response = await _format_layers_response(layers, pagination_dict, filters)
 
-        # Return clean JSON response using model_dump()
+        # # Return clean JSON response using model_dump()
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Layers retrieved successfully",
@@ -324,7 +315,8 @@ if __name__ == "__main__":
         },
         filters={
             # "org_id": 1,  # Only show layers that organization 1 has access to
-            "is_public": True  # Only show private layers
+            # "is_public": True , # Only show private layers
+            # 'layer_id': 'us_county_demographics_layer'  # Only show specific layer
         }
     )
     result = test_handler(handler, request, stage='dev')

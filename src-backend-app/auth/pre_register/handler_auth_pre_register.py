@@ -9,7 +9,7 @@ from passlib.context import CryptContext
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.auth_service import get_user_by_email, create_verification_token
+from common.auth.auth_service import validate_password, get_user_by_email, create_verification_token
 from common.auth.email_service import EmailService
 
 
@@ -30,6 +30,22 @@ class PreRegisterRequest(BaseModel):
     @classmethod  # This is required for field_validator
     def normalize_email_field(cls, v):
         return v.lower() if v else v
+    
+    @field_validator('password')
+    @classmethod
+    def validate_password_field(cls, v: str) -> str:
+        """Validate password according to security requirements"""
+        if v:
+            # Strip whitespace and validate
+            v = v.strip()
+            if v:
+                validate_password(v)
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Password cannot be empty"
+                )
+        return v
 
 
 async def handler(user_data: PreRegisterRequest, db: DBSession):
@@ -37,7 +53,6 @@ async def handler(user_data: PreRegisterRequest, db: DBSession):
     First step of registration - verify email ownership
     """
     try:
-
         # Check if email is already in use by a verified account
         db_user = await get_user_by_email(db, email=user_data.email)
         if db_user and db_user.email_verified_dt:
