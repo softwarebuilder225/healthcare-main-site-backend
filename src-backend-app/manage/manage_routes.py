@@ -1,13 +1,22 @@
-from fastapi import APIRouter, Path, Query, Depends
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Query, Depends
 from typing import Dict, Any, List, Optional, Annotated
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_optional_user_id
+from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
+from common.models.api_models   import StandardResponse, ResponseStatus
 
 
-from manage.register_site.handler_manage_register_site_list     import handler as handler_manage_register_site_list, SiteRegistrationListFiltersForm
+
+# Import handlers
+from manage.claim_site.handler_manage_claim_site_add import handler as add_claim_site_handler, AddClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_list import handler as list_claim_sites_handler, ListClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_delete import handler as delete_claim_site_handler, DeleteClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_update import handler as update_claim_site_handler, UpdateClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_approve import handler as approve_claim_site_handler, ApproveClaimSiteForm
+
+from manage.register_site.handler_manage_register_site_add      import handler as handler_site_register, CreateSiteRegistrationForm
+from manage.register_site.handler_manage_register_site_list     import handler as handler_manage_register_site_list, ListRegisterSiteForm
 from manage.register_site.handler_manage_register_site_approve  import (
     approve_handler as handler_manage_register_site_approve,
     reject_handler as handler_manage_register_site_reject
@@ -18,21 +27,203 @@ from manage.register_site.forms import SiteRegistrationApproveForm
 # Create router with prefix and tag
 manage_router = APIRouter()
 
-UserID = Annotated[int, Depends(get_optional_user_id)]
+UserID          = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+
+# -----------------------------------------
+# Claim Site Management
+# -----------------------------------------
+@manage_router.post("/claim-site/add")
+async def add_claim_site(
+    claim_site_data: AddClaimSiteForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """Create a new claim site request"""
+    # Set the user_id in the form
+    claim_site_data.user_id = user_id
+    return await add_claim_site_handler(claim_site_data, db)
+
+
+@manage_router.get("/claim-site/list")
+async def get_claim_sites(
+    db      : DBSession,
+    name    : Optional[str] = Query(None, description="Filter by name (partial match)"),
+    status  : Optional[str] = Query(None, description="Filter by status (new_request, in_review, approved, rejected)"),
+    tags    : Optional[List[str]] = Query(None, description="Filter by tags (must contain all specified tags)"),
+    notes   : Optional[str] = Query(None, description="Filter by notes (partial match)"),
+    page    : int = Query(0, description="Page number (0-based)"),
+    limit   : int = Query(20, description="Max number of results"),
+    sort_by : str = Query("created_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+):
+    """
+    Get claim sites with optional filtering
+    
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results to return
+    - **sort_by**: Field to sort by (name, created_at, status, etc.)
+    - **sort_dir**: Sort direction (asc/desc)
+    - **name**: Filter by name (partial match)
+    - **status**: Filter by status (new_request, in_review, approved, rejected)
+    - **tags**: Filter by tags (must contain all specified tags)
+    - **notes**: Filter by notes (partial match)
+    """
+    
+    # Create the form object with the request parameters
+    form = ListClaimSiteForm(
+        name=name,
+        status=status,
+        tags=tags,
+        notes=notes,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    
+    return await list_claim_sites_handler(form, db)
+
+
+@manage_router.put("/claim-site/update/{claim_site_id}")
+async def update_claim_site(
+    update_data: UpdateClaimSiteForm,
+    claim_site_id: int,
+    db: DBSession
+):
+    """
+    Update a claim site's information
+    
+    - **claim_site_id**: Claim site ID to update
+    - **name**: Optional name to update
+    - **contact_email**: Optional contact email to update
+    - **contact_phone**: Optional contact phone to update
+    - **role**: Optional role to update
+    - **comment**: Optional comment to update
+    - **status**: Optional status to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
+    """
+    update_data.claim_site_id = claim_site_id
+    
+    return await update_claim_site_handler(update_data, db)
+
+
+@manage_router.put("/claim-site/approve/{claim_site_id}")
+async def approve_claim_site(
+    update_data: ApproveClaimSiteForm,
+    claim_site_id: int,
+    db: DBSession
+):
+    """
+    Approve claim site
+    
+    - **claim_site_id**: Claim site ID to approve
+    """
+    update_data.claim_site_id = claim_site_id
+    
+    return await approve_claim_site_handler(update_data, db)
+
+
+@manage_router.delete("/claim-site/delete/{claim_site_id}")
+async def delete_claim_site(
+    claim_site_id: int,
+    db: DBSession
+):
+    """
+    Delete a claim site by its ID
+    
+    - **claim_site_id**: Claim site ID to delete
+    """
+    
+    # Create the form object with the request parameters
+    form = DeleteClaimSiteForm(
+        claim_site_id=claim_site_id
+    )
+    
+    return await delete_claim_site_handler(form, db)
+
+# -----------------------------------------
+# Register Site Management
+# -----------------------------------------
+
+@manage_router.post("/register", summary="Register a New Site")
+async def register_site(
+    form: CreateSiteRegistrationForm,
+    user_id: UserID,
+    db: DBSession
+) -> StandardResponse:
+    """
+    Register a new site in the system.
+    
+    - **form**: The site registration form data
+    - **user_id**: ID of the user creating the request
+    """
+    # Set the user_id in the form
+    form.user_id = user_id
+    return await handler_site_register(form, db)
 
 
 @manage_router.get("/sites/registers", summary="Get Site Registration Requests")
 async def get_site_registration_requests(
-    user_id: UserID,
-    db: DBSession,
-    filters: SiteRegistrationListFiltersForm = Depends(SiteRegistrationListFiltersForm)
+    db              : DBSession,
+    site_name       : Optional[str] = Query(None, description="Filter by site name (partial match)"),
+    contact_email   : Optional[str] = Query(None, description="Filter by contact email (partial match)"),
+    contact_name    : Optional[str] = Query(None, description="Filter by contact name (partial match)"),
+    site_city       : Optional[str] = Query(None, description="Filter by site city (partial match)"),
+    site_state      : Optional[str] = Query(None, description="Filter by site state (partial match)"),
+    site_country    : Optional[str] = Query(None, description="Filter by site country (partial match)"),
+    status          : Optional[str] = Query(None, description="Filter by status (new_request, in_review, approved, rejected)"),
+    tags            : Optional[List[str]] = Query(None, description="Filter by tags (must contain all specified tags)"),
+    notes           : Optional[str] = Query(None, description="Filter by notes (partial match)"),
+    search_query    : Optional[str] = Query(None, description="Search across multiple fields"),
+    page            : int = Query(0, description="Page number (0-based)"),
+    limit           : int = Query(20, description="Max number of results"),
+    sort_by         : str = Query("created_at", description="Sort field"),
+    sort_dir        : str = Query("desc", description="Sort direction (asc/desc)")
 ):
     """
     Get a paginated list of site registration requests with filtering options.
     
-    - **filters**: Query parameters for filtering, pagination, and sorting
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results to return
+    - **sort_by**: Field to sort by (site_name, created_at, status, etc.)
+    - **sort_dir**: Sort direction (asc/desc)
+    - **site_name**: Filter by site name (partial match)
+    - **contact_email**: Filter by contact email (partial match)
+    - **contact_name**: Filter by contact name (partial match)
+    - **site_city**: Filter by site city (partial match)
+    - **site_state**: Filter by site state (partial match)
+    - **site_country**: Filter by site country (partial match)
+    - **status**: Filter by status (new_request, in_review, approved, rejected)
+    - **tags**: Filter by tags (must contain all specified tags)
+    - **notes**: Filter by notes (partial match)
+    - **search_query**: Search across multiple fields
     """
-    return await handler_manage_register_site_list(filters, db)
+    
+    # Create the form object with the request parameters
+    form = ListRegisterSiteForm(
+        site_name=site_name,
+        contact_email=contact_email,
+        contact_name=contact_name,
+        site_city=site_city,
+        site_state=site_state,
+        site_country=site_country,
+        status=status,
+        tags=tags,
+        notes=notes,
+        search_query=search_query,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    
+    return await handler_manage_register_site_list(form, db)
 
 
 @manage_router.put("/sites/registers/{request_id}/approve", summary="Approve Site Registration Request")

@@ -6,7 +6,6 @@ import json
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_optional_user_id
-from common.models.api_models   import StandardResponse, ResponseStatus
 from common.cache.redis_dependencies import RedisSession
 
 
@@ -14,8 +13,8 @@ from common.cache.redis_dependencies import RedisSession
 from sites.site_list.handler_map_site_list          import handler as handler_map_site_list, MapSiteListForm
 from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
 from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
+from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
-from sites.site_request.handler_site_register       import handler as handler_site_register, CreateSiteRegistrationForm
 
 # Create router with prefix and tag
 sites_router = APIRouter()
@@ -268,7 +267,6 @@ async def get_featured_sites(
 # Site Detail Route
 @sites_router.get("/detail", summary="Get Detailed Site Information")
 async def site_detail(
-    user_id: UserID,
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
 ):
@@ -282,16 +280,15 @@ async def site_detail(
     return await handler_site_detail(request, db)
 
 
-@sites_router.post("/register", summary="Register a New Site")
-async def register_site(
-    form: CreateSiteRegistrationForm,
+@sites_router.get("/simplified_detail", summary="Get Simplified Site Information")
+async def site_simplified_detail(
     db: DBSession,
-    user_id: UserID
-) -> StandardResponse:
+    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
+):
     """
-    Register a new site in the system.
+    Get simplified information about a specific site including locations.
     
-    - **form**: The site registration form data
-    - **user_id**: ID of the user creating the request
+    - **profile_id**: The Profile ID of the site to retrieve simplified site information for
     """
-    return await handler_site_register(form, db, user_id)
+    request = SiteSimplifiedDetailRequest(profile_id=profile_id)
+    return await handler_site_simplified_detail(request, db)
