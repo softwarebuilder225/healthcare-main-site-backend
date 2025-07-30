@@ -8,13 +8,14 @@ from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.saved_sites import UserSavedSite, SavedSiteTag, SavedSiteGroup
+from common.sqlalchemy_models.user.saved_sites import UserSavedSite
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.utils.pagination import get_pagination_dict
 from common.utils.site_filter_processor import SiteFilterProcessor
 
 # Set up logging
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class GetSavedSiteForm(BaseModel):
@@ -30,8 +31,6 @@ class GetSavedSiteForm(BaseModel):
                 "page": 0,
                 "limit": 20,
                 "filters": {
-                    "group_id": 123,
-                    "tag_ids": [456, 789],
                     "search": "cancer research",
                     # New trial-centric filters
                     "nlq": "find breast cancer trials from Pfizer",
@@ -84,49 +83,10 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
             sort_dir="desc",
             for_saved_sites=True
         )
-        
-        # Now we need to get the tags and groups for these saved sites
-        # Get the saved site IDs to fetch tags and groups
-        saved_site_ids = [site.saved_site_id for site in saved_sites]
-        
-        if saved_site_ids:
-            # Fetch tags for these saved sites
-            tags_query = select(UserSavedSite).options(
-                joinedload(UserSavedSite.tags),
-                joinedload(UserSavedSite.group)
-            ).where(UserSavedSite.id.in_(saved_site_ids))
-            
-            tags_result = await db.execute(tags_query)
-            saved_sites_with_tags = {
-                saved_site.id: saved_site 
-                for saved_site in tags_result.unique().scalars().all()
-            }
-        else:
-            saved_sites_with_tags = {}
-        
-        # Apply tag filtering post-query if needed (for complex tag logic)
-        if tag_ids := processed_filters.get("tag_ids"):
-            tag_ids_set = set(tag_ids)
-            filtered_sites = []
-            for site in saved_sites:
-                saved_site_with_tags = saved_sites_with_tags.get(site.saved_site_id)
-                if saved_site_with_tags and any(tag.id in tag_ids_set for tag in saved_site_with_tags.tags):
-                    filtered_sites.append(site)
-            saved_sites = filtered_sites
-            # Recalculate total count for tag filtering
-            all_saved_sites = await filter_processor.query_sites(
-                processed_filters={k: v for k, v in processed_filters.items() if k != "tag_ids"},
-                user_id=user_id,
-                for_saved_sites=True
-            )
-            total_count = sum(1 for site in all_saved_sites 
-                            if saved_sites_with_tags.get(site.saved_site_id) and 
-                            any(tag.id in tag_ids_set for tag in saved_sites_with_tags.get(site.saved_site_id).tags))
-        
+                
         # Format the response
         sites_data = []
         for saved_site in saved_sites:
-            saved_site_with_tags = saved_sites_with_tags.get(saved_site.saved_site_id)
             
             # Extract site details - now we have all the data from the query
             site_data = {
@@ -155,21 +115,10 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
                         "sponsors": saved_site.all_sponsors,
                     }
                 },
+                "tags": saved_site.tags,
                 "notes": saved_site.notes,
                 "created_at": saved_site.saved_at,
                 "updated_at": saved_site.saved_updated_at,
-                "group": {
-                    "id": saved_site_with_tags.group.id if saved_site_with_tags and saved_site_with_tags.group else None,
-                    "name": saved_site_with_tags.group.name if saved_site_with_tags and saved_site_with_tags.group else None,
-                    "description": saved_site_with_tags.group.description if saved_site_with_tags and saved_site_with_tags.group else None
-                } if saved_site_with_tags and saved_site_with_tags.group else None,
-                "tags": [
-                    {
-                        "id": tag.id,
-                        "name": tag.name,
-                        "color": tag.color
-                    } for tag in (saved_site_with_tags.tags if saved_site_with_tags else [])
-                ]
             }
             
             sites_data.append(site_data)
