@@ -173,12 +173,24 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest) -> List
     Dynamically fetch layer data based on the layer_id and filter parameters.
     """
     try:
+        map_properties = await session.execute(select(
+            LayerList.map_properties).where(
+                LayerList.layer_id == request.layer_id, 
+                LayerList.l1_v_value == request.l1_v_value,
+                LayerList.l2_v_value == request.l2_v_value
+            )
+        )
+        map_properties = map_properties.scalar_one_or_none()
+
+        columns = ",".join(map_properties)
+        print("These are the columns: ", columns)
+
         # Build the query dynamically
         schema = 'map_layers'
         table_name = request.layer_id
         
         # Start building the SELECT query
-        query_parts = [f"SELECT * FROM {schema}.{table_name}"]
+        query_parts = [f"SELECT {columns} FROM {schema}.{table_name}"]
         
         # Build WHERE conditions
         where_conditions = []
@@ -229,19 +241,23 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest) -> List
 # Layer Validation
 ##############################################################################
 
-async def validate_layer_access(layer_id: str, db: DBSession) -> bool:
+async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> bool:
     """
     Validate that the layer_id exists in the LayerList table and is active.
     """
     try:
-        result = await db.execute(
-            select(LayerList).where(
-                and_(
-                    LayerList.layer_id == layer_id,
-                    LayerList.is_active == True
-                )
+        stmt = select(LayerList).where(
+            LayerList.layer_id == request.layer_id,
+            LayerList.is_active == True
             )
-        )
+        if getattr(request, 'l1_v_value', None) is not None:
+            stmt = stmt.where(LayerList.l1_v_value == request.l1_v_value)
+        if getattr(request, 'l2_v_value', None) is not None:
+            stmt = stmt.where(LayerList.l2_v_value == request.l2_v_value)
+        if getattr(request, 'l3_v_value', None) is not None:
+            stmt = stmt.where(LayerList.l3_v_value == request.l3_v_value)
+
+        result = await db.execute(stmt)
         layer = result.scalar_one_or_none()
         return layer is not None
     except Exception as e:
@@ -345,7 +361,7 @@ async def handler(payload: Dict[str, Any], session: DBSession, redis: RedisSessi
         request = LayerMapRequest(**payload)
         
         # Validate layer access
-        if not await validate_layer_access(request.layer_id, session):
+        if not await validate_layer_access(request, session):
             raise HTTPException(
                 status_code=404, 
                 detail=f"Layer '{request.layer_id}' not found or not active"
@@ -429,7 +445,7 @@ if __name__ == "__main__":
     result1 = test_handler(handler, {
         "layer_id": "us_county_disease_claims_icd10_layer", 
         "l1_id": "claim_year",
-        "l1_v_value": 2024,
+        "l1_v_value": "2025",
         "l2_id": "icd10_code", 
         "l2_v_value": "C180"
     }, stage='dev')
@@ -439,8 +455,6 @@ if __name__ == "__main__":
     # result2 = test_handler(handler, {
     #     "layer_id": "us_county_demographics_layer",
     #     "l1_id": "year",
-    #     "l1_v_value": 2024, 
-    #     "l2_id": "agegrp",
-    #     "l2_v_value": 0
+    #     "l1_v_value": "2024", 
     # }, stage='dev')
     # print("Demographics result:", result2)
