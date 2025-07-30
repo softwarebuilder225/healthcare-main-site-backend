@@ -127,7 +127,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
             try:
                 email_service = EmailService()
                 token = await create_verification_token(db, user_email, {"name": user_email, "org_id": org.id, "role": data.role.value, "created_by": user_id})
-                email_service.send_verification_email(user_email, token.token)
+                email_service.send_verification_email(user_email, token.token, True)
                 logger.info(f"Verification email sent to {user_email}")
                 return StandardResponse(
                     status=ResponseStatus.SUCCESS,
