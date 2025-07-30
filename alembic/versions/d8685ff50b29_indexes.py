@@ -52,7 +52,6 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'user_contact'                   , 'users')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'organizations'                  , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'organization_relationships'     , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_members'           , 'users')
     
     # Additional org member indexes for performance
@@ -60,20 +59,9 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_org_members_role', 'organization_members', ['role'], 'users')
     create_index_if_not_exists('idx_org_members_user_active', 'organization_members', ['user_id', 'is_active'], 'users')
     
-    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_groups'          , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_tags'            , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_sites'                , 'users')
-    create_index_if_not_exists('idx_users_org_saved_sites_group_id', 'org_saved_sites', ['group_id'], 'users')
-
-    create_indexes_for_unique_constraints(list_uq_idx, 'org_saved_site_tag_association' , 'users')
-
-    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_groups'              , 'users')
-    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tags'                , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'user_saved_sites'               , 'users')
-    create_index_if_not_exists('idx_users_user_saved_sites_group_id'    , 'user_saved_sites', ['group_id'], 'users')
     create_index_if_not_exists('idx_user_saved_sites_user_id_site_id'   , 'user_saved_sites', ['user_id', 'site_id'], 'users')
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'saved_site_tag_association'     , 'users')
 
     # Kitsa schema indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'queries'              , 'kitsa')
@@ -86,11 +74,6 @@ def upgrade() -> None:
     # --------------------------------------------
     # Indexes for Sites Schema
     # --------------------------------------------
-
-    create_indexes_for_unique_constraints(list_uq_idx, 'therapeutic_areas'              ,'sites')
-    create_index_if_not_exists('idx_therapeutic_areas_parent_id', 'therapeutic_areas', ['parent_id'], 'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_organizations'             ,'sites')
-    create_index_if_not_exists('idx_site_organizations_organization_type', 'site_organizations', ['organization_type'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
     create_index_if_not_exists('idx_sites_organization_id', 'sites', ['organization_id'], 'sites')
@@ -106,15 +89,7 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_capabilities'              ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_staff_members'             ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'scrape_job'                     ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_scraped_data'              ,'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_media'                     ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_therapeutic_areas'         ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_operational_info'          ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_relationships'             ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_organization_management'   ,'sites')
 
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     

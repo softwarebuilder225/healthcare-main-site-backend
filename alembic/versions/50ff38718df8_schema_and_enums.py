@@ -42,10 +42,7 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('mediatype', ['photo', 'document', 'video', 'logo', 'other'], schema='sites')
 
-    create_enum_if_not_exists('sitestatus', ['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='sites')
     
-    create_enum_if_not_exists('siterelationshiptype', ['parent', 'subsidiary', 'affiliate', 'network_member', 'partnership', 'smo_managed', 'smo_entity'], schema='sites')
-
     # -----------------
     # Site Form ENUMS
     # -----------------
@@ -100,7 +97,6 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS sites.formfieldtype')
     op.execute('DROP TYPE IF EXISTS sites.formstatus')
 
-    op.execute('DROP TYPE IF EXISTS sites.siterelationshiptype')
     op.execute('DROP TYPE IF EXISTS sites.sitestatus')
     op.execute('DROP TYPE IF EXISTS sites.mediatype')
     op.execute('DROP TYPE IF EXISTS sites.datasource')

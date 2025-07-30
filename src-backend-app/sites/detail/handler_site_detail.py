@@ -9,10 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Import the necessary models
-from common.sqlalchemy_models.sites.site import (
-    KitsaSite, KitsaSiteNameLocation, SiteCapability, SiteStaffMember, KitsaCtGovSiteMapping,
-    SiteMedia, SiteTherapeuticArea, TherapeuticArea, SiteOperationalInfo
-)
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping, SiteMedia
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.ctgov_clone import (
     Studies, Facilities, FacilityContacts, FacilityInvestigators,
@@ -58,36 +55,12 @@ class SiteLocationResponse(BaseModel):
     is_primary: Optional[bool] = None
 
 
-class SiteCapabilityResponse(BaseModel):
-    """Response model for a site capability"""
-    category: str
-    name: str
-    description: Optional[str] = None
-    details: Optional[Dict[str, Any]] = None
-
-
-class SiteStaffMemberResponse(BaseModel):
-    """Response model for a site staff member"""
-    name: str
-    title: Optional[str] = None
-    credentials: Optional[List[str]] = None
-    specialties: Optional[List[str]] = None
-
-
 class SiteMediaResponse(BaseModel):
     """Response model for site media"""
     media_type: str
     title: Optional[str] = None
     description: Optional[str] = None
     url: str
-
-
-class TherapeuticAreaResponse(BaseModel):
-    """Response model for a site therapeutic area"""
-    name: str
-    expertise_level: Optional[str] = None
-    years_experience: Optional[int] = None
-    trial_count: Optional[int] = None
 
 
 class SiteContactResponse(BaseModel):
@@ -143,15 +116,11 @@ class SiteDetailResponse(BaseModel):
     
     # Related Information
     locations: List[SiteLocationResponse] = []
-    capabilities: List[SiteCapabilityResponse] = []
-    staff_members: List[SiteStaffMemberResponse] = []
     media: List[SiteMediaResponse] = []
-    therapeutic_areas: List[TherapeuticAreaResponse] = []
     all_conditions: Optional[List[Dict[str, Any]]] = None
     all_sponsors: Optional[List[Dict[str, Any]]] = None
     
     # Operational Info
-    operational_info: Optional[Dict[str, Any]] = None
     
     # Statistics
     statistics: Optional[Dict[str, Any]] = None
@@ -187,10 +156,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             email=site.email,
             site_contacts=[],
             locations=[],
-            capabilities=[],
-            staff_members=[],
             media=[],
-            therapeutic_areas=[],
             all_conditions=[],
             all_sponsors=[],
             clinical_trials=[],
@@ -215,30 +181,9 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             ))
         
         # 3. Site Capabilities
-        capability_query = select(SiteCapability).where(SiteCapability.site_id == site.id)
-        capability_result = await db.execute(capability_query)
-        capabilities = capability_result.scalars().all()
-        
-        for capability in capabilities:
-            response.capabilities.append(SiteCapabilityResponse(
-                category=capability.category,
-                name=capability.name,
-                description=capability.description,
-                details=capability.details
-            ))
-        
+
         # 4. Site Staff Members
-        staff_query = select(SiteStaffMember).where(SiteStaffMember.site_id == site.id)
-        staff_result = await db.execute(staff_query)
-        staff_members = staff_result.scalars().all()
-        
-        for staff in staff_members:
-            response.staff_members.append(SiteStaffMemberResponse(
-                name=staff.name,
-                title=staff.title,
-                credentials=staff.credentials,
-                specialties=staff.specialties
-            ))
+
         
         # 5. Site Media
         media_query = select(SiteMedia).where(SiteMedia.site_id == site.id)
@@ -254,21 +199,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             ))
         
         # 6. Site Therapeutic Areas
-        therapeutic_query = (
-            select(SiteTherapeuticArea, TherapeuticArea)
-            .join(TherapeuticArea, SiteTherapeuticArea.therapeutic_area_id == TherapeuticArea.id)
-            .where(SiteTherapeuticArea.site_id == site.id)
-        )
-        therapeutic_result = await db.execute(therapeutic_query)
-        therapeutic_areas = therapeutic_result.all()
-        
-        for site_ta, ta in therapeutic_areas:
-            response.therapeutic_areas.append(TherapeuticAreaResponse(
-                name=ta.name,
-                expertise_level=site_ta.expertise_level,
-                years_experience=site_ta.years_experience,
-                trial_count=site_ta.trial_count
-            ))
+
 
         #7 Conditions and Sponsors
         all_conditions_query = (
@@ -288,26 +219,8 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         response.all_sponsors = [{"sponser_name": sponser_name, "trial_count": trial_count} for sponser_name, trial_count in all_sponsors]
         
         # 7. Site Operational Info
-        operational_query = select(SiteOperationalInfo).where(SiteOperationalInfo.site_id == site.id)
-        operational_result = await db.execute(operational_query)
-        operational_info = operational_result.scalars().first()
-        
-        if operational_info:
-            response.operational_info = {
-                "status": str(operational_info.status),
-                "status_reason": operational_info.status_reason,
-                "staff_count": operational_info.staff_count,
-                "max_concurrent_trials": operational_info.max_concurrent_trials,
-                "current_trial_count": operational_info.current_trial_count,
-                "available_capacity": operational_info.available_capacity,
-                "total_beds": operational_info.total_beds,
-                "total_exam_rooms": operational_info.total_exam_rooms,
-                "square_footage": operational_info.square_footage,
-                "has_pharmacy": operational_info.has_pharmacy,
-                "has_lab": operational_info.has_lab,
-                "has_imaging": operational_info.has_imaging
-            }
-        
+
+
         # 8. Site Statistics
         statistics_query = select(SiteStatistics).where(SiteStatistics.site_id == site.id)
         statistics_result = await db.execute(statistics_query)
