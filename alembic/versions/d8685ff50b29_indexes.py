@@ -160,6 +160,65 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_ctgov_keywords_name_lower', 'keywords', 'name', 'ctgov')
 
     # --------------------------------------------
+    # NEW: High-Performance GIST Trigram Indexes for Site Filter Optimization
+    # --------------------------------------------
+    
+    # CRITICAL PERFORMANCE INDEXES: These are the ones your DB expert recommended
+    # These will dramatically speed up ILIKE operations in the site filter processor
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_downcase_name_gist_trgm_idx 
+        ON ctgov.conditions USING GIST (downcase_name gist_trgm_ops);
+    """)
+    
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_downcase_mesh_term_gist_trgm_idx 
+        ON ctgov.browse_conditions USING GIST (downcase_mesh_term gist_trgm_ops);
+    """)
+    
+    # Additional trigram index for sponsors (also used in site filtering)
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_name_gist_trgm_idx 
+        ON ctgov.sponsors USING GIST (name gist_trgm_ops);
+    """)
+    
+    # Composite indexes to support the optimized LEFT JOIN queries
+    # These support the new query pattern: JOIN + LEFT JOIN + IS NOT NULL
+    create_index_if_not_exists('idx_ctgov_conditions_nct_downcase_trgm', 'conditions', 
+                              ['nct_id', 'downcase_name'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_browse_conditions_nct_mesh_trgm', 'browse_conditions', 
+                              ['nct_id', 'downcase_mesh_term'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_sponsors_nct_name_trgm', 'sponsors', 
+                              ['nct_id', 'name'], 'ctgov')
+    
+    # Covering indexes for better performance (include ID for IS NOT NULL checks)
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_covering_idx 
+        ON ctgov.conditions (nct_id, downcase_name) INCLUDE (id);
+    """)
+    
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_covering_idx 
+        ON ctgov.browse_conditions (nct_id, downcase_mesh_term) INCLUDE (id);
+    """)
+    
+    op.execute("""
+        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_covering_idx 
+        ON ctgov.sponsors (nct_id, name) INCLUDE (id);
+    """)
+
+    # --------------------------------------------
+    # ENHANCED: Site Mapping Performance Indexes
+    # --------------------------------------------
+    
+    # These support the base joins in the trial-centric subquery
+    create_index_if_not_exists('idx_ctgov_site_mappings_ctgov_facility_id', 'ctgov_site_mappings', 
+                              ['ctgov_facility_id'], 'sites')
+    create_index_if_not_exists('idx_ctgov_facilities_id_nct_id', 'facilities', 
+                              ['id', 'nct_id'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_studies_nct_id', 'studies', 
+                              ['nct_id'], 'ctgov')
+
+    # --------------------------------------------
     # Indexes for Trial Finder Materialized View
     # --------------------------------------------
     
