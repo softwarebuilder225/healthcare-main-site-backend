@@ -13,7 +13,7 @@ logging.basicConfig(level=logging.INFO)
 
 class UpdateClaimSiteForm(BaseModel):
     """Request model for updating a claim site"""
-    claim_site_id         : int = Field(..., description="Claim site ID to update")
+    claim_site_id         : Optional[int] = Field(None, description="Claim site ID to update (set by the API)")
     status                : Optional[str] = Field(None, description="Status to update")
     tags                  : Optional[List[str]] = Field(None, description="Tags to update")
     notes                 : Optional[str] = Field(None, description="Notes to update")
@@ -30,8 +30,32 @@ class UpdateClaimSiteForm(BaseModel):
     }
 
 
+class UpdateClaimSiteResponse(BaseModel):
+    """Response model for updated claim site"""
+    id: int
+    site_id: int
+    name: str
+    contact_email: str
+    contact_phone: Optional[str] = None
+    role: Optional[str] = None
+    comment: Optional[str] = None
+    status: str
+    tags: List[str]
+    notes: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
 async def handler(form: UpdateClaimSiteForm, db: DBSession):
     try:
+        # Validate that claim_site_id is provided
+        if not form.claim_site_id:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Claim site ID is required",
+                data=None
+            )
+        
         # Find the claim site
         query = select(ClaimSiteRequest).where(
             ClaimSiteRequest.id == form.claim_site_id
@@ -55,7 +79,7 @@ async def handler(form: UpdateClaimSiteForm, db: DBSession):
             except ValueError:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message="Invalid status value",
+                    message=f"Invalid status value: {form.status}. Valid values are: {[s.value for s in RequestSiteStatus]}",
                     data=None
                 )
         if form.tags is not None:
@@ -82,10 +106,26 @@ async def handler(form: UpdateClaimSiteForm, db: DBSession):
         # Refresh the claim site to get updated data
         await db.refresh(claim_site)
         
+        # Prepare response with updated data
+        response = UpdateClaimSiteResponse(
+            id=claim_site.id,
+            site_id=claim_site.site_id,
+            name=claim_site.name,
+            contact_email=claim_site.contact_email,
+            contact_phone=claim_site.contact_phone,
+            role=claim_site.role,
+            comment=claim_site.comment,
+            status=claim_site.status.value,
+            tags=claim_site.tags or [],
+            notes=claim_site.notes,
+            created_at=claim_site.created_at.isoformat(),
+            updated_at=claim_site.updated_at.isoformat()
+        )
+        
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Claim site updated successfully",
-            data=None
+            data=response.model_dump()
         )
         
     except Exception as e:
@@ -97,3 +137,17 @@ async def handler(form: UpdateClaimSiteForm, db: DBSession):
             message="Failed to update claim site",
             data=None
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    form = UpdateClaimSiteForm(
+        claim_site_id=5,
+        status="in_review",
+        tags=["verified", "high-priority"],
+        notes="Updated contact information and verified details."
+    )
+    
+    result = test_handler(handler, form, stage='dev')
+    print(result)

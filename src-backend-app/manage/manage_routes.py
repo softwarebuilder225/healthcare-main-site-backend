@@ -8,20 +8,20 @@ from common.models.api_models   import StandardResponse, ResponseStatus
 
 
 
-# Import handlers
-from manage.claim_site.handler_manage_claim_site_add import handler as add_claim_site_handler, AddClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_list import handler as list_claim_sites_handler, ListClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_delete import handler as delete_claim_site_handler, DeleteClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_update import handler as update_claim_site_handler, UpdateClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_approve import handler as approve_claim_site_handler, ApproveClaimSiteForm
+# Claim Site Handlers
+from manage.claim_site.handler_manage_claim_site_add            import handler as add_claim_site_handler, AddClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_list           import handler as list_claim_sites_handler, ListClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_delete         import handler as delete_claim_site_handler, DeleteClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_update         import handler as update_claim_site_handler, UpdateClaimSiteForm
+from manage.claim_site.handler_manage_claim_site_approve        import handler as approve_claim_site_handler, ApproveClaimSiteForm
 
-from manage.register_site.handler_manage_register_site_add      import handler as handler_site_register, CreateSiteRegistrationForm
-from manage.register_site.handler_manage_register_site_list     import handler as handler_manage_register_site_list, ListRegisterSiteForm
-from manage.register_site.handler_manage_register_site_approve  import (
-    approve_handler as handler_manage_register_site_approve,
-    reject_handler as handler_manage_register_site_reject
-)
-from manage.register_site.forms import SiteRegistrationApproveForm
+# Register Site Handlers
+from manage.register_site.handler_manage_register_site_add      import handler as add_register_site_handler, CreateSiteRegistrationForm
+from manage.register_site.handler_manage_register_site_list     import handler as list_register_sites_handler, ListRegisterSiteForm
+from manage.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
+from manage.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
+from manage.register_site.handler_manage_register_site_approve  import approve_handler as approve_register_site_handler, reject_handler as reject_register_site_handler
+from manage.register_site.forms                                 import SiteRegistrationApproveForm
 
 
 # Create router with prefix and tag
@@ -97,11 +97,6 @@ async def update_claim_site(
     Update a claim site's information
     
     - **claim_site_id**: Claim site ID to update
-    - **name**: Optional name to update
-    - **contact_email**: Optional contact email to update
-    - **contact_phone**: Optional contact phone to update
-    - **role**: Optional role to update
-    - **comment**: Optional comment to update
     - **status**: Optional status to update
     - **tags**: Optional tags to update
     - **notes**: Optional notes to update
@@ -149,8 +144,8 @@ async def delete_claim_site(
 # Register Site Management
 # -----------------------------------------
 
-@manage_router.post("/register", summary="Register a New Site")
-async def register_site(
+@manage_router.post("/register-site/add", summary="Register a New Site")
+async def add_register_site(
     form: CreateSiteRegistrationForm,
     user_id: UserID,
     db: DBSession
@@ -163,11 +158,11 @@ async def register_site(
     """
     # Set the user_id in the form
     form.user_id = user_id
-    return await handler_site_register(form, db)
+    return await add_register_site_handler(form, db)
 
 
-@manage_router.get("/sites/registers", summary="Get Site Registration Requests")
-async def get_site_registration_requests(
+@manage_router.get("/register-site/list", summary="Get Site Registration Requests")
+async def get_register_sites(
     db              : DBSession,
     site_name       : Optional[str] = Query(None, description="Filter by site name (partial match)"),
     contact_email   : Optional[str] = Query(None, description="Filter by contact email (partial match)"),
@@ -223,28 +218,66 @@ async def get_site_registration_requests(
         }
     )
     
-    return await handler_manage_register_site_list(form, db)
+    return await list_register_sites_handler(form, db)
 
 
-@manage_router.put("/sites/registers/{request_id}/approve", summary="Approve Site Registration Request")
-async def approve_site_registration(
-    request_id: int,
-    db: DBSession,
+@manage_router.put("/register-site/update/{register_site_id}", summary="Update Site Registration Request")
+async def update_register_site(
+    update_data: UpdateRegisterSiteForm,
+    register_site_id: int,
+    db: DBSession
+):
+    """
+    Update a site registration request's information
+    
+    - **register_site_id**: Site registration request ID to update
+    - **status**: Optional status to update
+    - **tags**: Optional tags to update
+    - **notes**: Optional notes to update
+    """
+    update_data.request_id = register_site_id
+    
+    return await update_register_site_handler(update_data, db)
+
+
+@manage_router.delete("/register-site/delete/{register_site_id}", summary="Delete Site Registration Request")
+async def delete_register_site(
+    register_site_id: int,
+    db: DBSession
+):
+    """
+    Delete a site registration request by its ID
+    
+    - **register_site_id**: Site registration request ID to delete
+    """
+    
+    # Create the form object with the request parameters
+    form = DeleteRegisterSiteForm(
+        request_id=register_site_id
+    )
+    
+    return await delete_register_site_handler(form, db)
+
+
+@manage_router.put("/register-site/approve/{register_site_id}", summary="Approve Site Registration Request")
+async def approve_register_site(
+    approve_data: SiteRegistrationApproveForm,
+    register_site_id: int,
     user_id: UserID,
-    form: SiteRegistrationApproveForm,
+    db: DBSession
 ):
     """
     Approve a site registration request.
     
-    - **request_id**: ID of the site registration request to approve
-    - **form**: Form containing approval details
+    - **register_site_id**: ID of the site registration request to approve
+    - **approve_data**: Form containing approval details
     """
-    return await handler_manage_register_site_approve(request_id, form.org_id, db, user_id)
+    return await approve_register_site_handler(register_site_id, approve_data.org_id, db, user_id)
 
 
-@manage_router.put("/sites/registers/{request_id}/reject", summary="Reject Site Registration Request")
-async def reject_site_registration(
-    request_id: int,
+@manage_router.put("/register-site/reject/{register_site_id}", summary="Reject Site Registration Request")
+async def reject_register_site(
+    register_site_id: int,
     rejection_reason: str,
     db: DBSession,
     user_id: UserID,
@@ -253,8 +286,8 @@ async def reject_site_registration(
     """
     Reject a site registration request.
     
-    - **request_id**: ID of the site registration request to reject
+    - **register_site_id**: ID of the site registration request to reject
     - **rejection_reason**: Reason for rejection
     - **internal_notes**: Optional internal notes (not visible to requester)
     """
-    return await handler_manage_register_site_reject(request_id, rejection_reason, internal_notes, db, user_id)
+    return await reject_register_site_handler(register_site_id, rejection_reason, internal_notes, db, user_id)
