@@ -51,6 +51,8 @@ class SiteLocationResponse(BaseModel):
     state: Optional[str] = None
     zip: Optional[str] = None
     country: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     hours_of_operation: Optional[Dict[str, str]] = None
     is_primary: Optional[bool] = None
 
@@ -176,6 +178,8 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                 state=location.state,
                 zip=location.zip,
                 country=location.country,
+                latitude=location.latitude,
+                longitude=location.longitude,
                 hours_of_operation=location.hours_of_operation,
                 is_primary=location.is_primary
             ))
@@ -426,7 +430,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        profile_id="12-12-inc-tulsa-oklahoma-182682",
+        profile_id="9215-new-york-new-york-7f61fe",
         trials_page=0,
         trials_limit=2,
         trials_sort_by="start_date",
