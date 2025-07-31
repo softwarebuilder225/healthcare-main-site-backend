@@ -60,8 +60,7 @@ async def get_saved_sites(
     page: int = 0, 
     limit: int = 20,
 
-    group_id        : Optional[int]         = Query(None, description="Filter by group ID"),
-    tag_ids         : Optional[str]         = Query(None, description="Filter by tag IDs (comma-separated)"),
+    tags            : Optional[List[str]]   = Query(None, description="Filter by tags (finds records containing any of these tags)"),
     search          : Optional[str]         = Query(None, description="Search term for notes, or tags"),
 
     nlq             : Optional[str]         = Query(None, description="Natural language query for filtering saved sites"),
@@ -81,8 +80,7 @@ async def get_saved_sites(
     - **page**: Page number (0-based indexing)
     - **limit**: Number of items per page (max 100)
 
-    - **group_id**: Filter by group ID
-    - **tag_ids**: Comma-separated list of tag IDs
+    - **tags**: List of tags to filter by (finds records containing any of these tags)
     - **search**: Search term for notes, or tags
     
     - **nlq**: Natural language query (e.g., "breast cancer trials from Pfizer")
@@ -93,15 +91,10 @@ async def get_saved_sites(
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
     """
-    # Process tag_ids if provided
-    processed_tag_ids = [int(tag_id) for tag_id in tag_ids.split(',')] if tag_ids else None
-    
     # Build filters dictionary
     filters = {}
-    if group_id:
-        filters["group_id"] = group_id
-    if processed_tag_ids:
-        filters["tag_ids"] = processed_tag_ids
+    if tags:
+        filters["tags"] = tags
     if search:
         filters["search"] = search  
     if nlq:
