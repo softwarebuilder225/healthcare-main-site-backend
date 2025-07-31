@@ -23,6 +23,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
 
+    print("IMPORTANT: RUN THIS MANUALLY -- alembic/create_concurrent_indexes.py")
+    
+
     list_uq_idx = get_unique_constraints_and_indexes()
 
     # --------------------------------------------
@@ -160,26 +163,8 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_ctgov_keywords_name_lower', 'keywords', 'name', 'ctgov')
 
     # --------------------------------------------
-    # NEW: High-Performance GIST Trigram Indexes for Site Filter Optimization
+    # NEW: Indexes for Site Filter Optimization
     # --------------------------------------------
-    
-    # CRITICAL PERFORMANCE INDEXES: These are the ones your DB expert recommended
-    # These will dramatically speed up ILIKE operations in the site filter processor
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_downcase_name_gist_trgm_idx 
-        ON ctgov.conditions USING GIST (downcase_name gist_trgm_ops);
-    """)
-    
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_downcase_mesh_term_gist_trgm_idx 
-        ON ctgov.browse_conditions USING GIST (downcase_mesh_term gist_trgm_ops);
-    """)
-    
-    # Additional trigram index for sponsors (also used in site filtering)
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_name_gist_trgm_idx 
-        ON ctgov.sponsors USING GIST (name gist_trgm_ops);
-    """)
     
     # Composite indexes to support the optimized LEFT JOIN queries
     # These support the new query pattern: JOIN + LEFT JOIN + IS NOT NULL
@@ -190,21 +175,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_ctgov_sponsors_nct_name_trgm', 'sponsors', 
                               ['nct_id', 'name'], 'ctgov')
     
-    # Covering indexes for better performance (include ID for IS NOT NULL checks)
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_covering_idx 
-        ON ctgov.conditions (nct_id, downcase_name) INCLUDE (id);
-    """)
-    
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_covering_idx 
-        ON ctgov.browse_conditions (nct_id, downcase_mesh_term) INCLUDE (id);
-    """)
-    
-    op.execute("""
-        CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_covering_idx 
-        ON ctgov.sponsors (nct_id, name) INCLUDE (id);
-    """)
+
 
     # --------------------------------------------
     # ENHANCED: Site Mapping Performance Indexes
@@ -503,6 +474,13 @@ def upgrade() -> None:
         ON kitsa.site_curation_visibility (kitsa_id, is_current) 
         WHERE is_current = true
     """)
+
+    print("********************************************************************")
+    print("********************************************************************")
+    print("IMPORTANT: RUN THIS MANUALLY -- alembic/create_concurrent_indexes.py")
+    print("These concurrent indexes cannot be made within the alembic migration")
+    print("********************************************************************")
+    print("********************************************************************")
 
 
 def downgrade() -> None:
