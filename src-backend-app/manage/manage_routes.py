@@ -1,6 +1,5 @@
-from fastapi import APIRouter, Query, Depends
-from typing import Dict, Any, List, Optional, Annotated
-
+from fastapi import APIRouter, Depends, Query
+from typing import Optional, Annotated, List
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
@@ -20,8 +19,10 @@ from manage.register_site.handler_manage_register_site_add      import handler a
 from manage.register_site.handler_manage_register_site_list     import handler as list_register_sites_handler, ListRegisterSiteForm
 from manage.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
 from manage.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
-from manage.register_site.handler_manage_register_site_approve  import approve_handler as approve_register_site_handler, reject_handler as reject_register_site_handler
-from manage.register_site.forms                                 import SiteRegistrationApproveForm
+from manage.register_site.handler_manage_register_site_approve  import (
+    approve_handler as handler_manage_register_site_approve, SiteRegistrationApproveForm,
+    reject_handler as handler_manage_register_site_reject, SiteRegistrationRejectForm
+)
 
 
 # Create router with prefix and tag
@@ -261,7 +262,7 @@ async def delete_register_site(
 
 @manage_router.put("/register-site/approve/{register_site_id}", summary="Approve Site Registration Request")
 async def approve_register_site(
-    approve_data: SiteRegistrationApproveForm,
+    form: SiteRegistrationApproveForm,
     register_site_id: int,
     user_id: UserID,
     db: DBSession
@@ -270,24 +271,29 @@ async def approve_register_site(
     Approve a site registration request.
     
     - **register_site_id**: ID of the site registration request to approve
-    - **approve_data**: Form containing approval details
+    - **form**: Form containing approval details
     """
-    return await approve_register_site_handler(register_site_id, approve_data.org_id, db, user_id)
+    form.request_id = register_site_id
+    form.user_id = user_id
+    return await handler_manage_register_site_approve(form, db)
 
 
 @manage_router.put("/register-site/reject/{register_site_id}", summary="Reject Site Registration Request")
 async def reject_register_site(
-    register_site_id: int,
-    rejection_reason: str,
+    request_id: int,
+    form: SiteRegistrationRejectForm,
     db: DBSession,
-    user_id: UserID,
-    internal_notes: Optional[str] = None,
+    user_id: UserID
 ):
     """
     Reject a site registration request.
     
-    - **register_site_id**: ID of the site registration request to reject
-    - **rejection_reason**: Reason for rejection
-    - **internal_notes**: Optional internal notes (not visible to requester)
-    """
-    return await reject_register_site_handler(register_site_id, rejection_reason, internal_notes, db, user_id)
+    - **request_id**: ID of the site registration request to reject
+    - **form**: Form containing rejection details
+    - **db**: Database session
+    - **user_id**: ID of the user rejecting the request
+    """    
+    form.user_id = user_id
+    form.request_id = request_id
+
+    return await handler_manage_register_site_reject(form, db)
