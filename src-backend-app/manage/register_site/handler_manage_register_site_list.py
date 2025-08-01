@@ -1,19 +1,73 @@
 import logging
+from enum import Enum
 from typing import Optional
+from datetime import datetime
 from fastapi import HTTPException, status
 from sqlalchemy import select, func, or_, and_, desc, asc
 from sqlalchemy.exc import SQLAlchemyError
+from pydantic import BaseModel, Field
 from math import ceil
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.manage.claim_register_site import RegisterSiteRequest, RequestSiteStatus
 
-from .forms import SiteRegistrationListFiltersForm, RequestSiteStatusFilter
-
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+class RequestSiteStatusFilter(str, Enum):
+    """Status filter options for site registration requests"""
+    NEW_REQUEST = "new_request"
+    IN_REVIEW = "in_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ALL = "all"
+
+
+class SiteRegistrationListFiltersForm(BaseModel):
+    """Form for filtering site registration requests list"""
+    
+    # Pagination
+    page: int = Field(default=1, ge=1, description="Page number")
+    page_size: int = Field(default=20, ge=1, le=100, description="Items per page")
+    
+    # Filters
+    status: Optional[RequestSiteStatusFilter] = Field(default=None, description="Filter by request status")
+    contact_email: Optional[str] = Field(default=None, description="Filter by contact email")
+    site_name: Optional[str] = Field(default=None, description="Search in site name")
+    site_city: Optional[str] = Field(default=None, description="Filter by site city")
+    site_state: Optional[str] = Field(default=None, description="Filter by site state")
+    site_country: Optional[str] = Field(default=None, description="Filter by site country")
+    
+    # Date filters
+    created_after: Optional[datetime] = Field(default=None, description="Filter requests created after this date")
+    created_before: Optional[datetime] = Field(default=None, description="Filter requests created before this date")
+    
+    # Search
+    search_query: Optional[str] = Field(default=None, min_length=3, description="Search across site name, contact name, and email")
+    
+    # Sorting
+    sort_by: Optional[str] = Field(default="created_at", description="Field to sort by")
+    sort_order: Optional[str] = Field(default="desc", pattern="^(asc|desc)$", description="Sort order")
+
+    model_config = {
+        "from_attributes": True,
+        "json_schema_extra": {
+            "example": {
+                "page": 1,
+                "page_size": 20,
+                "status": "new_request",
+                "site_city": "Boston",
+                "site_state": "Massachusetts",
+                "created_after": "2025-07-01T00:00:00Z",
+                "search_query": "memorial",
+                "sort_by": "created_at",
+                "sort_order": "desc"
+            }
+        }
+    }
 
 
 async def handler(
