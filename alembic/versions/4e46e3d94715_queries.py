@@ -1,7 +1,7 @@
 """Queries
 
 Revision ID: 4e46e3d94715
-Revises: ce0a95fb8a06
+Revises: ace5643f4e00
 Create Date: 2025-05-09 20:50:46.272990
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import create_table_safely
 
 # revision identifiers, used by Alembic.
 revision: str = '4e46e3d94715'
-down_revision: Union[str, None] = 'ce0a95fb8a06'
+down_revision: Union[str, None] = 'ace5643f4e00'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

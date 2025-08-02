@@ -31,40 +31,38 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('orgtype', ['sponsor', 'site', 'cro', 'smo', 'provider', 'kitsa'], schema='users')
 
-    create_enum_if_not_exists('organizationroletype', ['admin', 'member', 'viewer'], schema='users')
+    create_enum_if_not_exists('organizationroletype', ['superadmin', 'admin', 'member', 'viewer'], schema='users')
 
     # -----------------
     # Site ENUMS
     # -----------------
     create_enum_if_not_exists('organizationtype', ['site', 'smo', 'cro', 'network', 'hospital', 'academic', 'other'], schema='sites')
-    
-    create_enum_if_not_exists('datasource', ['site_submitted', 'sponsor_requested', 'scraped', 'imported', 'manual', 'calculated'], schema='sites')
+
 
     create_enum_if_not_exists('mediatype', ['photo', 'document', 'video', 'logo', 'other'], schema='sites')
 
-    
+    create_enum_if_not_exists('sitestatus', ['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='sites')
+
     # -----------------
     # Site Form ENUMS
     # -----------------
 
-    create_enum_if_not_exists('formstatus', ['draft', 'submitted', 'approved', 'rejected', 'archived', 'under_review', 'verified', 'requires_update'], schema='sites')
-
-    create_enum_if_not_exists('formfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 'time', 
+    create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 'time', 
                               'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean'], schema='sites')
 
+    create_enum_if_not_exists('questiondatatype', ['string', 'integer', 'float', 'boolean', 'date', 'datetime', 'time'], schema='sites')
+
     # -----------------
-    # Site Metric ENUMS
+    # Manage ENUMS
     # -----------------
 
-    create_enum_if_not_exists('metricvaluetype', ['numeric', 'boolean', 'rating', 'text', 'list', 'json', 'date'], schema='sites')
-
-    create_enum_if_not_exists('metriccategory', ['performance', 'operational', 'quality', 'compliance', 'financial', 'other'], schema='sites')
+    create_enum_if_not_exists('requestsitestatus', ['new_request', 'in_review', 'approved', 'rejected'], schema='sites')
 
     # -----------------
     # Curation ENUMS
     # -----------------
 
-    create_enum_if_not_exists('curationstatus', [ 'CREATED', 'DELETED', 'MERGED', 'UPDATED'], schema='kitsa')
+    create_enum_if_not_exists('curationstatus', ['CREATED', 'DELETED', 'MERGED', 'UPDATED'], schema='kitsa')
 
     create_enum_if_not_exists('curationverificationstatus', ['PENDING', 'APPROVED', 'REJECTED'], schema='kitsa')
 
@@ -80,27 +78,76 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='kitsa')
 
+    create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='kitsa')
+
+    # -----------------
+    # Protocol ENUMS
+    # -----------------
+
+    create_enum_if_not_exists('conversationstatus', ['active', 'draft_ready', 'pending_approval', 'approved', 'rejected'], schema='kitsa')
+
+    create_enum_if_not_exists('sectiontype', ['objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations'], schema='kitsa')
+
+    create_enum_if_not_exists('sectionstatus', ['not_started', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked'], schema='kitsa')
+
+    create_enum_if_not_exists('knowledgebasescope', ['global', 'section', 'study', 'therapeutic_area'], schema='kitsa')
+
+    create_enum_if_not_exists('contentversionstatus', ['draft', 'under_review', 'approved', 'published', 'archived', 'deprecated'], schema='kitsa')
+
+    create_enum_if_not_exists('approvalaction', ['approve', 'reject', 'request_changes', 'escalate'], schema='kitsa')
+
+    create_enum_if_not_exists('workflowaction', ['submit_for_review', 'approve', 'reject', 'request_revision', 'publish', 'archive'], schema='kitsa')
+
+    # -----------------
+    # MLops ENUMS  
+    # -----------------
+
+    create_enum_if_not_exists('purposetype', ['finetuning', 'benchmarking'], schema='kitsa')
+
+    create_enum_if_not_exists('modeltype', ['base', 'finetuned'], schema='kitsa')
+
 
 def downgrade() -> None:
 
+    # MLops enums
+    op.execute('DROP TYPE IF EXISTS kitsa.modeltype')
+    op.execute('DROP TYPE IF EXISTS kitsa.purposetype')
+
+    # Protocol enums
+    op.execute('DROP TYPE IF EXISTS kitsa.workflowaction')
+    op.execute('DROP TYPE IF EXISTS kitsa.approvalaction')
+    op.execute('DROP TYPE IF EXISTS kitsa.contentversionstatus')
+    op.execute('DROP TYPE IF EXISTS kitsa.knowledgebasescope')
+    op.execute('DROP TYPE IF EXISTS kitsa.knowledgebasetype')
+    op.execute('DROP TYPE IF EXISTS kitsa.allocationmethod')
+    op.execute('DROP TYPE IF EXISTS kitsa.sectionstatus')
+    op.execute('DROP TYPE IF EXISTS kitsa.sectiontype')
+    op.execute('DROP TYPE IF EXISTS kitsa.conversationstatus')
+
+    # Pipeline enums
+    op.execute('DROP TYPE IF EXISTS kitsa.parametertype')
     op.execute('DROP TYPE IF EXISTS kitsa.recurringrunstatus')
     op.execute('DROP TYPE IF EXISTS kitsa.recurringscheduletype')
     op.execute('DROP TYPE IF EXISTS kitsa.pipelinestagestatus')
     op.execute('DROP TYPE IF EXISTS kitsa.pipelinerunstatus')
 
+    # Curation enums
     op.execute('DROP TYPE IF EXISTS kitsa.curationstatus')
     op.execute('DROP TYPE IF EXISTS kitsa.curationverificationstatus')
 
-    op.execute('DROP TYPE IF EXISTS sites.metriccategory')
-    op.execute('DROP TYPE IF EXISTS sites.metricvaluetype')
+    # Manage enums
+    op.execute('DROP TYPE IF EXISTS sites.requestsitestatus')
 
-    op.execute('DROP TYPE IF EXISTS sites.formfieldtype')
-    op.execute('DROP TYPE IF EXISTS sites.formstatus')
+    # Site form enums
+    op.execute('DROP TYPE IF EXISTS sites.questiondatatype')
+    op.execute('DROP TYPE IF EXISTS sites.questionformfieldtype')
 
+    # Site enums
     op.execute('DROP TYPE IF EXISTS sites.sitestatus')
     op.execute('DROP TYPE IF EXISTS sites.mediatype')
-    op.execute('DROP TYPE IF EXISTS sites.datasource')
     op.execute('DROP TYPE IF EXISTS sites.organizationtype')
 
-    op.execute('DROP TYPE IF EXISTS users.orgtype')
+    # User enums
     op.execute('DROP TYPE IF EXISTS users.organizationroletype')
+    op.execute('DROP TYPE IF EXISTS users.orgtype')
+ 
