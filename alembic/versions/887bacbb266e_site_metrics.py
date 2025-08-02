@@ -24,28 +24,6 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     
     # Create enum types using PostgreSQL dialect ENUM
-    metric_value_type = ENUM(
-        'numeric', 'boolean', 'rating', 'text', 'list', 'json', 'date',
-        name='metricvaluetype',
-        schema='sites',
-        create_type=False
-    )
-
-    metric_category = ENUM(
-        'performance', 'operational', 'quality', 'compliance', 'financial', 'other',
-        name='metriccategory',
-        schema='sites',
-        create_type=False
-    )
-
-
-    data_source = ENUM(
-        'site_submitted', 'sponsor_requested', 'scraped', 'imported', 'manual', 'calculated',
-        name='datasource',
-        schema='sites',
-        create_type=False
-    )
-
 
     # Create site_statistics table
     create_table_safely('site_statistics',
