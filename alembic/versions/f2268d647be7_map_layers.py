@@ -269,7 +269,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('year', 'fips_id', 'agegrp', name='uq_us_county_demographics'),
+        sa.UniqueConstraint('year', 'fips_id', 'agegrp', name='uq_us_county_demographics_layer'),
     ],
         schema='map_layers'
     )
