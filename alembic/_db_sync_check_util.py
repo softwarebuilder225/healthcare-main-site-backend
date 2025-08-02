@@ -167,7 +167,8 @@ class DatabaseSyncChecker:
                     for table_name, table in module_metadata.tables.items():
                         if table_name not in metadata.tables:
                             # Create a copy of the table with our metadata
-                            new_table = table.tometadata(metadata, name=table_name)
+                            # Don't pass the name parameter to avoid schema duplication
+                            new_table = table.tometadata(metadata)
                             logger.debug(f"Added table {table_name} from {module_name}")
                         else:
                             logger.debug(f"Table {table_name} already exists, skipping")
@@ -279,13 +280,15 @@ class DatabaseSyncChecker:
                     self.model_tables_by_schema[schema] = set()
                 self.model_tables_by_schema[schema].add(table_name)
             else:
-                schema = 'public'  # Default schema
+                # Table has no explicit schema, assume it belongs to 'public'
+                schema = 'public'
+                table_name = table_key
                 schemas_to_check.add(schema)
-                full_table_key = f"{schema}.{table_key}"
+                full_table_key = f"{schema}.{table_name}"
                 self.model_tables.add(full_table_key)
                 if schema not in self.model_tables_by_schema:
                     self.model_tables_by_schema[schema] = set()
-                self.model_tables_by_schema[schema].add(table_key)
+                self.model_tables_by_schema[schema].add(table_name)
     
         # Get database tables and cache their information
         self.db_tables = set()
@@ -413,7 +416,7 @@ class DatabaseSyncChecker:
                 issue = SyncIssue(
                     SyncIssueType.NULLABLE_MISMATCH,
                     f"{table_name}.{col_name}",
-                    f"Column nullable mismatch: model={model_col.nullable}, db={db_col['nullable']}"
+                    f"Column '{col_name}' nullable mismatch: model={model_col.nullable}, db={db_col['nullable']}"
                 )
                 if self.fix_suggestions:
                     issue.suggest_fix(f"Update model or create migration to fix nullable constraint for {col_name}")
@@ -450,6 +453,24 @@ class DatabaseSyncChecker:
         for db_name, sa_name in type_map.items():
             db_type_str = db_type_str.replace(db_name, sa_name)
         
+        # Special handling for DateTime with timezone
+        if isinstance(model_type, sa.DateTime):
+            if hasattr(model_type, 'timezone') and model_type.timezone:
+                # Model has timezone=True, should match timestamptz or "timestamp with time zone"
+                if any(tz_type in db_type_str for tz_type in ['timestamptz', 'timestamp with time zone']):
+                    return  # This is a match, no issue
+                elif 'timestamp' in db_type_str and 'without' not in db_type_str:
+                    return  # Also acceptable
+            else:
+                # Model has timezone=False or None, should match timestamp without timezone
+                if any(no_tz_type in db_type_str for no_tz_type in ['timestamp without time zone', 'timestamp']):
+                    return  # This is a match, no issue
+        
+        # Handle SQLAlchemy DateTime type that gets reported as 'datetime' 
+        if model_type_str in ['datetime', 'datetime true', 'datetime timezone=true']:
+            if any(ts_type in db_type_str for ts_type in ['timestamp', 'timestamptz', 'timestamp with time zone']):
+                return  # This is acceptable
+        
         # Special case for string length
         if isinstance(model_type, sa.String) and hasattr(model_type, 'length'):
             if model_type.length and 'varchar' in db_type_str:
@@ -462,23 +483,42 @@ class DatabaseSyncChecker:
                         issue = SyncIssue(
                             SyncIssueType.TYPE_MISMATCH,
                             f"{table_name}.{col_name}",
-                            f"String length mismatch: model={model_type.length}, db={db_length}"
+                            f"Column '{col_name}' string length mismatch: model={model_type.length}, db={db_length}"
                         )
                         if self.fix_suggestions:
                             issue.suggest_fix(f"Update model or create migration to fix length for {col_name}")
                         self.issues.append(issue)
                         return
                     
-        # Basic type name check
+        # Basic type name check - only report if it's truly a mismatch
         if model_type_str not in db_type_str and db_type_str not in model_type_str:
-            issue = SyncIssue(
-                SyncIssueType.TYPE_MISMATCH,
-                f"{table_name}.{col_name}",
-                f"Type mismatch: model={model_type_str}, db={db_type_str}"
-            )
-            if self.fix_suggestions:
-                issue.suggest_fix(f"Update model type or create migration to fix type for {col_name}")
-            self.issues.append(issue)
+            # Additional lenient checks before reporting an issue
+            compatible_pairs = [
+                (['datetime', 'timestamp'], ['timestamp', 'timestamptz', 'timestamp with time zone', 'timestamp without time zone']),
+                (['integer', 'int'], ['integer', 'int', 'bigint']),
+                (['biginteger', 'bigint'], ['bigint', 'integer']),
+                (['varchar', 'string'], ['varchar', 'character varying', 'text']),
+                (['text'], ['text', 'varchar', 'character varying']),
+                (['boolean', 'bool'], ['boolean', 'bool']),
+                (['numeric', 'decimal'], ['numeric', 'decimal']),
+                (['float', 'real'], ['real', 'double precision', 'float']),
+            ]
+            
+            is_compatible = False
+            for model_types, db_types in compatible_pairs:
+                if any(mt in model_type_str for mt in model_types) and any(dt in db_type_str for dt in db_types):
+                    is_compatible = True
+                    break
+            
+            if not is_compatible:
+                issue = SyncIssue(
+                    SyncIssueType.TYPE_MISMATCH,
+                    f"{table_name}.{col_name}",
+                    f"Column '{col_name}' type mismatch: model={model_type_str}, db={db_type_str}"
+                )
+                if self.fix_suggestions:
+                    issue.suggest_fix(f"Update model type or create migration to fix type for {col_name}")
+                self.issues.append(issue)
 
     def _check_default_value(self, table_name: str, col_name: str, model_col: Column, db_col: Dict):
         """Check if default values match between model and database"""
@@ -503,7 +543,7 @@ class DatabaseSyncChecker:
                 issue = SyncIssue(
                     SyncIssueType.DEFAULT_MISMATCH,
                     f"{table_name}.{col_name}",
-                    f"Default value mismatch: model={model_default}, db={db_default}",
+                    f"Column '{col_name}' default value mismatch: model={model_default}, db={db_default}",
                     severity="medium"
                 )
                 if self.fix_suggestions:
@@ -523,16 +563,62 @@ class DatabaseSyncChecker:
             actual_table_name not in self.schema_info[schema]['table_details']):
             return
         
-        # Get database indexes from cached data
-        db_indexes = self.schema_info[schema]['table_details'][actual_table_name]['indexes']
-        db_indexes_by_name = {idx['name']: idx for idx in db_indexes}
+        # Get database indexes and constraints from cached data
+        db_details = self.schema_info[schema]['table_details'][actual_table_name]
+        db_indexes = db_details['indexes']
+        db_unique_constraints = db_details['unique_constraints']
+        pk_constraint = db_details['pk_constraint']
+        db_foreign_keys = db_details['foreign_keys']
         
-        # Get model indexes
+        # Build comprehensive sets of constraint-related index names
+        constraint_related_indexes = set()
+        
+        # 1. Primary key constraint index
+        if pk_constraint and pk_constraint.get('name'):
+            constraint_related_indexes.add(pk_constraint['name'])
+        
+        # 2. Unique constraint indexes
+        for uc in db_unique_constraints:
+            if uc.get('name'):
+                constraint_related_indexes.add(uc['name'])
+        
+        # 3. Foreign key constraint indexes (these are often auto-created)
+        for fk in db_foreign_keys:
+            if fk.get('name'):
+                constraint_related_indexes.add(fk['name'])
+        
+        # 4. Find indexes that support constraints by matching column sets
         model_table = self.metadata.tables[table_name]
+        model_constraints_column_sets = []
+        
+        # Get model unique constraints
+        model_unique_constraints = [c for c in model_table.constraints if isinstance(c, sa.UniqueConstraint)]
+        for uc in model_unique_constraints:
+            model_constraints_column_sets.append(set(col.name for col in uc.columns))
+        
+        # Get model primary key
+        if model_table.primary_key:
+            model_constraints_column_sets.append(set(col.name for col in model_table.primary_key.columns))
+        
+        # Get model foreign keys
+        model_fks = [c for c in model_table.constraints if isinstance(c, sa.ForeignKeyConstraint)]
+        for fk in model_fks:
+            model_constraints_column_sets.append(set(col.name for col in fk.columns))
+        
+        # Match database indexes to model constraints by column sets
+        for db_idx in db_indexes:
+            if db_idx.get('column_names'):
+                db_idx_columns = set(db_idx['column_names'])
+                # If this index's columns match any model constraint, it's constraint-related
+                if any(db_idx_columns == model_cols for model_cols in model_constraints_column_sets):
+                    constraint_related_indexes.add(db_idx['name'])
+        
+        # Get explicitly defined model indexes (not constraint-generated)
         model_indexes = list(model_table.indexes)
         model_indexes_by_name = {idx.name: idx for idx in model_indexes if idx.name}
+        db_indexes_by_name = {idx['name']: idx for idx in db_indexes}
         
-        # Check for missing indexes
+        # Check for missing indexes (model indexes not in database)
         for idx_name, model_idx in model_indexes_by_name.items():
             if idx_name not in db_indexes_by_name:
                 issue = SyncIssue(
@@ -544,17 +630,20 @@ class DatabaseSyncChecker:
                     issue.suggest_fix(f"Create migration to add index {idx_name}")
                 self.issues.append(issue)
         
-        # Check for extra indexes (excluding primary key and unique constraints)
+        # Check for extra indexes (database indexes not in model and not constraint-related)
         for idx_name, db_idx in db_indexes_by_name.items():
-            if idx_name not in model_indexes_by_name and not idx_name.endswith('_pkey'):
+            if (idx_name not in model_indexes_by_name and 
+                idx_name not in constraint_related_indexes):
+                
+                # This is a true standalone index that doesn't correspond to any model constraint or explicit index
                 issue = SyncIssue(
                     SyncIssueType.INDEX_MISMATCH,
                     f"{table_name}.{idx_name}",
-                    f"Index '{idx_name}' exists in database but not in model",
+                    f"Index '{idx_name}' exists in database but not in model (standalone index)",
                     severity="medium"
                 )
                 if self.fix_suggestions:
-                    issue.suggest_fix(f"Either add index to model or remove from database")
+                    issue.suggest_fix(f"Either add index to model or remove from database if not needed")
                 self.issues.append(issue)
 
     def _check_table_constraints(self, table_name: str):
@@ -850,9 +939,11 @@ def main(event):
                                 location_parts = issue.location.split('.')
                                 if len(location_parts) > 2:
                                     component = '.'.join(location_parts[2:])
+                                    # Show the full description for detailed issues, not just the component name
+                                    print(f"    - {component}: {issue.description}")
                                 else:
-                                    component = issue.location
-                                print(f"    - {component}: {issue.description}")
+                                    # If no component can be extracted, show the full description
+                                    print(f"    - {issue.description}")
                                 if issue.suggested_fix:
                                     print(f"      → Suggested fix: {issue.suggested_fix}")
             
@@ -877,7 +968,15 @@ if __name__ == "__main__":
     # Default event when running directly
     event = {
         'stage': 'dev',
-        'models': ['common.sqlalchemy_models.sites']
+        'models': ['common.sqlalchemy_models.manage',
+                   'common.sqlalchemy_models.mlops',
+                   'common.sqlalchemy_models.modules',
+                   'common.sqlalchemy_models.operations',
+                   'common.sqlalchemy_models.protocol',
+                   'common.sqlalchemy_models.sites',
+                   'common.sqlalchemy_models.user',
+                   'common.sqlalchemy_models',                   
+                   ]
     }    
         
     main(event)

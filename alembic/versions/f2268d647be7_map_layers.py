@@ -33,7 +33,7 @@ def upgrade() -> None:
         sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
         sa.Column('layer_id', sa.String(), nullable=False),
         sa.Column('name', sa.String(), nullable=False),
-        sa.Column('map_properties', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column('map_properties', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('is_active', sa.Boolean(), nullable=False, default=True),
         sa.Column('is_public', sa.Boolean(), nullable=False, default=False),
         sa.Column('l1_id', sa.String(100), nullable=True),

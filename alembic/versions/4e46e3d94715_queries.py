@@ -32,7 +32,7 @@ def upgrade() -> None:
         sa.Column('llm_model'          , sa.String(100)                , nullable=False),
         sa.Column('search_context'     , sa.String(50)                 , nullable=False),
         sa.Column('expires_at'         , sa.DateTime(timezone=True)    , nullable=True),
-        sa.Column('processed_result'   , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('processed_result'   , postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('total_searches'     , sa.Integer()                  , nullable=True),
         sa.Column('created_at'         , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'         , sa.BigInteger()               , nullable=True),
