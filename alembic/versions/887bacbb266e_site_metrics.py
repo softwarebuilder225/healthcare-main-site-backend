@@ -40,12 +40,12 @@ def upgrade() -> None:
         # Sponsor statistics
         sa.Column('unique_sponsors_count'       , sa.Integer(), default=0, nullable=True),
         sa.Column('all_sponsors'                , sa.ARRAY(sa.String()), server_default='{}', nullable=True),
-        sa.Column('top_sponsors_manual'         , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('top_sponsors_manual'         , postgresql.JSONB(), nullable=False, server_default='{}'),
     
         # Condition statistics  
         sa.Column('unique_conditions_count'     , sa.Integer(), default=0, nullable=True),
         sa.Column('all_conditions'              , sa.ARRAY(sa.String()), server_default='{}', nullable=True),
-        sa.Column('top_conditions_manual'       , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('top_conditions_manual'       , postgresql.JSONB(), nullable=False, server_default='{}'),
 
         # Performance metrics   
         sa.Column('total_patients'              , sa.Integer(), default=0, nullable=True),
@@ -58,7 +58,7 @@ def upgrade() -> None:
         sa.Column('avg_retention_rate'          , sa.Numeric(5, 2), nullable=True),
 
         # Recruitment status summary
-        sa.Column('recruitment_status_summary'  , postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column('recruitment_status_summary'  , postgresql.JSONB(), nullable=False, server_default='{}'),
 
         # Time-based metrics
         sa.Column('first_trial_date'            , sa.DateTime(), nullable=True),

@@ -101,7 +101,7 @@ def upgrade() -> None:
         sa.Column('token'       , sa.String(255)                            , nullable=False),
         sa.Column('expires'     , sa.DateTime(timezone=True)                , nullable=False),
         sa.Column('user_id'     , sa.BigInteger()                           , nullable=True),  # Added column
-        sa.Column('user_data'   , postgresql.JSONB(astext_type=sa.Text())   , nullable=True),  # Added column
+        sa.Column('user_data'   , postgresql.JSONB()                        , nullable=False, server_default='{}'),
         sa.Column('created_at'  , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'  , sa.BigInteger()                           , nullable=True),
         sa.Column('updated_at'  , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
