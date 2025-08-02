@@ -30,7 +30,7 @@ ActiveOrgType   = Annotated[Optional[str], Depends(get_optional_user_active_org_
 #-------------------------------
 # APIs called from the Map
 #-------------------------------
-@layer_router.get("map/list", summary="Get Available Map Layers")
+@layer_router.get("/map/list", summary="Get Available Map Layers")
 async def get_layers_list(
     active_org_id : ActiveOrgId,
     db: DBSession
