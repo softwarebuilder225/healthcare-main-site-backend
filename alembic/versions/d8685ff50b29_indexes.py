@@ -96,30 +96,7 @@ def upgrade() -> None:
 
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_templates'                         ,'sites')
-    create_index_if_not_exists('idx_form_templates_is_active', 'form_templates', ['is_active']  ,'sites')
-    create_index_if_not_exists('idx_form_templates_category', 'form_templates', ['category']    ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_sections'                          ,'sites')
-    create_index_if_not_exists('idx_form_sections_name', 'form_sections', ['name']              ,'sites')
-    create_index_if_not_exists('idx_form_sections_template_id', 'form_sections', ['template_id'],'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_fields'                            ,'sites')
-    create_index_if_not_exists('idx_form_fields_field_type', 'form_fields', ['field_type']      ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_submissions'                       ,'sites')
-    create_index_if_not_exists('idx_form_submissions_site_id', 'form_submissions', ['site_id']  ,'sites')
-    create_index_if_not_exists('idx_form_submissions_user_id', 'form_submissions', ['user_id']  ,'sites')
-    create_index_if_not_exists('idx_form_submissions_status', 'form_submissions', ['status']    ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_submission_values'                 ,'sites')
-    create_index_if_not_exists('idx_form_submission_values_field_key', 'form_submission_values', ['field_key']    ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'form_attachments'                       ,'sites')
-
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_submitted_forms'                   ,'sites')
-    create_index_if_not_exists('idx_site_submitted_forms_form_type', 'site_submitted_forms', ['form_type'], 'sites')
-
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_metric_definitions'                ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_metric_values'                     ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics_snapshots'              ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_compliance_records'                ,'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_conditions'                     ,'sites')
     create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
