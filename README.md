@@ -104,9 +104,9 @@ STAGE=prd alembic downgrade -1
 798536bef4a6 - Org
 dd49a787896e - User Saved Sites
 
-56591058f1de - Site Forms
 887bacbb266e - Site Metrics
 ce0a95fb8a06 - Site Helper Tables
+ace5643f4e00 - Site Data
 
 4e46e3d94715 - Queries
 6498f2a6dbff - Curation
