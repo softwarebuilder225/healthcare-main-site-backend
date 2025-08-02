@@ -32,12 +32,6 @@ def upgrade() -> None:
         create_type=False,
     )
     
-    data_source = ENUM(
-        'site_submitted', 'sponsor_requested', 'scraped', 'imported', 'manual', 'calculated',
-        name='datasource',
-        schema='sites',
-        create_type=False
-    )
     
     media_type = ENUM(
         'photo', 'document', 'video', 'logo', 'other',
@@ -141,7 +135,7 @@ def upgrade() -> None:
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('url', sa.String(512), nullable=False),
         sa.Column('thumbnail_url', sa.String(512), nullable=True),
-        sa.Column('source', data_source, nullable=False),
+        sa.Column('source', sa.String(255), nullable=False),
         sa.Column('source_reference', sa.String(255), nullable=True),
         sa.Column('file_metadata', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

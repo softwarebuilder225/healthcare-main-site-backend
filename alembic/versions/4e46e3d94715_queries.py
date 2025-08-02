@@ -71,5 +71,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_table('query_feedback', schema='users')
-    op.drop_table('queries', schema='users')
+    op.drop_table('query_feedback', schema='kitsa')
+    op.drop_table('queries', schema='kitsa')
