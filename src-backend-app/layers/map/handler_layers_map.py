@@ -21,8 +21,8 @@ import asyncio
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-# Cache TTL in seconds (1 hour, same as original but you can adjust)
-CACHE_TTL = 3600
+# Cache TTL in seconds (50 hours)
+CACHE_TTL = 180000
 
 # Create a single shared thread pool at module level (same as map_site_list)
 MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)  # Optimal for I/O bound tasks
@@ -165,20 +165,64 @@ def _generate_cache_key(layer_id: str, filters: Optional[Dict[str, Any]]) -> str
     return key_data
 
 ##############################################################################
-# Dynamic Layer Data Fetcher
+# Layer Validation - Modified to return LayerList object
 ##############################################################################
 
-async def fetch_layer_data(session: DBSession, request: LayerMapRequest) -> List[Dict[str, Any]]:
+async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Optional[LayerList]:
     """
-    Dynamically fetch layer data based on the layer_id and filter parameters.
+    Validate that the layer_id exists in the LayerList table and is active.
+    Returns the LayerList object if valid, None otherwise.
     """
     try:
+        stmt = select(LayerList).where(
+            LayerList.layer_id == request.layer_id,
+            LayerList.is_active == True
+            )
+        if request.l1_v_value is not None:
+            stmt = stmt.where(LayerList.l1_v_value == request.l1_v_value)
+        if request.l2_v_value is not None:
+            stmt = stmt.where(LayerList.l2_v_value == request.l2_v_value)
+        if request.l3_v_value is not None:
+            stmt = stmt.where(LayerList.l3_v_value == request.l3_v_value)
+
+        result = await db.execute(stmt)
+        layer = result.scalar_one_or_none()
+        return layer
+    except Exception as e:
+        logger.error(f"Error validating layer access: {str(e)}")
+        return None
+
+##############################################################################
+# Dynamic Layer Data Fetcher - Modified to accept LayerList object
+##############################################################################
+
+async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_list: LayerList) -> List[Dict[str, Any]]:
+    """
+    Dynamically fetch layer data based on the layer_id and filter parameters.
+    Uses the provided LayerList object to get map_properties.
+    """
+    try:
+        # Get map_properties from the already-fetched LayerList object
+        map_properties = layer_list.map_properties
+        
+        if not map_properties:
+            logger.error(f"No map_properties found for layer {request.layer_id}")
+            raise HTTPException(status_code=500, detail=f"No map_properties configured for layer {request.layer_id}")
+
+        # Always include geometry column along with map_properties
+        columns_list = list(map_properties)
+        if 'geometry' not in [col.lower() for col in columns_list]:
+            columns_list.append('geometry')  # Add geometry column
+            
+        columns = ",".join(columns_list)
+        print("These are the columns (including geometry): ", columns)
+
         # Build the query dynamically
         schema = 'map_layers'
         table_name = request.layer_id
         
         # Start building the SELECT query
-        query_parts = [f"SELECT * FROM {schema}.{table_name}"]
+        query_parts = [f"SELECT {columns} FROM {schema}.{table_name}"]
         
         # Build WHERE conditions
         where_conditions = []
@@ -226,33 +270,10 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest) -> List
         raise HTTPException(status_code=500, detail=f"Error fetching layer data: {str(e)}")
 
 ##############################################################################
-# Layer Validation
+# Main Cache Handler - Updated to pass LayerList object
 ##############################################################################
 
-async def validate_layer_access(layer_id: str, db: DBSession) -> bool:
-    """
-    Validate that the layer_id exists in the LayerList table and is active.
-    """
-    try:
-        result = await db.execute(
-            select(LayerList).where(
-                and_(
-                    LayerList.layer_id == layer_id,
-                    LayerList.is_active == True
-                )
-            )
-        )
-        layer = result.scalar_one_or_none()
-        return layer is not None
-    except Exception as e:
-        logger.error(f"Error validating layer access: {str(e)}")
-        return False
-
-##############################################################################
-# Main Cache Handler (Using map_site_list pattern)
-##############################################################################
-
-async def _get_cached_layer_data(request: LayerMapRequest, db: DBSession, redis: RedisSession) -> Tuple[bytes, bool]:
+async def _get_cached_layer_data(request: LayerMapRequest, layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[bytes, bool]:
     """Get layer tile from Redis cache or generate it if not cached (same pattern as map_site_list)"""
     
     # Convert request to filters dict for caching
@@ -297,8 +318,8 @@ async def _get_cached_layer_data(request: LayerMapRequest, db: DBSession, redis:
     # If not in cache or Redis unavailable, generate the data
     if not is_cache_hit:
         try:
-            # Fetch the layer data
-            records = await fetch_layer_data(db, request)
+            # Fetch the layer data using the already-fetched LayerList object
+            records = await fetch_layer_data(db, request, layer_list)
             
             if not records:
                 logger.warning(f"No data found for layer {request.layer_id} with given filters")
@@ -330,29 +351,25 @@ async def _get_cached_layer_data(request: LayerMapRequest, db: DBSession, redis:
     return tile_data, is_cache_hit
 
 ##############################################################################
-# Main Handler
+# Main Handler - Updated to accept LayerMapRequest directly
 ##############################################################################
 
-async def handler(payload: Dict[str, Any], session: DBSession, redis: RedisSession):
+async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSession):
     """
     Generic handler for any layer map tiles based on layer_id and level filters.
     Uses the same caching pattern as map_site_list.
     """
-    try:
-        start_time = time.time()
-        
-        # Parse the request
-        request = LayerMapRequest(**payload)
-        
-        # Validate layer access
-        if not await validate_layer_access(request.layer_id, session):
+    try:        
+        # Validate layer access and get the LayerList object
+        layer_list = await validate_layer_access(request, session)
+        if not layer_list:
             raise HTTPException(
                 status_code=404, 
                 detail=f"Layer '{request.layer_id}' not found or not active"
             )
         
-        # Get the tile data from cache or generate it
-        tile_data, is_cache_hit = await _get_cached_layer_data(request, session, redis)
+        # Get the tile data from cache or generate it, passing the LayerList object
+        tile_data, is_cache_hit = await _get_cached_layer_data(request, layer_list, session, redis)
         
         if not tile_data:
             raise HTTPException(
@@ -367,30 +384,6 @@ async def handler(payload: Dict[str, Any], session: DBSession, redis: RedisSessi
             "X-Layer-Id": request.layer_id
         }
         
-        # Add filters as headers if possible (same pattern as map_site_list)
-        try:
-            filters_dict = {
-                k: v for k, v in {
-                    'l1_id': request.l1_id,
-                    'l1_v_value': request.l1_v_value,
-                    'l2_id': request.l2_id, 
-                    'l2_v_value': request.l2_v_value,
-                    'l3_id': request.l3_id,
-                    'l3_v_value': request.l3_v_value
-                }.items() if v is not None
-            }
-            filters_json = json.dumps(filters_dict)
-            
-            if len(filters_json) < 4000:  # Same limit as map_site_list
-                response_headers["X-Filters"] = filters_json
-        except:
-            pass
-        
-        # Log timing (same pattern as map_site_list)
-        if is_cache_hit:
-            logger.info(f"Returning cached tile for layer {request.layer_id} in {int((time.time() - start_time) * 1000)} ms")
-        else:
-            logger.info(f"Generated new tile for layer {request.layer_id} in {time.time() - start_time:.2f} seconds")
         
         # Return the tile data as a response
         return Response(
@@ -425,22 +418,24 @@ async def handler(payload: Dict[str, Any], session: DBSession, redis: RedisSessi
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
+    # Create request objects for testing
+    test_request1 = LayerMapRequest(
+        layer_id="us_county_disease_claims_icd10_layer",
+        l1_id="claim_year",
+        l1_v_value="2025",
+        l2_id="icd10_code",
+        l2_v_value="C180"
+    )
+    
     # Test with disease claims layer
-    result1 = test_handler(handler, {
-        "layer_id": "us_county_disease_claims_icd10_layer", 
-        "l1_id": "claim_year",
-        "l1_v_value": 2024,
-        "l2_id": "icd10_code", 
-        "l2_v_value": "C180"
-    }, stage='dev')
+    result1 = test_handler(handler, test_request1, stage='dev')
     print("Disease claims result:", result1)
     
     # # Test with demographics layer
-    # result2 = test_handler(handler, {
-    #     "layer_id": "us_county_demographics_layer",
-    #     "l1_id": "year",
-    #     "l1_v_value": 2024, 
-    #     "l2_id": "agegrp",
-    #     "l2_v_value": 0
-    # }, stage='dev')
+    # test_request2 = LayerMapRequest(
+    #     layer_id="us_county_demographics_layer",
+    #     l1_id="year",
+    #     l1_v_value="2024"
+    # )
+    # result2 = test_handler(handler, test_request2, stage='dev')
     # print("Demographics result:", result2)
