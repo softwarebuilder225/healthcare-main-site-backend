@@ -9,20 +9,20 @@ from common.models.api_models   import StandardResponse, ResponseStatus
 
 
 # Claim Site Handlers
-from manage.claim_site.handler_manage_claim_site_add            import handler as add_claim_site_handler, AddClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_list           import handler as list_claim_sites_handler, ListClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_delete         import handler as delete_claim_site_handler, DeleteClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_update         import handler as update_claim_site_handler, UpdateClaimSiteForm
+from manage.claim_register_requests.claim_site.handler_manage_claim_site_add            import handler as add_claim_site_handler, AddClaimSiteForm
+from manage.claim_register_requests.claim_site.handler_manage_claim_site_list           import handler as list_claim_sites_handler, ListClaimSiteForm
+from manage.claim_register_requests.claim_site.handler_manage_claim_site_delete         import handler as delete_claim_site_handler, DeleteClaimSiteForm
+from manage.claim_register_requests.claim_site.handler_manage_claim_site_update         import handler as update_claim_site_handler, UpdateClaimSiteForm
 
 # Register Site Handlers
-from manage.register_site.handler_manage_register_site_add      import handler as add_register_site_handler, CreateSiteRegistrationForm
-from manage.register_site.handler_manage_register_site_list     import handler as list_register_sites_handler, ListRegisterSiteForm
-from manage.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
-from manage.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
+from manage.claim_register_requests.register_site.handler_manage_register_site_add      import handler as add_register_site_handler, CreateSiteRegistrationForm
+from manage.claim_register_requests.register_site.handler_manage_register_site_list     import handler as list_register_sites_handler, ListRegisterSiteForm
+from manage.claim_register_requests.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
+from manage.claim_register_requests.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
 
 # Request Workflow Handlers
-from manage.request_workflow.handler_manage_request_approve     import handler as approve_request_handler, SiteOwnershipApproveForm, RequestType
-from manage.request_workflow.handler_manage_request_reject      import handler as reject_request_handler, SiteOwnershipRejectForm
+from manage.claim_register_requests.request_workflow.handler_manage_request_approve     import handler as approve_request_handler, SiteOwnershipApproveForm, RequestType
+from manage.claim_register_requests.request_workflow.handler_manage_request_reject      import handler as reject_request_handler, SiteOwnershipRejectForm
 
 
 # Create router with prefix and tag
