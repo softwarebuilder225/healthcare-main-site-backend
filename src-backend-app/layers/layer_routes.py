@@ -12,7 +12,7 @@ from common.cache.redis_dependencies    import RedisSession
 
 from layers.map.handler_layers_list_user              import handler as handler_layers_list_user, LayersListForm
 from layers.access.handler_layer_access               import handler as handler_layer_access,AdminUpdateAccess
-from layers.map.handler_layers_map                    import handler as handler_layers_map
+from layers.map.handler_layers_map                    import handler as handler_layers_map, LayerMapRequest
 from layers.list.handler_layers_list_layer_centric    import handler as handler_layers_list_layer_centric, AdminFetchOrgLayers as LayerCentricRequest
 from layers.list.handler_layers_list_org_centric      import handler as handler_layers_list_org_centric, AdminFetchOrgLayers as OrgCentricRequest
 from layers.list.handler_layers_list_single_org       import handler as handler_layers_list_single_org, AdminFetchOrgLayers as SingleOrgRequest
@@ -82,24 +82,19 @@ async def get_layer_map_tile(
     **Returns:**
     Vector tile data in Protocol Buffer format (.pbf) that can be consumed by mapping libraries like Mapbox GL JS or Leaflet.
     """
-    # Build the payload for the handler
-    payload = {
-        "layer_id": layer_id
-    }
+    # Create LayerMapRequest object directly
+    request = LayerMapRequest(
+        layer_id=layer_id,
+        l1_id=l1_id,
+        l1_v_value=l1_v_value,
+        l2_id=l2_id,
+        l2_v_value=l2_v_value,
+        l3_id=l3_id,
+        l3_v_value=l3_v_value
+    )
     
-    # Add optional filter parameters if provided
-    if l1_id and l1_v_value is not None:
-        payload["l1_id"] = l1_id
-        payload["l1_v_value"] = l1_v_value
-    if l2_id and l2_v_value is not None:
-        payload["l2_id"] = l2_id
-        payload["l2_v_value"] = l2_v_value
-    if l3_id and l3_v_value is not None:
-        payload["l3_id"] = l3_id
-        payload["l3_v_value"] = l3_v_value
-    
-    # Call the handler
-    return await handler_layers_map(payload, db, redis)
+    # Call the handler with the request object
+    return await handler_layers_map(request, db, redis)
 
 
 #---------------------------------------------------------

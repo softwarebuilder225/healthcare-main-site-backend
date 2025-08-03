@@ -79,7 +79,6 @@ def upgrade() -> None:
     # --------------------------------------------
 
     create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
-    create_index_if_not_exists('idx_sites_organization_id', 'sites', ['organization_id'], 'sites')
     create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
     create_index_if_not_exists('idx_sites_site_locations_site_id', 'site_locations', ['site_id'], 'sites')
 
@@ -295,93 +294,62 @@ def upgrade() -> None:
                               ['run_id', 'stage_order'], 'kitsa')
 
     # --------------------------------------------
-    # Indexes for Map Layers Schema
+    # CRITICAL: Map Layers Schema Indexes (Minimal but Essential)
     # --------------------------------------------
     
-    # Layer list and organization access indexes
+    # Layer list validation indexes (for validate_layer_access function)
     create_indexes_for_unique_constraints(list_uq_idx, '_layer_list', 'map_layers')
-    create_lower_index_if_not_exists('idx_layer_list_name_lower', '_layer_list', 'name', 'map_layers')
-    create_index_if_not_exists('idx_layer_list_is_active', '_layer_list', ['is_active'], 'map_layers')
-    create_index_if_not_exists('idx_layer_list_is_public', '_layer_list', ['is_public'], 'map_layers')
-    create_index_if_not_exists('idx_layer_list_active_public', '_layer_list', 
-                              ['is_active', 'is_public'], 'map_layers')
-    create_index_if_not_exists('idx_layer_list_l1_id', '_layer_list', ['l1_id'], 'map_layers')
-    create_index_if_not_exists('idx_layer_list_l2_id', '_layer_list', ['l2_id'], 'map_layers')
-    create_index_if_not_exists('idx_layer_list_l3_id', '_layer_list', ['l3_id'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_layer_id_active', '_layer_list', 
+                              ['layer_id', 'is_active'], 'map_layers')
+    create_index_if_not_exists('idx_layer_list_layer_id_filters', '_layer_list', 
+                              ['layer_id', 'is_active', 'l1_v_value', 'l2_v_value', 'l3_v_value'], 'map_layers')
     
+    # Organization access indexes (for layer routes admin functions)
     create_indexes_for_unique_constraints(list_uq_idx, '_layer_org_access', 'map_layers')
     create_index_if_not_exists('idx_layer_org_access_org_id', '_layer_org_access', ['org_id'], 'map_layers')
     create_index_if_not_exists('idx_layer_org_access_layer_id', '_layer_org_access', ['layer_id'], 'map_layers')
     
-    # Reference metadata indexes
-    create_indexes_for_unique_constraints(list_uq_idx, '_ref_metadata_column', 'map_layers')
-    create_index_if_not_exists('idx_ref_metadata_col_table_name', '_ref_metadata_column', 
-                              ['table_name'], 'map_layers')
+    # --------------------------------------------
+    # CRITICAL: Disease Claims Layer Performance (Your Main Query)
+    # --------------------------------------------
     
-    create_indexes_for_unique_constraints(list_uq_idx, '_ref_metadata_value', 'map_layers')
-    create_index_if_not_exists('idx_ref_metadata_val_table_col', '_ref_metadata_value', 
-                              ['table_name', 'col_name'], 'map_layers')
-    create_index_if_not_exists('idx_ref_metadata_val_col_code', '_ref_metadata_value', 
-                              ['col_code'], 'map_layers')
-    
-    # US Counties reference indexes
-    create_indexes_for_unique_constraints(list_uq_idx, '_ref_us_counties', 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_year', '_ref_us_counties', ['year'], 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_fips_id', '_ref_us_counties', ['fips_id'], 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_state_fips', '_ref_us_counties', ['state_fips'], 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_county_fips', '_ref_us_counties', ['county_fips'], 'map_layers')
-    create_lower_index_if_not_exists('idx_ref_us_counties_county_name', '_ref_us_counties', 
-                                    'county_name_short', 'map_layers')
-    create_lower_index_if_not_exists('idx_ref_us_counties_state_name', '_ref_us_counties', 
-                                    'state_name', 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_state_abbr', '_ref_us_counties', ['state_abbr'], 'map_layers')
-    create_index_if_not_exists('idx_ref_us_counties_centroid', '_ref_us_counties', 
-                              ['centroid_latitude', 'centroid_longitude'], 'map_layers')
-    
-    # PostGIS spatial indexes for geometry columns
-    create_postgis_index_if_not_exists('idx_ref_us_counties_geometry_gist', '_ref_us_counties', 
-                                      'geometry', 'map_layers', method='GIST')
-    
-    # Disease claims indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'us_county_disease_claims_icd10', 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_year', 'us_county_disease_claims_icd10', 
-                              ['claim_year'], 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_icd10_code', 'us_county_disease_claims_icd10', 
-                              ['icd10_code'], 'map_layers')
-    create_lower_index_if_not_exists('idx_disease_claims_cancer_type', 'us_county_disease_claims_icd10', 
-                                    'cancer_type', 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_category', 'us_county_disease_claims_icd10', 
-                              ['icd_claim_category'], 'map_layers')
-    
-    # Disease claims layer indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'us_county_disease_claims_icd10_layer', 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_layer_year', 'us_county_disease_claims_icd10_layer', 
+    
+    # THE MOST IMPORTANT: Composite index for your exact query pattern
+    # This matches: WHERE claim_year = ? AND icd10_code = ?
+    create_index_if_not_exists('idx_disease_claims_layer_year_icd10', 'us_county_disease_claims_icd10_layer', 
+                              ['claim_year', 'icd10_code'], 'map_layers')
+    
+    # CRITICAL: Spatial index for geometry processing (MOST IMPORTANT for MVT generation)
+    create_postgis_index_if_not_exists('idx_disease_claims_layer_geometry_gist', 'us_county_disease_claims_icd10_layer', 
+                                      'geometry', 'map_layers')
+    
+    # Individual column indexes for single-filter queries
+    create_index_if_not_exists('idx_disease_claims_layer_claim_year', 'us_county_disease_claims_icd10_layer', 
                               ['claim_year'], 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_layer_fips', 'us_county_disease_claims_icd10_layer', 
-                              ['fips_id'], 'map_layers')
-    create_index_if_not_exists('idx_disease_claims_layer_icd10', 'us_county_disease_claims_icd10_layer', 
+    create_index_if_not_exists('idx_disease_claims_layer_icd10_code', 'us_county_disease_claims_icd10_layer', 
                               ['icd10_code'], 'map_layers')
     
-    # PostGIS spatial index for disease claims layer geometry
-    create_postgis_index_if_not_exists('idx_disease_claims_layer_geometry_gist', 'us_county_disease_claims_icd10_layer', 
-                                      'geometry', 'map_layers', method='GIST')
+    # --------------------------------------------
+    # CRITICAL: Demographics Layer Performance 
+    # --------------------------------------------
     
-    # Demographics indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'us_county_demographics_layer', 'map_layers')
-    create_index_if_not_exists('idx_demographics_year', 'us_county_demographics_layer', ['year'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_fips', 'us_county_demographics_layer', ['fips_id'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_state', 'us_county_demographics_layer', ['state'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_county', 'us_county_demographics_layer', ['county'], 'map_layers')
-    create_index_if_not_exists('idx_demographics_agegrp', 'us_county_demographics_layer', ['agegrp'], 'map_layers')
-    create_lower_index_if_not_exists('idx_demographics_stname', 'us_county_demographics_layer', 
-                                    'stname', 'map_layers')
-    create_lower_index_if_not_exists('idx_demographics_ctyname', 'us_county_demographics_layer', 
-                                    'ctyname', 'map_layers')
     
-    # PostGIS spatial index for demographics layer geometry
+    # Composite index for common demographics query pattern
+    create_index_if_not_exists('idx_demographics_layer_year_agegrp', 'us_county_demographics_layer', 
+                              ['year', 'agegrp'], 'map_layers')
+    
+    # CRITICAL: Spatial index for geometry processing
     create_postgis_index_if_not_exists('idx_demographics_layer_geometry_gist', 'us_county_demographics_layer', 
-                                      'geometry', 'map_layers', method='GIST')
+                                      'geometry', 'map_layers')
     
+    # Individual column indexes for single-filter queries
+    create_index_if_not_exists('idx_demographics_layer_year', 'us_county_demographics_layer', 
+                              ['year'], 'map_layers')
+    create_index_if_not_exists('idx_demographics_layer_agegrp', 'us_county_demographics_layer', 
+                              ['agegrp'], 'map_layers')
+
     # --------------------------------------------
     # Indexes for Kitsa Schema (Curation Tables)
     # --------------------------------------------
