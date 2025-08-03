@@ -232,37 +232,35 @@ async def handler(form: GetOrgSitesForm, db: DBSession):
         sites_data = []
         for site_result in org_sites:
             site_data = {
-                "id": site_result.association_id,
-                "site_id": site_result.id,
-                "site": {
-                    "id": site_result.id,
-                    "kitsa_id": site_result.kitsa_id,
-                    "profile_id": site_result.profile_id,
-                    "website_url": site_result.website_url,
-                    "phone": site_result.phone,
-                    "email": site_result.email,
-                    "location": {
-                        "name": site_result.name,
-                        "address": site_result.address,
-                        "city": site_result.city,
-                        "state": site_result.state,
-                        "zip": site_result.zip,
-                        "country": site_result.country,
-                        "latitude": float(site_result.latitude) if site_result.latitude else None,
-                        "longitude": float(site_result.longitude) if site_result.longitude else None,
-                    },
-                    "statistics": {
-                        "recruiting_trials_count": site_result.recruiting_trials_count,
-                        "total_trials_count": site_result.total_trials_count,
-                        "unique_sponsors_count": site_result.unique_sponsors_count,
-                        "unique_conditions_count": site_result.unique_conditions_count,
-                        "conditions": site_result.all_conditions,
-                        "sponsors": site_result.all_sponsors,
-                    }
+                "id": site_result.id,
+                "kitsa_id": site_result.kitsa_id,
+                "profile_id": site_result.profile_id,
+                "website_url": site_result.website_url,
+                "phone": site_result.phone,
+                "email": site_result.email,
+                "location": {
+                    "name": site_result.name,
+                    "address": site_result.address,
+                    "city": site_result.city,
+                    "state": site_result.state,
+                    "zip": site_result.zip,
+                    "country": site_result.country,
+                    "latitude": float(site_result.latitude) if site_result.latitude else None,
+                    "longitude": float(site_result.longitude) if site_result.longitude else None,
                 },
-                "tags": site_result.org_tags,
-                "notes": site_result.org_notes,
-                "is_saved": site_result.is_saved,
+                "statistics": {
+                    "recruiting_trials_count": site_result.recruiting_trials_count or 0,
+                    "total_trials_count": site_result.total_trials_count or 0,
+                    "unique_sponsors_count": site_result.unique_sponsors_count or 0,
+                    "unique_conditions_count": site_result.unique_conditions_count or 0,
+                    "conditions": site_result.all_conditions or [],
+                    "sponsors": site_result.all_sponsors or [],
+                },
+                "organization_association": {
+                    "id": site_result.association_id,
+                    "tags": site_result.org_tags or [],
+                    "notes": site_result.org_notes
+                }
             }
             
             sites_data.append(site_data)
