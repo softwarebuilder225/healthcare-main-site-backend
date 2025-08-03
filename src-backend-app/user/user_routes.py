@@ -81,7 +81,7 @@ async def get_saved_sites(
     - **limit**: Number of items per page (max 100)
 
     - **tags**: List of tags to filter by (finds records containing any of these tags)
-    - **search**: Search term for notes, or tags
+    - **search**: Search term for notes or general search
     
     - **nlq**: Natural language query (e.g., "breast cancer trials from Pfizer")
     - **conditions**: List of specific medical conditions

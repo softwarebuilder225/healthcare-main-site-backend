@@ -32,6 +32,7 @@ class GetSavedSiteForm(BaseModel):
                 "limit": 20,
                 "filters": {
                     "search": "cancer research",
+                    "tags": ["high-priority", "oncology"],
                     # New trial-centric filters
                     "nlq": "find breast cancer trials from Pfizer",
                     "conditions": ["breast cancer"],
@@ -165,9 +166,10 @@ if __name__ == "__main__":
         limit=5,
         filters={
             # "nlq": "breast cancer trials from Pfizer",
-            "conditions": ["Lymphoma"],
+            # "conditions": ["Lymphoma"],
+            # "tags": ["test"],
+            "search": "test",
             # "sponsors": ["Behring"],
-            # "search": "cancer research",
             # "facility_name": "Abamson",
         }
     )

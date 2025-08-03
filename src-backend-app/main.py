@@ -15,6 +15,7 @@ from trial_finder.trial_finder_routes   import trial_finder_router
 from pipelines.pipeline_routes          import pipelines_router
 from layers.layer_routes                import layer_router
 from manage.manage_routes               import manage_router
+from manage_sites.manage_sites_routes   import manage_sites_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -115,6 +116,7 @@ app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["tri
 app.include_router(pipelines_router    , prefix="/pipelines"       , tags=["pipeline", "stage"])
 app.include_router(layer_router         , prefix="/layers"          , tags=["layers"])
 app.include_router(manage_router        , prefix="/manage"          , tags=["manage"])
+app.include_router(manage_sites_router  , prefix="/manage-sites"    , tags=["manage", "site"])
 
 # Root endpoint
 @app.get("/")
