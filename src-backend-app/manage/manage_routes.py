@@ -13,15 +13,16 @@ from manage.claim_site.handler_manage_claim_site_add            import handler a
 from manage.claim_site.handler_manage_claim_site_list           import handler as list_claim_sites_handler, ListClaimSiteForm
 from manage.claim_site.handler_manage_claim_site_delete         import handler as delete_claim_site_handler, DeleteClaimSiteForm
 from manage.claim_site.handler_manage_claim_site_update         import handler as update_claim_site_handler, UpdateClaimSiteForm
-from manage.claim_site.handler_manage_claim_site_approve        import handler as approve_claim_site_handler, ApproveClaimSiteForm
 
 # Register Site Handlers
 from manage.register_site.handler_manage_register_site_add      import handler as add_register_site_handler, CreateSiteRegistrationForm
 from manage.register_site.handler_manage_register_site_list     import handler as list_register_sites_handler, ListRegisterSiteForm
 from manage.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
 from manage.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
-from manage.register_site.handler_manage_register_site_approve  import approve_handler as approve_register_site_handler, reject_handler as reject_register_site_handler
-from manage.register_site.forms                                 import SiteRegistrationApproveForm
+
+# Request Workflow Handlers
+from manage.request_workflow.handler_manage_request_approve     import handler as approve_request_handler, SiteOwnershipApproveForm, RequestType
+from manage.request_workflow.handler_manage_request_reject      import handler as reject_request_handler, SiteOwnershipRejectForm
 
 
 # Create router with prefix and tag
@@ -104,22 +105,6 @@ async def update_claim_site(
     update_data.claim_site_id = claim_site_id
     
     return await update_claim_site_handler(update_data, db)
-
-
-@manage_router.put("/claim-site/approve/{claim_site_id}")
-async def approve_claim_site(
-    update_data: ApproveClaimSiteForm,
-    claim_site_id: int,
-    db: DBSession
-):
-    """
-    Approve claim site
-    
-    - **claim_site_id**: Claim site ID to approve
-    """
-    update_data.claim_site_id = claim_site_id
-    
-    return await approve_claim_site_handler(update_data, db)
 
 
 @manage_router.delete("/claim-site/delete/{claim_site_id}")
@@ -258,36 +243,51 @@ async def delete_register_site(
     
     return await delete_register_site_handler(form, db)
 
+# -----------------------------------------
+# Request Workflow Management
+# -----------------------------------------
 
-@manage_router.put("/register-site/approve/{register_site_id}", summary="Approve Site Registration Request")
-async def approve_register_site(
-    approve_data: SiteRegistrationApproveForm,
-    register_site_id: int,
+@manage_router.put("/{request_type}/approve/{request_id}", summary="Approve Site Ownership Request")
+async def approve_site_ownership_request(
+    approve_data: SiteOwnershipApproveForm,
+    request_type: RequestType,
+    request_id: int,
     user_id: UserID,
     db: DBSession
-):
+) -> StandardResponse:
     """
-    Approve a site registration request.
+    Approve a site ownership request (claim or register).
     
-    - **register_site_id**: ID of the site registration request to approve
-    - **approve_data**: Form containing approval details
+    - **request_type**: Type of request ('claim' or 'register')
+    - **request_id**: ID of the site ownership request to approve
+    - **approve_data**: Form containing approval details (site_id, org_id)
     """
-    return await approve_register_site_handler(register_site_id, approve_data.org_id, db, user_id)
+    # Set the request_id, request_type, and user_id in the form
+    approve_data.request_id = request_id
+    approve_data.request_type = request_type
+    approve_data.user_id = user_id
+    
+    return await approve_request_handler(approve_data, db)
 
 
-@manage_router.put("/register-site/reject/{register_site_id}", summary="Reject Site Registration Request")
-async def reject_register_site(
-    register_site_id: int,
-    rejection_reason: str,
-    db: DBSession,
+@manage_router.put("/{request_type}/reject/{request_id}", summary="Reject Site Ownership Request")
+async def reject_site_ownership_request(
+    reject_data: SiteOwnershipRejectForm,
+    request_type: RequestType,
+    request_id: int,
     user_id: UserID,
-    internal_notes: Optional[str] = None,
-):
+    db: DBSession
+) -> StandardResponse:
     """
-    Reject a site registration request.
+    Reject a site ownership request (claim or register).
     
-    - **register_site_id**: ID of the site registration request to reject
-    - **rejection_reason**: Reason for rejection
-    - **internal_notes**: Optional internal notes (not visible to requester)
+    - **request_type**: Type of request ('claim' or 'register')
+    - **request_id**: ID of the site ownership request to reject
+    - **reject_data**: Form containing rejection details (rejection_reason)
     """
-    return await reject_register_site_handler(register_site_id, rejection_reason, internal_notes, db, user_id)
+    # Set the request_id, request_type, and user_id in the form
+    reject_data.request_id = request_id
+    reject_data.request_type = request_type
+    reject_data.user_id = user_id
+    
+    return await reject_request_handler(reject_data, db)
