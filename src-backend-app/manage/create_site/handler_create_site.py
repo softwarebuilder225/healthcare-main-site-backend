@@ -80,6 +80,27 @@ async def create_site_handler(
                 detail=f"Site registration request is already {site_request.status.value} and cannot be approved"
             )
         
+        # Check if the site request already has record in KitsaSiteNameLocation
+        existing_location_stmt = select(KitsaSiteNameLocation).where(
+            KitsaSiteNameLocation.name == site_request.site_name,
+            KitsaSiteNameLocation.city == site_request.site_city,
+            KitsaSiteNameLocation.state == site_request.site_state,
+            KitsaSiteNameLocation.zip == site_request.site_zip_code,
+            KitsaSiteNameLocation.country == site_request.site_country,
+            KitsaSiteNameLocation.address == site_request.site_address,
+            KitsaSiteNameLocation.address2 == site_request.site_address2,
+            KitsaSiteNameLocation.latitude == site_request.site_latitude,
+            KitsaSiteNameLocation.longitude == site_request.site_longitude
+        )
+        existing_location_result = await db.execute(existing_location_stmt)
+        existing_location = existing_location_result.scalar_one_or_none()
+        if existing_location:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"A site with the same name and location already exists. site_id={existing_location.site_id}",
+                data=None
+            )
+
         # 2. Create entries in sites.sites
         profile_id = generate_profile_id(site_request.site_name, site_request.site_city)
 
@@ -178,10 +199,11 @@ async def create_site_handler(
         db.add(site_location)
         
         # 9. Update the site registration request status
-        site_request.status = RequestSiteStatus.APPROVED.value
+        site_request.status = RequestSiteStatus.IN_REVIEW.value
         site_request.updated_by = user_id
         site_request.updated_at = datetime.now(timezone.utc)
-        
+        site_request.site_id = kitsa_site.id  # Link the request to the new site
+
         # Commit all changes
         await db.commit()
         
