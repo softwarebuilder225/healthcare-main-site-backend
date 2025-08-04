@@ -185,6 +185,7 @@ def upgrade() -> None:
         'register_site_request',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='SET NULL'), nullable=True),
             sa.Column('site_name', sa.String(255), nullable=False),
             sa.Column('site_address', sa.String(255), nullable=False),
             sa.Column('site_address2', sa.String(255), nullable=True),

@@ -22,8 +22,8 @@ class RequestType(str, Enum):
 
 class SiteOwnershipApproveForm(BaseModel):
     """Form for approving a site ownership request"""
-    request_id: int = Field(..., description="ID of the site ownership request to approve")
-    request_type: RequestType = Field(..., description="Type of request: 'claim-site' or 'register-site'")
+    request_id: Optional[int] = Field(..., description="ID of the site ownership request to approve")
+    request_type: Optional[RequestType] = Field(..., description="Type of request: 'claim-site' or 'register-site'")
     site_id: int = Field(..., description="ID of the site")
     org_id: int = Field(..., description="ID of the organization to associate with the site")
     user_id: Optional[int] = Field(None, description="ID of the user approving the request")
