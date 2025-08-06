@@ -20,6 +20,8 @@ from manage.claim_register_requests.register_site.handler_manage_register_site_l
 from manage.claim_register_requests.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
 from manage.claim_register_requests.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
 
+from manage.create_site.handler_create_site                                             import create_site_handler
+
 # Request Workflow Handlers
 from manage.claim_register_requests.request_workflow.handler_manage_request_approve     import handler as approve_request_handler, SiteOwnershipApproveForm, RequestType
 from manage.claim_register_requests.request_workflow.handler_manage_request_reject      import handler as reject_request_handler, SiteOwnershipRejectForm
@@ -248,6 +250,21 @@ async def delete_register_site(
     )
     
     return await delete_register_site_handler(form, db)
+
+
+@manage_router.post("/register-site/create-site/{request_id}", summary="Create Site from Registration Request")
+async def create_site_from_registration(
+    request_id: int,
+    user_id: UserID,
+    db: DBSession
+) -> StandardResponse:
+    """
+    Create a new site based on an existing site registration request.
+    
+    - **request_id**: ID of the site registration request to create the site from
+    - **user_id**: ID of the user creating the site
+    """
+    return await create_site_handler(request_id, db, user_id)
 
 # -----------------------------------------
 # Request Workflow Management
