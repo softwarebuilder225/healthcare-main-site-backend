@@ -62,6 +62,7 @@ class ListRegisterSiteForm(BaseModel):
 class RegisterSiteListItemResponse(BaseModel):
     """Response model for a site registration request list item"""
     id: int
+    site_id: Optional[int] = None
     site_name: str
     site_address: str
     site_address2: Optional[str] = None
@@ -185,6 +186,7 @@ async def handler(form: ListRegisterSiteForm, db: DBSession) -> StandardResponse
         for req in requests:
             item = RegisterSiteListItemResponse(
                 id=req.id,
+                site_id=req.site_id,
                 site_name=req.site_name,
                 site_address=req.site_address,
                 site_address2=req.site_address2,
