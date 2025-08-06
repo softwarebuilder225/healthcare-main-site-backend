@@ -39,7 +39,6 @@ class SiteLocationResponse(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     country: Optional[str] = None
-    hours_of_operation: Optional[Dict[str, str]] = None
     is_primary: Optional[bool] = None
 
 
@@ -96,7 +95,6 @@ async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
                 country=location.country,
                 latitude=location.latitude,
                 longitude=location.longitude,
-                hours_of_operation=location.hours_of_operation,
                 is_primary=location.is_primary
             ))
 
