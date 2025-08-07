@@ -14,6 +14,7 @@ from sites.site_list.handler_map_site_list          import handler as handler_ma
 from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
 from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
 from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
+from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
 
 # Create router with prefix and tag
@@ -292,3 +293,20 @@ async def site_simplified_detail(
     """
     request = SiteSimplifiedDetailRequest(profile_id=profile_id)
     return await handler_site_simplified_detail(request, db)
+
+
+# New Site Profile ID Route
+@sites_router.get("/profile_id", summary="Get Site Profile ID from Site ID")
+async def get_site_profile_id(
+    db: DBSession,
+    site_id: int = Query(..., description="Site ID to get profile ID for")
+):
+    """
+    Get the profile ID for a site using its numeric site ID.
+    
+    - **site_id**: The numeric site ID to get the profile ID for
+    
+    Returns the profile_id and kitsa_id for the requested site.
+    """
+    request = SiteProfileIdRequest(site_id=site_id)
+    return await handler_site_profile_id(request, db)
