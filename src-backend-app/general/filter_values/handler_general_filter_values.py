@@ -9,6 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.user        import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
+from common.sqlalchemy_models.sites.site  import KitsaSiteNameLocation  # Add this import
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -31,6 +32,7 @@ class GeneralFilterValuesForm(BaseModel):
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
     active_org_type     : Optional[str] = Field(None, description="Active organization type")
     kitsa_admin         : bool = Field(False, description="If True, return all organizations (requires Kitsa membership)")
+    text_filter         : Optional[str] = Field(None, description="Text filter for searching (minimum 3 characters)")  # Add this field
 
     model_config = {
         "json_schema_extra": {
@@ -40,7 +42,8 @@ class GeneralFilterValuesForm(BaseModel):
                 "selected_org_ids"  : [],
                 "active_org_id"     : 1,
                 "active_org_type"   : "kitsa",
-                "kitsa_admin"       : False
+                "kitsa_admin"       : False,
+                "text_filter"       : None
             }
         }
     }
@@ -53,6 +56,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         module = form.module
         user_id = form.user_id
         kitsa_admin = form.kitsa_admin
+        text_filter = form.text_filter
         
         # Initialize output
         output = {}
@@ -151,12 +155,49 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             output = {"organizations": orgs_data}
 
 
+        elif module == 'site_locations':
+            # Clean the text filter
+            search_text = f"%{text_filter.strip()}%"
+            
+            # Query only KitsaSiteNameLocation table with text filtering
+            query = select(
+                KitsaSiteNameLocation.site_id,
+                KitsaSiteNameLocation.name
+            ).where(
+                or_(
+                    KitsaSiteNameLocation.name.ilike(search_text),
+                    KitsaSiteNameLocation.alternate_name.ilike(search_text)
+                )
+            ).order_by(
+                KitsaSiteNameLocation.name
+            ).limit(100)  # Limit results to prevent overwhelming response
+            
+            result = await db.execute(query)
+            sites_data = []
+            
+            for row in result.fetchall():
+                site_dict = {
+                    "site_id": row.site_id,
+                    "name": row.name
+                }
+                sites_data.append(site_dict)
+            
+            output = {
+                "sites": sites_data,
+                "total_found": len(sites_data),
+                "search_term": text_filter.strip()
+            }
+
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
             data=output
         )
 
+    except HTTPException as he:
+        # Re-raise HTTP exceptions (like validation errors)
+        raise he
     except Exception as e:
         logger.error(f"Error in general filter values handler: {str(e)}")
         return StandardResponse(
@@ -171,7 +212,8 @@ if __name__ == "__main__":
     
     request = GeneralFilterValuesForm(
         user_id=10,
-        module="user_management",
+        module="site_locations",
+        text_filter="hospital",
         kitsa_admin=False
     )
     
