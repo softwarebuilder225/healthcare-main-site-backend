@@ -87,6 +87,7 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_site_locations_state'     , 'site_locations'  , 'state'                   , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_zip'       , 'site_locations'  , 'zip'                     , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_country'   , 'site_locations'  , 'country'                 , 'sites')
+    create_lower_index_if_not_exists('idx_site_locations_name'      , 'site_locations'  , 'name'                    , 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
