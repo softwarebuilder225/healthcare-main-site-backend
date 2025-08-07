@@ -46,23 +46,28 @@ async def get_filter_values(
     module              : str = Query(..., description="Module name to get filter values for"),
     selected_org_ids    : Optional[List[str]] = Query(None, description="Selected organization IDs"),
     kitsa_admin         : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all orgs)"),
+    text_filter         : Optional[str] = Query(None, description="Text filter for searching (required for site_locations module)"),
 ):
     """
     Get filter values for different modules based on organization and module type
+    
     - **user_id**: ID of the user making the request
     - **active_org_id**: Currently active organization ID (optional)
     - **active_org_type**: Type of the active organization (optional) - e.g., "kitsa", "sponsor", "site"
-    - **module**: Module name to get filter values for (required) - e.g., "kitsa_iam", "trial_finder_dashboard"
+    - **module**: Module name to get filter values for (required) - e.g., "user_management", "trial_finder_dashboard", "site_locations"
     - **selected_org_ids**: List of selected organization IDs (optional)
     - **kitsa_admin**: Whether user is coming from kitsa_admin page (can see all orgs). Default: False
+    - **text_filter**: Text filter for searching (required for site_locations module)
     
     Returns different filter values based on the module:
-    - **kitsa_iam**: Returns organization IDs and information
+    - **user_management**: Returns organization IDs and information
     - **trial_finder_dashboard**: Returns study phases, types, statuses, countries, and date ranges
+    - **site_locations**: Returns filtered list of sites with names and IDs (requires text_filter ≥ 3 chars)
     
     Example usage:
-    - GET /filter_values?module=kitsa_iam&active_org_type=kitsa&active_org_id=1
+    - GET /filter_values?module=user_management&active_org_type=kitsa&active_org_id=1
     - GET /filter_values?module=trial_finder_dashboard
+    - GET /filter_values?module=site_locations&text_filter=hospital
     """
     # Create the form object from query parameters
     form = GeneralFilterValuesForm(
@@ -71,7 +76,8 @@ async def get_filter_values(
         active_org_type     = active_org_type,
         module              = module,
         selected_org_ids    = selected_org_ids,
-        kitsa_admin         = kitsa_admin
+        kitsa_admin         = kitsa_admin,
+        text_filter         = text_filter
     )
     
     return await handler_general_filter_values(form, db)
