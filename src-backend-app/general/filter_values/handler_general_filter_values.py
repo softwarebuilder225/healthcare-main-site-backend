@@ -169,20 +169,39 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             try:
                 query = select(
                     KitsaSiteNameLocation.site_id,
-                    KitsaSiteNameLocation.name
+                    KitsaSiteNameLocation.name,
+                    KitsaSiteNameLocation.city,
+                    KitsaSiteNameLocation.state,
+                    KitsaSiteNameLocation.zip,
+                    KitsaSiteNameLocation.country
                 ).where(
                     KitsaSiteNameLocation.name.ilike(search_text)
                 ).order_by(
                     KitsaSiteNameLocation.name
-                ).limit(50)
+                ).limit(100)
                 
                 result = await db.execute(query)
                 sites_data = []
                 
                 for row in result.fetchall():
+                    location_parts = []
+                    if row.city:
+                        location_parts.append(row.city)
+                    if row.state:
+                        location_parts.append(row.state)
+                    if row.zip:
+                        location_parts.append(row.zip)
+                    if row.country:
+                        location_parts.append(row.country)
+                    
+                    # Join all parts with appropriate separators
+                    formatted_address = ", ".join(location_parts) if location_parts else None
+                    
+
                     site_dict = {
                         "site_id": row.site_id,
-                        "name": row.name
+                        "name": row.name,
+                        "formatted_address": formatted_address
                     }
                     sites_data.append(site_dict)
                 
