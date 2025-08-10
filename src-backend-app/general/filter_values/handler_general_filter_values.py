@@ -26,7 +26,7 @@ class OrgInfo(BaseModel):
 
 class GeneralFilterValuesForm(BaseModel):
     """Request model for general filter values"""
-    user_id             : int = Field(..., description="User ID making the request")
+    user_id             : Optional[int] = Field(None, description="User ID making the request")
     module              : str = Field(..., description="Module name to get filter values for")
     selected_org_ids    : Optional[List[str]] = Field(None, description="Selected organization IDs")
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
@@ -242,7 +242,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = GeneralFilterValuesForm(
-        user_id=10,
         module="site_locations",
         text_filter="hospital",
         kitsa_admin=False

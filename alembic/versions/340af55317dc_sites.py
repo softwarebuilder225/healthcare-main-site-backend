@@ -57,7 +57,6 @@ def upgrade() -> None:
         sa.Column('phone', sa.String(50), nullable=True),
         sa.Column('email', sa.String(255), nullable=True),
         sa.Column('organization_type', organization_type, nullable=True),
-        sa.Column('organization_id', sa.BigInteger(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -134,6 +133,12 @@ def upgrade() -> None:
         sa.Column('url', sa.String(512), nullable=False),
         sa.Column('thumbnail_url', sa.String(512), nullable=True),
         sa.Column('source', sa.String(255), nullable=True),
+        sa.Column('source_url', sa.String(512), nullable=True),
+        sa.Column('latitude', sa.Numeric(10, 6), nullable=True),
+        sa.Column('longitude', sa.Numeric(10, 6), nullable=True),
+        sa.Column('source_timestamp', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=True),
+        sa.Column('is_primary', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
         sa.Column('source_reference', sa.String(255), nullable=True),
         sa.Column('file_metadata', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -163,7 +168,7 @@ def upgrade() -> None:
             sa.Column('comment', sa.String(500), nullable=True),
             sa.Column('status', request_site_status, nullable=False, server_default='new_request'),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
-            sa.Column('notes', sa.String(255), nullable=True),
+            sa.Column('notes', sa.Text(), nullable=True),
             # Base columns (added by default)
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -213,7 +218,7 @@ def upgrade() -> None:
         ],
         [   
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('site_name', 'contact_email', name='register_site_request'),
+            sa.UniqueConstraint('site_name', 'contact_email', name='uq_register_site_request'),
         ],
         schema='sites'
     )
@@ -224,6 +229,8 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('org_id', sa.BigInteger(), sa.ForeignKey('users.organizations.id', ondelete='CASCADE'), nullable=False),
             sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
+            sa.Column('notes', sa.Text(), nullable=True),
 
             # Base columns
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -248,5 +255,3 @@ def downgrade() -> None:
     op.drop_table('organization_site_association', schema='sites')
     op.drop_table('register_site_request', schema='sites')
     op.drop_table('claim_site_request', schema='sites')
-
-    op.execute("DROP TYPE IF EXISTS sites.requestsitestatus")
