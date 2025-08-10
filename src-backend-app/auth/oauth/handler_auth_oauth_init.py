@@ -6,8 +6,6 @@ from typing import Dict
 
 from common.db.dependencies         import DBSession
 from common.models.api_models       import StandardResponse, ResponseStatus
-from common.auth.oauth_config       import get_oauth_config, SUPPORTED_PROVIDERS
-from common.auth.auth_service       import create_oauth_state
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -21,6 +19,10 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
     """
     Initialize OAuth flow by generating authorization URL
     """
+    # Import these inside the function to avoid caching issues
+    from common.auth.oauth_config import get_oauth_config, SUPPORTED_PROVIDERS
+    from common.auth.auth_service import create_oauth_state
+    
     try:
         provider = request_data.provider
         redirect_uri = request_data.redirect_uri
@@ -67,14 +69,17 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
         )
 
 if __name__ == "__main__":
+    import os 
+    os.environ['STAGE'] = 'prd'    
+
     from common.utils.utils_test import test_handler
-    
+
     # Example test for Google OAuth init using request object
     request = OAuthInitRequest(
         provider="google",
-        redirect_uri="http://localhost:3000/api/auth/callback/google"
+        redirect_uri="http://kitsa-fastapi-website-prd.kitsa-website-prd.local:8000/auth/oauth/google/callback"
     )
     
     # Test with the request object
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='prd')
     print(result)
