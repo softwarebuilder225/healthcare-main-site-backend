@@ -965,9 +965,9 @@ def main(event):
 
 
 if __name__ == "__main__":
-    # Default event when running directly
+    import os
+    os.environ['STAGE'] = 'prd'
     event = {
-        'stage': 'dev',
         'models': ['common.sqlalchemy_models.manage',
                    'common.sqlalchemy_models.mlops',
                    'common.sqlalchemy_models.modules',
