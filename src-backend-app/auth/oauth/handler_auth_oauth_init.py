@@ -9,7 +9,10 @@ from common.models.api_models       import StandardResponse, ResponseStatus
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 # Define request model
 class OAuthInitRequest(BaseModel):
     provider: str
@@ -44,7 +47,20 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
         
         # Generate state token and store it
         state = secrets.token_urlsafe(32)
-        await create_oauth_state(db, state, provider, redirect_uri)
+        logger.info(f"Creating OAuth state: {state}")
+        
+        try:
+            oauth_state = await create_oauth_state(db, state, provider, redirect_uri)
+            logger.info(f"OAuth state created: {oauth_state.id if hasattr(oauth_state, 'id') else 'no id'}")
+            
+            # Verify it was actually saved by trying to retrieve it
+            from common.auth.auth_service import get_oauth_state
+            verification = await get_oauth_state(db, state)
+            logger.info(f"Verification check - found state: {verification is not None}")
+            
+        except Exception as e:
+            logger.error(f"Error creating OAuth state: {str(e)}", exc_info=True)
+            raise
         
         # Build authorization URL
         auth_url = oauth_config.get_authorization_url(state)
@@ -70,7 +86,7 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
 
 if __name__ == "__main__":
     import os 
-    os.environ['STAGE'] = 'prd'    
+    os.environ['STAGE'] = 'dev'    
 
     from common.utils.utils_test import test_handler
 
@@ -81,5 +97,5 @@ if __name__ == "__main__":
     )
     
     # Test with the request object
-    result = test_handler(handler, request, stage='prd')
+    result = test_handler(handler, request, stage='dev')
     print(result)
