@@ -269,15 +269,29 @@ async def get_featured_sites(
 @sites_router.get("/detail", summary="Get Detailed Site Information")
 async def site_detail(
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
+    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for"),
+    trials_page: int = Query(0, ge=0, description="Page number for clinical trials (0-indexed)"),
+    trials_limit: int = Query(10, ge=1, le=100, description="Number of trials per page"),
+    trials_sort_by: str = Query("start_date", description="Field to sort trials by (start_date, completion_date, phase, overall_status)"),
+    trials_sort_dir: str = Query("desc", description="Sort direction (asc or desc)")
 ):
     """
     Get comprehensive information about a specific site including locations, capabilities,
     staff, operational info, statistics, and clinical trials.
     
     - **profile_id**: The Profile ID of the site to retrieve detailed information for
+    - **trials_page**: Page number for clinical trials pagination (0-indexed)
+    - **trials_limit**: Number of clinical trials per page (1-100)
+    - **trials_sort_by**: Field to sort trials by (start_date, completion_date, phase, overall_status)
+    - **trials_sort_dir**: Sort direction for trials (asc or desc)
     """
-    request = SiteDetailRequest(profile_id=profile_id)
+    request = SiteDetailRequest(
+        profile_id=profile_id,
+        trials_page=trials_page,
+        trials_limit=trials_limit,
+        trials_sort_by=trials_sort_by,
+        trials_sort_dir=trials_sort_dir
+    )
     return await handler_site_detail(request, db)
 
 

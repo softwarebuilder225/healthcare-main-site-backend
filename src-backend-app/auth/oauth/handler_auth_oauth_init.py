@@ -52,12 +52,7 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
         try:
             oauth_state = await create_oauth_state(db, state, provider, redirect_uri)
             logger.info(f"OAuth state created: {oauth_state.id if hasattr(oauth_state, 'id') else 'no id'}")
-            
-            # Verify it was actually saved by trying to retrieve it
-            from common.auth.auth_service import get_oauth_state
-            verification = await get_oauth_state(db, state)
-            logger.info(f"Verification check - found state: {verification is not None}")
-            
+                        
         except Exception as e:
             logger.error(f"Error creating OAuth state: {str(e)}", exc_info=True)
             raise
