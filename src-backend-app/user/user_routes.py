@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import Annotated, Optional, List
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id
+from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
 from user.profile.handler_get_user_profile          import handler as get_profile_handler
@@ -16,6 +16,7 @@ from user.data_deletion.handler_user_data_deletion  import handler as data_delet
 from user.organizations.handler_get_active_org      import handler as get_active_org_handler
 from user.organizations.handler_set_active_org      import handler as set_active_org_handler, SetActiveOrgForm
 from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler, GetUserOrgsForm
+from user.organizations.handler_get_org_users       import handler as get_users_handler, GetOrgUsersForm
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,8 @@ logger = logging.getLogger(__name__)
 user_router = APIRouter()
 
 # Create a type alias for the user_id dependency
-UserID = Annotated[int, Depends(get_current_user_id)]
+UserID          = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
 # --------------------------------------
 # User Profile - Update and Get
@@ -180,3 +182,47 @@ async def get_user_organizations(
 async def request_data_deletion(deletion_data: UserDataDeletionForm, user_id: UserID, db: DBSession):
     """Request user data deletion - requires authentication"""
     return await data_deletion_handler(deletion_data, user_id, db)
+
+
+# --------------------------------------
+# Data Deletion - Request
+# --------------------------------------
+
+@user_router.get("/get_org_users")
+async def get_organization_users(
+    user_id             : UserID,
+    active_org_id       : ActiveOrgId,
+    db                  : DBSession,
+    role                : Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
+    email               : Optional[str] = Query(None, description="Filter by email (partial match)"),
+    name                : Optional[str] = Query(None, description="Filter by name (partial match)"),
+    page                : int = Query(0, ge=0, description="Page number (0-based)"),
+    limit               : int = Query(50, gt=0, le=100, description="Max number of results per page"),
+):
+    """
+    Get all users who are members of the current user's active organization, with optional filtering and pagination.
+
+    **Parameters:**
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: Currently active organization ID
+    - **role**: Filter by role (superadmin, admin, member, viewer) - Optional
+    - **email**: Filter by email (partial match) - Optional
+    - **name**: Filter by name (partial match) - Optional
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 50
+
+    **Returns:**
+    Users grouped by organization with pagination metadata.
+    """
+    # Create the form object with the request parameters
+    form = GetOrgUsersForm(
+        user_id         = user_id,
+        active_org_id   = active_org_id,
+        role            = role,
+        email           = email,
+        name            = name,
+        page            = page,
+        limit           = limit,
+    )
+    
+    return await get_users_handler(form, db)
