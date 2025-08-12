@@ -8,6 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.manage.claim_register_site import ClaimSiteRequest, RequestSiteStatus
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -39,6 +40,31 @@ class ListClaimSiteForm(BaseModel):
     }
 
 
+class SiteLocationResponse(BaseModel):
+    """Response model for a site location"""
+    name: str
+    address: Optional[str] = None
+    address2: Optional[str] = None
+    city: Optional[str] = None
+    state: Optional[str] = None
+    zip: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    country: Optional[str] = None
+    hours_of_operation: Optional[Dict[str, str]] = None
+    is_primary: Optional[bool] = None
+
+
+class SiteInfoResponse(BaseModel):
+    """Response model for site information"""
+    site_id: int
+    profile_id: str
+    website_url: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    locations: List[SiteLocationResponse] = []
+
+
 class ClaimSiteListItemResponse(BaseModel):
     """Response model for a claim register site list item"""
     id: int
@@ -53,6 +79,7 @@ class ClaimSiteListItemResponse(BaseModel):
     notes: Optional[str] = None
     created_at: str
     updated_at: str
+    site_info: SiteInfoResponse
 
 
 async def handler(form: ListClaimSiteForm, db: DBSession):
@@ -112,9 +139,69 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
         result = await db.execute(query)
         claim_sites = result.scalars().all()
         
+        # Get site information for all claim sites
+        site_ids = [claim_site.site_id for claim_site in claim_sites]
+        sites_info = {}
+        
+        if site_ids:
+            # Get sites with their locations
+            sites_query = select(KitsaSite).where(KitsaSite.id.in_(site_ids))
+            sites_result = await db.execute(sites_query)
+            sites = sites_result.scalars().all()
+            
+            # Get locations for all sites
+            locations_query = select(KitsaSiteNameLocation).where(KitsaSiteNameLocation.site_id.in_(site_ids))
+            locations_result = await db.execute(locations_query)
+            all_locations = locations_result.scalars().all()
+            
+            # Group locations by site_id
+            locations_by_site = {}
+            for location in all_locations:
+                if location.site_id not in locations_by_site:
+                    locations_by_site[location.site_id] = []
+                locations_by_site[location.site_id].append(location)
+            
+            # Build site info for each site
+            for site in sites:
+                locations = locations_by_site.get(site.id, [])
+                location_responses = []
+                
+                for location in locations:
+                    location_responses.append(SiteLocationResponse(
+                        name=location.name,
+                        address=location.address,
+                        address2=location.address2,
+                        city=location.city,
+                        state=location.state,
+                        zip=location.zip,
+                        country=location.country,
+                        latitude=location.latitude,
+                        longitude=location.longitude,
+                        hours_of_operation=location.hours_of_operation,
+                        is_primary=location.is_primary
+                    ))
+                
+                sites_info[site.id] = SiteInfoResponse(
+                    site_id=site.id,
+                    profile_id=site.profile_id,
+                    website_url=site.website_url,
+                    phone=site.phone,
+                    email=site.email,
+                    locations=location_responses
+                )
+        
         # Prepare response items
         items = []
         for claim_site in claim_sites:
+            site_info = sites_info.get(claim_site.site_id, SiteInfoResponse(
+                site_id=claim_site.site_id,
+                profile_id="",
+                website_url=None,
+                phone=None,
+                email=None,
+                locations=[]
+            ))
+            
             item = ClaimSiteListItemResponse(
                 id=claim_site.id,
                 site_id=claim_site.site_id,
@@ -127,7 +214,8 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                 tags=claim_site.tags or [],
                 notes=claim_site.notes,
                 created_at=claim_site.created_at.isoformat(),
-                updated_at=claim_site.updated_at.isoformat()
+                updated_at=claim_site.updated_at.isoformat(),
+                site_info=site_info
             )
             items.append(item.model_dump())
         
