@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import Annotated, List, Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id
+from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
 from organization.create.handler_create_organization    import handler as create_org_handler        , CreateOrgForm
@@ -26,6 +26,7 @@ org_router = APIRouter()
 
 # Create a type alias for the user_id dependency
 UserID = Annotated[int, Depends(get_current_user_id)]
+ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
 # -----------------------------------------
 # Organization Management
@@ -156,25 +157,26 @@ async def remove_user_from_org(
 # -----------------------------------------
 @org_router.get("/get_org_users")
 async def get_organization_users(
-    user_id     : UserID,
-    db          : DBSession,
-    org_uq_id   : Optional[str] = Query(None, description="Filter by organization unique ID (partial match)"),
-    role        : Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
-    email       : Optional[str] = Query(None, description="Filter by email (partial match)"),
-    name        : Optional[str] = Query(None, description="Filter by name (partial match)"),
-    page        : int = Query(0, ge=0, description="Page number (0-based)"),
-    limit       : int = Query(50, gt=0, le=100, description="Max number of results per page"),
-    kitsa_admin : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all users)")
+    user_id         : UserID,
+    active_org_id   : ActiveOrgId,
+    db              : DBSession,
+    role            : Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
+    email           : Optional[str] = Query(None, description="Filter by email (partial match)"),
+    name            : Optional[str] = Query(None, description="Filter by name (partial match)"),
+    page            : int = Query(0, ge=0, description="Page number (0-based)"),
+    limit           : int = Query(50, gt=0, le=100, description="Max number of results per page"),
+    kitsa_admin     : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all users)")
 ):
     """
     Get all users across organizations with optional filtering
+    - **user_id**: ID of the user making the request
+    - **active_org_id**: Currently active organization ID
     
     **Access Control:**
     - **kitsa_admin=True**: Kitsa admins can see all users across all organizations (including users without organizations)
     - **kitsa_admin=False**: Regular users can see all users from organizations they are members of
     
     **Parameters:**
-    - **org_uq_id**: Filter by organization unique ID (partial match) - Optional
     - **role**: Filter by role (superadmin, admin, member, viewer) - Optional
     - **email**: Filter by email (partial match) - Optional
     - **name**: Filter by name (partial match) - Optional
@@ -188,14 +190,14 @@ async def get_organization_users(
    
     # Create the form object with the request parameters
     form = GetOrgUsersForm(
-        user_id     = user_id,
-        org_uq_id   = org_uq_id,
-        role        = role,
-        email       = email,
-        name        = name,
-        page        = page,
-        limit       = limit,
-        kitsa_admin = kitsa_admin
+        user_id         = user_id,
+        active_org_id   = active_org_id,
+        role            = role,
+        email           = email,
+        name            = name,
+        page            = page,
+        limit           = limit,
+        kitsa_admin     = kitsa_admin
     )
     
     return await get_users_handler(form, db)
