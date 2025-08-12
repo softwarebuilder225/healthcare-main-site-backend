@@ -27,4 +27,3 @@ sentry-sdk[fastapi]
 redis
 geopy
 geoalchemy2
-pgvector
