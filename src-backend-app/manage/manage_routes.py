@@ -543,51 +543,16 @@ async def delete_question(
 # ------------------------------------------------
 @manage_router.post("/protocols/add")
 async def add_protocol(
-    db: DBSession,
-    active_org_id: ActiveOrgId,
+    protocol_data: CreateProtocolForm,
     user_id: UserID,
-    trial_id                   : str = Query(..., description="Trial ID associated with this protocol"),
-    protocol_version_name      : str = Query(..., description="Version name for the protocol"),
-    protocol_admin_ids         : List[int] = Query(..., description="List of user IDs who are protocol admins"),
-    workflow_definition_id     : int = Query(..., description="ID of the workflow definition to use"),
-    tags                       : Optional[List[str]] = Query(None, description="Tags for categorization"),
-    notes                      : Optional[str] = Query(None, description="Additional notes"),
-    trial_title                : Optional[str] = Query(None, description="Title of the trial"),
-    conditions                 : Optional[List[str]] = Query(None, description="Medical conditions"),
-    background_scientific      : Optional[str] = Query(None, description="Scientific background"),
-    trial_rationale            : Optional[str] = Query(None, description="Rationale for the trial"),
-    trial_constraints          : Optional[str] = Query(None, description="Constraints for the trial"),
-    target_demographic         : Optional[Dict[str, Any]] = Query(None, description="Target demographic details"),
-    primary_indication         : Optional[str] = Query(None, description="Primary indication"),
-    study_phase                : Optional[str] = Query(None, description="Study phase (Phase I, II, III, IV)"),
-    study_type                 : Optional[str] = Query(None, description="Study type (Interventional, Observational)"),
-    intervention_model         : Optional[str] = Query(None, description="Intervention model"),
-    primary_purpose            : Optional[str] = Query(None, description="Primary purpose of the study"),
-    study_design               : Optional[Dict[str, Any]] = Query(None, description="Study design (e.g., Randomized, Observational)")
+    active_org_id: ActiveOrgId,
+    db: DBSession
 ):
     """Create a new protocol"""
-    # Create the form object with the request parameters
-    protocol_data = CreateProtocolForm(
-        org_id=active_org_id,
-        trial_id=trial_id,
-        protocol_version_name=protocol_version_name,
-        protocol_admin_ids=protocol_admin_ids,
-        workflow_definition_id=workflow_definition_id,
-        tags=tags,
-        notes=notes,
-        trial_title=trial_title,
-        conditions=conditions,
-        background_scientific=background_scientific,
-        trial_rationale=trial_rationale,
-        trial_constraints=trial_constraints,
-        target_demographic=target_demographic,
-        primary_indication=primary_indication,
-        study_phase=study_phase,
-        study_type=study_type,
-        intervention_model=intervention_model,
-        primary_purpose=primary_purpose,
-        study_design=study_design
-    )
+    # Set the org_id in the form if not already set
+    if not protocol_data.org_id:
+        protocol_data.org_id = active_org_id
+    
     return await add_protocol_handler(protocol_data, db)
 
 
