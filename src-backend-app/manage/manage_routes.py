@@ -35,6 +35,7 @@ from manage.site_questions.handler_manage_site_data_questions_update            
 # Protocol Handlers
 from manage.protocol.handler_my_protocols_add                                           import handler as add_protocol_handler, CreateProtocolForm
 from manage.protocol.handler_my_protocols_delete                                        import handler as delete_protocol_handler, DeleteProtocolForm
+from manage.protocol.handler_my_protocols_list                                          import handler as list_protocols_handler, ProtocolListForm
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -564,7 +565,7 @@ async def add_protocol(
     intervention_model         : Optional[str] = Query(None, description="Intervention model"),
     primary_purpose            : Optional[str] = Query(None, description="Primary purpose of the study"),
     study_design               : Optional[Dict[str, Any]] = Query(None, description="Study design (e.g., Randomized, Observational)")
-):
+) -> StandardResponse:
     """Create a new protocol"""
     # Create the form object with the request parameters
     protocol_data = CreateProtocolForm(
@@ -597,7 +598,7 @@ async def delete_protocol(
     user_id: UserID,
     active_org_id: ActiveOrgId,
     db: DBSession
-):
+) -> StandardResponse:
     """Delete a protocol by its ID"""
     form = DeleteProtocolForm(
         protocol_id=protocol_id,
@@ -605,3 +606,36 @@ async def delete_protocol(
         user_id=user_id
     )
     return await delete_protocol_handler(form, db)
+
+
+@manage_router.get("/protocols/list")
+async def list_protocols(
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession,
+    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
+    trial_id: Optional[str] = Query(None, description="Filter by trial ID (exact match)"),
+    status: Optional[List[str]] = Query(None, description="Filter by protocol statuses", alias="status[]"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags", alias="tags[]"),
+    notes: Optional[str] = Query(None, description="Search in notes"),
+    page: int = Query(0, description="Page number (0-based)"),
+    limit: int = Query(20, description="Max number of results"),
+    sort_by: str = Query("created_at", description="Sort field"),
+    sort_dir: str = Query("desc", description="Sort direction (asc/desc)")
+) -> StandardResponse:
+    """Get protocols with optional filtering and pagination"""
+    form = ProtocolListForm(
+        user_id=user_id,
+        org_id=org_id,
+        trial_id=trial_id,
+        status=status,
+        tags=tags,
+        notes=notes,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    return await list_protocols_handler(form, db)
