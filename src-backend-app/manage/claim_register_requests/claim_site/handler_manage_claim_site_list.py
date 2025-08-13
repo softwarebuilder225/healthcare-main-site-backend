@@ -177,7 +177,6 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                         country=location.country,
                         latitude=location.latitude,
                         longitude=location.longitude,
-                        hours_of_operation=location.hours_of_operation,
                         is_primary=location.is_primary
                     ))
                 
