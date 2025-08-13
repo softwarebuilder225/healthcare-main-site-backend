@@ -22,7 +22,7 @@ class CreateSiteRegistrationForm(BaseModel):
     
     # Site Information
     site_name: str = Field(..., min_length=2, max_length=255, description="Name of the site/facility")
-    site_address: str = Field(..., min_length=5, max_length=255, description="Primary address of the site")
+    site_address: str = Field(..., min_length=1, max_length=255, description="Primary address of the site")
     site_address2: Optional[str] = Field(None, max_length=255, description="Secondary address line")
     site_city: str = Field(..., min_length=2, max_length=255, description="City")
     site_state: str = Field(..., min_length=2, max_length=255, description="State/Province")
