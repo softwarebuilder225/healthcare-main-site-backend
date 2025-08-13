@@ -2,7 +2,8 @@ import logging
 from fastapi import Query
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, desc, asc, and_
+from sqlalchemy import select, func, desc, asc, and_, outerjoin
+from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
@@ -84,8 +85,14 @@ class ClaimSiteListItemResponse(BaseModel):
 
 async def handler(form: ListClaimSiteForm, db: DBSession):
     try:
-        # Build base query
-        query = select(ClaimSiteRequest)
+        # Build base query with joins to get all data in one go
+        query = (
+            select(ClaimSiteRequest, KitsaSite, KitsaSiteNameLocation)
+            .outerjoin(KitsaSite, ClaimSiteRequest.site_id == KitsaSite.id)
+            .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
+        )
+        
+        # Build count query (without joins for efficiency)
         count_query = select(func.count(ClaimSiteRequest.id))
         
         # Build filters list
@@ -113,7 +120,7 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
         if form.notes:
             filters.append(ClaimSiteRequest.notes.ilike(f"%{form.notes}%"))
         
-        # Apply all filters
+        # Apply all filters to both queries
         if filters:
             query = query.where(and_(*filters))
             count_query = count_query.where(and_(*filters))
@@ -137,70 +144,61 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
         
         # Execute query
         result = await db.execute(query)
-        claim_sites = result.scalars().all()
+        rows = result.all()
         
-        # Get site information for all claim sites
-        site_ids = [claim_site.site_id for claim_site in claim_sites]
-        sites_info = {}
+        # Process results and group by claim site
+        claim_sites_data = {}
+        site_locations = {}
         
-        if site_ids:
-            # Get sites with their locations
-            sites_query = select(KitsaSite).where(KitsaSite.id.in_(site_ids))
-            sites_result = await db.execute(sites_query)
-            sites = sites_result.scalars().all()
+        for row in rows:
+            claim_site, site, location = row
             
-            # Get locations for all sites
-            locations_query = select(KitsaSiteNameLocation).where(KitsaSiteNameLocation.site_id.in_(site_ids))
-            locations_result = await db.execute(locations_query)
-            all_locations = locations_result.scalars().all()
+            # Initialize claim site data if not exists
+            if claim_site.id not in claim_sites_data:
+                claim_sites_data[claim_site.id] = {
+                    'claim_site': claim_site,
+                    'site': site,
+                    'locations': []
+                }
             
-            # Group locations by site_id
-            locations_by_site = {}
-            for location in all_locations:
-                if location.site_id not in locations_by_site:
-                    locations_by_site[location.site_id] = []
-                locations_by_site[location.site_id].append(location)
-            
-            # Build site info for each site
-            for site in sites:
-                locations = locations_by_site.get(site.id, [])
-                location_responses = []
-                
-                for location in locations:
-                    location_responses.append(SiteLocationResponse(
-                        name=location.name,
-                        address=location.address,
-                        address2=location.address2,
-                        city=location.city,
-                        state=location.state,
-                        zip=location.zip,
-                        country=location.country,
-                        latitude=location.latitude,
-                        longitude=location.longitude,
-                        is_primary=location.is_primary
-                    ))
-                
-                sites_info[site.id] = SiteInfoResponse(
-                    site_id=site.id,
-                    profile_id=site.profile_id,
-                    website_url=site.website_url,
-                    phone=site.phone,
-                    email=site.email,
-                    locations=location_responses
-                )
+            # Add location if exists
+            if location:
+                claim_sites_data[claim_site.id]['locations'].append(location)
         
         # Prepare response items
         items = []
-        for claim_site in claim_sites:
-            site_info = sites_info.get(claim_site.site_id, SiteInfoResponse(
-                site_id=claim_site.site_id,
-                profile_id="",
-                website_url=None,
-                phone=None,
-                email=None,
-                locations=[]
-            ))
+        for claim_site_id, data in claim_sites_data.items():
+            claim_site = data['claim_site']
+            site = data['site']
+            locations = data['locations']
             
+            # Build location responses
+            location_responses = []
+            for location in locations:
+                location_responses.append(SiteLocationResponse(
+                    name=location.name,
+                    address=location.address,
+                    address2=location.address2,
+                    city=location.city,
+                    state=location.state,
+                    zip=location.zip,
+                    country=location.country,
+                    latitude=float(location.latitude) if location.latitude else None,
+                    longitude=float(location.longitude) if location.longitude else None,
+                    is_primary=location.is_primary
+                ))
+            
+            # Build site info response
+            site_info = SiteInfoResponse(
+                site_id=site.id if site else claim_site.site_id,
+                profile_id=site.profile_id if site else "",
+                website_url=site.website_url if site else None,
+                phone=site.phone if site else None,
+                email=site.email if site else None,
+                locations=location_responses
+            )
+            
+            # Build claim site item response
             item = ClaimSiteListItemResponse(
                 id=claim_site.id,
                 site_id=claim_site.site_id,
