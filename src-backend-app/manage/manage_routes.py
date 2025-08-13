@@ -32,10 +32,6 @@ from manage.site_questions.handler_manage_site_data_questions_delete            
 from manage.site_questions.handler_manage_site_data_questions_list                      import list_question_groups_handler, list_questions_handler, ListQuestionGroupsForm, ListQuestionsForm
 from manage.site_questions.handler_manage_site_data_questions_update                    import update_question_group_handler, update_question_handler, UpdateQuestionGroupForm, UpdateQuestionForm
 
-# Protocol Handlers
-from manage.protocol.handler_my_protocols_add                                           import handler as add_protocol_handler, CreateProtocolForm
-from manage.protocol.handler_my_protocols_delete                                        import handler as delete_protocol_handler, DeleteProtocolForm
-
 # Create router with prefix and tag
 manage_router = APIRouter()
 
@@ -536,37 +532,3 @@ async def delete_question(
     )
     
     return await delete_question_handler(form, db)
-
-
-# ------------------------------------------------
-# My Protocol APIs
-# ------------------------------------------------
-@manage_router.post("/protocols/add")
-async def add_protocol(
-    protocol_data: CreateProtocolForm,
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
-    db: DBSession
-):
-    """Create a new protocol"""
-    # Set the org_id in the form if not already set
-    if not protocol_data.org_id:
-        protocol_data.org_id = active_org_id
-    
-    return await add_protocol_handler(protocol_data, db)
-
-
-@manage_router.delete("/protocols/delete/{protocol_id}")
-async def delete_protocol(
-    protocol_id: int,
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
-    db: DBSession
-):
-    """Delete a protocol by its ID"""
-    form = DeleteProtocolForm(
-        protocol_id=protocol_id,
-        org_id=active_org_id,
-        user_id=user_id
-    )
-    return await delete_protocol_handler(form, db)
