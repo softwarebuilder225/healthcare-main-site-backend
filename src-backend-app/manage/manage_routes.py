@@ -3,7 +3,7 @@ from typing import Dict, Any, List, Optional, Annotated
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_current_user_id, get_optional_user_active_org_id
+from common.auth.dependencies   import get_current_user_id, get_optional_user_id, get_optional_user_active_org_id
 from common.models.api_models   import StandardResponse, ResponseStatus
 
 
@@ -36,6 +36,7 @@ from manage.site_questions.handler_manage_site_data_questions_update            
 manage_router = APIRouter()
 
 UserID          = Annotated[int, Depends(get_current_user_id)]
+OptionalUserID  = Annotated[Optional[int], Depends(get_optional_user_id)]
 ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
 # -----------------------------------------
@@ -44,7 +45,7 @@ ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_
 @manage_router.post("/claim-site/add")
 async def add_claim_site(
     claim_site_data: AddClaimSiteForm,
-    user_id: UserID,
+    user_id: OptionalUserID,
     db: DBSession
 ):
     """Create a new claim site request"""
@@ -139,7 +140,7 @@ async def delete_claim_site(
 @manage_router.post("/register-site/add", summary="Register a New Site")
 async def add_register_site(
     form: CreateSiteRegistrationForm,
-    user_id: UserID,
+    user_id: OptionalUserID,
     db: DBSession
 ) -> StandardResponse:
     """
