@@ -169,10 +169,10 @@ async def handler(form: CreateSiteRegistrationForm, db: DBSession) -> StandardRe
         
     except SQLAlchemyError as dbe:
         await db.rollback()
-        logger.error(f"Database error creating site registration request: {str(dbe)}")
+        logger.error(f"The site name and contact email you entered already exists: {str(dbe)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message="Database error occurred while creating site registration request",
+            message="The site name and contact email you entered already exists",
             data=None
         )
     except Exception as e:
