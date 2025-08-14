@@ -6,12 +6,9 @@ from common.db.dependencies import DBSession
 from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
 
 # Import handlers
-from organization.create.handler_create_organization    import handler as create_org_handler        , CreateOrgForm
 from organization.get.handler_get_organizations         import handler as get_orgs_handler          , GetOrganizationsForm
-from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
-from organization.delete.handler_delete_organization    import handler as delete_org_handler        , DeleteOrgForm
-from organization.users.handler_admin_get_user          import handler as admin_get_user_handler
-from organization.users.handler_admin_update_user       import handler as admin_update_user_handler , AdminUpdateUserForm
+from organization.users.handler_get_user                import handler as get_user_handler
+from organization.users.handler_update_user             import handler as update_user_handler , UpdateUserForm
 from organization.users.handler_get_org_users           import handler as get_users_handler         , GetOrgUsersForm
 from organization.users.handler_manage_org_users        import (
                                                                handler_add_user            as add_user_handler     , AddUserToOrgForm,
@@ -31,16 +28,6 @@ ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_
 # -----------------------------------------
 # Organization Management
 # -----------------------------------------
-@org_router.post("/make_org")
-async def create_organization(
-    org_data: CreateOrgForm, 
-    user_id: UserID, 
-    db: DBSession
-):
-    """Create a new organization - requires Kitsa Admin or higher"""
-    org_data.user_id = user_id
-    return await create_org_handler(org_data, db)
-
 @org_router.get("/get_orgs")
 async def get_organizations(
     user_id: UserID,
@@ -62,8 +49,6 @@ async def get_organizations(
     - **org_type**: Filter by organization type (sponsor, site, cro, smo, provider, kitsa)
     - **page**: Page number (0-based)
     - **limit**: Max number of results to return (1-100)
-    - **kitsa_admin**: Whether user is coming from kitsa_admin page (can see all orgs). Default: False
-    - **add_user**: Whether to add user to the organization if not already a member (default: False)
 
     """
     
@@ -75,38 +60,11 @@ async def get_organizations(
         name        = name,
         org_type    = org_type,
         page        = page,
-        limit       = limit,
-        kitsa_admin = kitsa_admin
+        limit       = limit
     )
     
     return await get_orgs_handler(form, db)
 
-
-@org_router.put("/update_org/{org_uq_id}")
-async def update_organization(
-    user_id: UserID, 
-    org_uq_id: str,
-    org_data: UpdateOrgForm,
-    db: DBSession
-):
-    """Update an organization - requires Admin or higher in the organization"""
-    org_data.org_uq_id = org_uq_id
-    org_data.user_id = user_id
-    return await update_org_handler(org_data, db)
-
-
-@org_router.delete("/delete_org/{org_uq_id}")
-async def delete_organization(
-    user_id: UserID, 
-    org_uq_id: str,
-    db: DBSession
-):
-    """Delete an organization - requires Kitsa Admin or higher"""
-    org_data = DeleteOrgForm(
-        user_id=user_id,
-        org_uq_id=org_uq_id
-    )
-    return await delete_org_handler(org_data, db)
 
 # -----------------------------------------
 # Organization User Management
@@ -152,9 +110,6 @@ async def remove_user_from_org(
     )
     return await remove_user_handler(removal_data, db)
 
-# -----------------------------------------
-# Get all users for all organizations
-# -----------------------------------------
 @org_router.get("/get_org_users")
 async def get_organization_users(
     user_id         : UserID,
@@ -164,17 +119,12 @@ async def get_organization_users(
     email           : Optional[str] = Query(None, description="Filter by email (partial match)"),
     name            : Optional[str] = Query(None, description="Filter by name (partial match)"),
     page            : int = Query(0, ge=0, description="Page number (0-based)"),
-    limit           : int = Query(50, gt=0, le=100, description="Max number of results per page"),
-    kitsa_admin     : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all users)")
+    limit           : int = Query(50, gt=0, le=100, description="Max number of results per page")
 ):
     """
     Get all users across organizations with optional filtering
     - **user_id**: ID of the user making the request
     - **active_org_id**: Currently active organization ID
-    
-    **Access Control:**
-    - **kitsa_admin=True**: Kitsa admins can see all users across all organizations (including users without organizations)
-    - **kitsa_admin=False**: Regular users can see all users from organizations they are members of
     
     **Parameters:**
     - **role**: Filter by role (superadmin, admin, member, viewer) - Optional
@@ -196,15 +146,10 @@ async def get_organization_users(
         email           = email,
         name            = name,
         page            = page,
-        limit           = limit,
-        kitsa_admin     = kitsa_admin
+        limit           = limit
     )
     
     return await get_users_handler(form, db)
-
-# -----------------------------------------
-# Admin User Management
-# -----------------------------------------
 
 @org_router.get("/get_user_profile/{target_user_id}")
 async def admin_get_profile(
@@ -213,12 +158,12 @@ async def admin_get_profile(
     db: DBSession
 ):
     """Get a user's profile - requires appropriate permissions"""
-    return await admin_get_user_handler(target_user_id, db)
+    return await get_user_handler(target_user_id, db)
 
 @org_router.put("/update_user_profile/{target_user_id}")
 async def admin_update_user(
     target_user_id: int,
-    user_data: AdminUpdateUserForm,
+    user_data: UpdateUserForm,
     user_id: UserID,
     db: DBSession
 ):
@@ -228,4 +173,4 @@ async def admin_update_user(
     """
     user_data.target_user_id = target_user_id
     user_data.user_id = user_id
-    return await admin_update_user_handler(user_data, db)
+    return await update_user_handler(user_data, db)

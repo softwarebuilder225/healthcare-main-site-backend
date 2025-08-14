@@ -1,12 +1,8 @@
 import logging
-import secrets
-import string
 
 from fastapi                                import HTTPException, status
 from pydantic                               import BaseModel, Field, EmailStr
-from typing                                 import Optional, Dict, Any
 from passlib.context                        import CryptContext
-from datetime                               import datetime, timezone
 
 from sqlalchemy.future                      import select
 from sqlalchemy.exc                         import SQLAlchemyError, IntegrityError

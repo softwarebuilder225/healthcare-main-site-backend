@@ -30,7 +30,6 @@ class GetOrganizationsForm(BaseModel):
     org_type    : Optional[str] = Field(None, description="Filter by organization type")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0,le=100, description="Results per page")
-    kitsa_admin  : bool = Field(False, description="If True, return all organizations")
     
     model_config = {
         "json_schema_extra": {
@@ -40,13 +39,12 @@ class GetOrganizationsForm(BaseModel):
                 "name": "Research",
                 "org_type": "SMO",
                 "page": 0,
-                "limit": 50,
-                "kitsa_admin": False
+                "limit": 50
             }
         }
     }
 
-async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: Optional[int] = None, kitsa_admin: bool = False):
+async def get_organizations(form: GetOrganizationsForm, db: DBSession):
     """
     Get organizations with optional filters.
     - If user_id is provided, only returns organizations the user is a member of
@@ -54,41 +52,24 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession, user_id: 
     """
     # Build the base query
     query = select(Organization)
-
-    if kitsa_admin:
-        # Check if user is a part of Kitsa Org
-        kitsa_org = await db.execute(select(Organization).where(Organization.org_type == OrgType.KITSA))
-        kitsa_org = kitsa_org.scalars().first()
-        
-        is_kitsa_member = await db.execute(
-            select(OrganizationMember).where(
-                and_(OrganizationMember.org_id == kitsa_org.id, OrganizationMember.user_id == user_id)
-            )
+    
+    user_id = form.user_id
+    
+    # This shouldn't happen in normal flow, but handle gracefully
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User ID is required for non-admin requests"
         )
-        
-        if not is_kitsa_member.scalars().first():
-            logger.error(f"User {user_id} is not a member of Kitsa organization")
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="User does not have permission to access all organizations"
-            )
 
-
-    elif not kitsa_admin and user_id is not None:
-        query = query.join(
-            OrganizationMember, 
-            and_(
-                OrganizationMember.org_id == Organization.id,
-                OrganizationMember.user_id == user_id
-            )
+    query = query.join(
+        OrganizationMember, 
+        and_(
+            OrganizationMember.org_id == Organization.id,
+            OrganizationMember.user_id == user_id
         )
-    else:
-        # This shouldn't happen in normal flow, but handle gracefully
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="User ID is required for non-admin requests"
-            )
+    )
+        
     
     # Apply filters if provided
     if form.org_uq_id:
@@ -167,10 +148,7 @@ async def handler(form: GetOrganizationsForm, db: DBSession):
     - Kitsa admins and superadmins can see all organizations
     """
     try:
-        user_id = form.user_id
-        kitsa_admin = form.kitsa_admin
-        
-        return await get_organizations(form, db, user_id=user_id, kitsa_admin=kitsa_admin)
+        return await get_organizations(form, db)
             
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving organizations: {str(dbe)}")
@@ -198,8 +176,7 @@ if __name__ == "__main__":
         # org_uq_id='kit',
         # org_type='smo',
         page=0,
-        limit=10,
-        kitsa_admin=True 
+        limit=10
     )
     
     result = test_handler(handler, request, stage='dev')

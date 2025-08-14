@@ -2,14 +2,13 @@ import logging
 from fastapi import HTTPException, status
 from typing import Optional, Dict, Any
 from datetime import date
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, update
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
 from common.utils.util_user_permissions import check_kitsa_user_permissions
 
@@ -18,7 +17,7 @@ from common.utils.util_user_permissions import check_kitsa_user_permissions
 logger = logging.getLogger(__name__)
 
 # Define request model
-class AdminUpdateUserForm(BaseModel):
+class UpdateUserForm(BaseModel):
     """Admin user update request model"""
     # User fields
     name                : Optional[str]      = Field(None, description="User's display name")
@@ -96,7 +95,7 @@ class AdminUpdateUserForm(BaseModel):
     }
 
 
-async def handler(user_data: AdminUpdateUserForm, db: DBSession):
+async def handler(user_data: UpdateUserForm, db: DBSession):
     """
     Admin update of a user's profile information.
     Only Kitsa admins or superadmins can update any user.
@@ -257,7 +256,7 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = AdminUpdateUserForm(
+    request = UpdateUserForm(
         user_id = 5,
         target_user_id=1,
         name= "Rohit Banga",
