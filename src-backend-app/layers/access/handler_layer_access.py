@@ -11,7 +11,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 # Import the models
 from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
 from common.sqlalchemy_models.user.org import Organization
-from common.utils.util_user_permissions import check_kitsa_user_permissions
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 
 logger = logging.getLogger(__name__)
@@ -53,8 +53,9 @@ async def handler(form: AdminUpdateAccess, db: DBSession):
         target_layer_ids = set(form.target_layer_ids)
 
         # Check permissions
-        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(admin_user_id, 1, db, False)
-        if not is_kitsa_admin and not is_kitsa_superadmin:
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+        
+        if not is_kitsa_admin_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to create organization layer access. Kitsa admin or superadmin role required."

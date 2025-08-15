@@ -32,6 +32,20 @@ from manage.site_questions.handler_manage_site_data_questions_delete            
 from manage.site_questions.handler_manage_site_data_questions_list                      import list_question_groups_handler, list_questions_handler, ListQuestionGroupsForm, ListQuestionsForm
 from manage.site_questions.handler_manage_site_data_questions_update                    import update_question_group_handler, update_question_handler, UpdateQuestionGroupForm, UpdateQuestionForm
 
+# Kitsa Admin Organization Management Handlers
+from manage.orgs.handler_get_organizations                                              import handler as get_orgs_handler, GetOrganizationsForm
+from manage.orgs.handler_create_organization                                            import handler as create_org_handler, CreateOrgForm
+from manage.orgs.handler_update_organization                                            import handler as update_org_handler, UpdateOrgForm
+from manage.orgs.handler_delete_organization                                            import handler as delete_org_handler, DeleteOrgForm
+from manage.users.handler_get_org_users                                                 import handler as get_org_users_handler, GetOrgUsersForm
+from manage.users.handler_manage_org_users                                              import (
+                                                                                            handler_add_user            as add_user_handler     , AddUserToOrgForm,
+                                                                                            handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
+                                                                                            handler_remove_user         as remove_user_handler  , RemoveUserFromOrgForm
+                                                                                        )
+from manage.users.handler_get_user                                                      import handler as get_user_handler
+from manage.users.handler_update_user                                                   import handler as update_user_handler , UpdateUserForm
+
 # Create router with prefix and tag
 manage_router = APIRouter()
 
@@ -533,3 +547,174 @@ async def delete_question(
     )
     
     return await delete_question_handler(form, db)
+
+
+# -----------------------------------------
+# Kitsa Admin Organization Management
+# -----------------------------------------
+@manage_router.post("/make_org")
+async def create_organization(
+    org_data: CreateOrgForm, 
+    user_id: UserID, 
+    db: DBSession
+):
+    """Create a new organization - requires Kitsa Admin or higher"""
+    org_data.user_id = user_id
+    return await create_org_handler(org_data, db)
+
+
+@manage_router.get("/get_orgs")
+async def get_organizations(
+    user_id: UserID,
+    db: DBSession,
+    org_uq_id: Optional[str] = Query(None, description="Filter by organization unique ID (partial match)"),
+    name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
+    org_type: Optional[str] = Query(None, description="Filter by organization type (sponsor, site, cro, smo, provider, kitsa)"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
+):
+    """
+    Get organizations with optional filtering
+
+    - **user_id**: ID of the user making the request
+    - **org_uq_id**: Filter by organization unique ID (partial match allowed)
+    - **name**: Filter by name (partial match)
+    - **org_type**: Filter by organization type (sponsor, site, cro, smo, provider, kitsa)
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results to return (1-100)
+
+    """
+    
+    # Create the form object with the request parameters
+    form = GetOrganizationsForm(
+        user_id     = user_id,
+        org_uq_id   = org_uq_id,
+        name        = name,
+        org_type    = org_type,
+        page        = page,
+        limit       = limit,
+    )
+    
+    return await get_orgs_handler(form, db)
+
+
+@manage_router.put("/update_org/{org_uq_id}")
+async def update_organization(
+    user_id: UserID, 
+    org_uq_id: str,
+    org_data: UpdateOrgForm,
+    db: DBSession
+):
+    """Update an organization - requires Admin or higher in the organization"""
+    org_data.org_uq_id = org_uq_id
+    org_data.user_id = user_id
+    return await update_org_handler(org_data, db)
+
+
+@manage_router.delete("/delete_org/{org_uq_id}")
+async def delete_organization(
+    user_id: UserID, 
+    org_uq_id: str,
+    db: DBSession
+):
+    """Delete an organization - requires Kitsa Admin or higher"""
+    org_data = DeleteOrgForm(
+        user_id=user_id,
+        org_uq_id=org_uq_id
+    )
+    return await delete_org_handler(org_data, db)
+
+
+# -----------------------------------------
+# Kitsa Admin User Management
+# -----------------------------------------
+@manage_router.get("/get_org_users", summary="Get Organization Users")
+async def get_organization_users(
+    user_id: UserID,
+    db: DBSession,
+    org_uq_id: Optional[str] = Query(None, description="Filter by specific organization ID"),
+    role: Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
+    email: Optional[str] = Query(None, description="Filter by email (partial match)"),
+    name: Optional[str] = Query(None, description="Filter by name (partial match)"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
+):
+    """
+    Get all users across organizations with optional filtering - Kitsa Admin Level
+    """
+    form = GetOrgUsersForm(
+        user_id=user_id,
+        org_uq_id=org_uq_id,
+        role=role,
+        email=email,
+        name=name,
+        page=page,
+        limit=limit
+    )
+    
+    return await get_org_users_handler(form, db)
+
+@manage_router.post("/add_user/{org_uq_id}")
+async def add_user_to_org(
+    user_id: UserID, 
+    org_uq_id: str,
+    user_data: AddUserToOrgForm,
+    db: DBSession
+):
+    """Add a user to organization - Kitsa Admin Level Management"""
+    user_data.org_uq_id = org_uq_id
+    user_data.user_id = user_id
+    return await add_user_handler(user_data, db)
+
+@manage_router.put("/update_user_role/{org_uq_id}/{target_user_id}")
+async def update_user_role(
+    user_id: UserID, 
+    org_uq_id: str,
+    target_user_id: int,
+    role_data: UpdateUserRoleForm,
+    db: DBSession
+):
+    """Update a user's role in organization - Kitsa Admin Level Management"""
+    role_data.user_id = user_id
+    role_data.org_uq_id = org_uq_id
+    role_data.target_user_id = target_user_id
+    return await update_role_handler(role_data, db)
+
+@manage_router.delete("/remove_user/{org_uq_id}/{target_user_id}")
+async def remove_user_from_org(
+    user_id: UserID, 
+    org_uq_id: str,
+    target_user_id: int,
+    db: DBSession
+):
+    """Remove a user from organization - Kitsa Admin Level Management"""
+    removal_data = RemoveUserFromOrgForm(
+        user_id=user_id,
+        org_uq_id=org_uq_id,
+        target_user_id=target_user_id,
+    )
+    return await remove_user_handler(removal_data, db)
+
+@manage_router.get("/get_user_profile/{target_user_id}")
+async def admin_get_profile(
+    user_id: UserID,
+    target_user_id: int,
+    db: DBSession
+):
+    """Get a user's profile - Kitsa Admin Level"""
+    return await get_user_handler(target_user_id, db)
+
+@manage_router.put("/update_user_profile/{target_user_id}")
+async def admin_update_user(
+    target_user_id: int,
+    user_data: UpdateUserForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Admin update of a user's profile - Kitsa Admin Level
+    SECURITY: Only Kitsa superadmins can update their own profiles
+    """
+    user_data.target_user_id = target_user_id
+    user_data.user_id = user_id
+    return await update_user_handler(user_data, db)

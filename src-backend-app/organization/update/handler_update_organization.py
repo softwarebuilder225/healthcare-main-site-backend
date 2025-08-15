@@ -10,7 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.utils.util_user_permissions import check_kitsa_user_permissions
+from common.utils.util_user_permissions import check_org_admin_superadmin
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ class UpdateOrgForm(BaseModel):
     email       : Optional[str] = Field(None, description="Contact email address")
     
     user_id     : int = Field(..., description="User ID making the request - Added by system")
-    org_uq_id   : str = Field(None, description="Organization ID to update")
+    org_id      : int = Field(None, description="Organization ID to update - Added by system")
     
     model_config = {
         "from_attributes": True,
@@ -63,22 +63,22 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
     Only organization admins, Kitsa admins, or Kitsa superadmins can update an organization.
     """
     try:
-        user_id     = org_data.user_id
-        org_uq_id   = org_data.org_uq_id
+        user_id = org_data.user_id
+        org_id = org_data.org_id
 
         # Check if organization exists
-        org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        org_query = select(Organization).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
         
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_uq_id} not found"
+                detail=f"Organization with ID {org_id} not found"
             )
         
         # Check user permissions using standardized function
-        has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org.id, db)
+        has_permission = await check_org_admin_superadmin(user_id, org.id, db)
         
         if not has_permission:
             raise HTTPException(
@@ -116,12 +116,12 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
             )
         
         # Update organization
-        update_stmt = update(Organization).where(Organization.org_uq_id == org_uq_id).values(**update_data)
+        update_stmt = update(Organization).where(Organization.id == org_id).values(**update_data)
         await db.execute(update_stmt)
         await db.commit()
         
         # Fetch updated organization to return in response
-        updated_org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        updated_org_query = select(Organization).where(Organization.id == org_id)
         updated_org_result = await db.execute(updated_org_query)
         updated_org = updated_org_result.scalars().first()
         
@@ -175,7 +175,7 @@ if __name__ == "__main__":
 
     request = UpdateOrgForm(
         user_id=5,
-        org_uq_id='demo-org-245',
+        org_id=1,  # Changed from org_uq_id to org_id
         name='Organization Name',
         description='Updated description of the organization',
         website='https://updated-example.org',

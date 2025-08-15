@@ -1,12 +1,8 @@
 import logging
-import secrets
-import string
 
 from fastapi                                import HTTPException, status
 from pydantic                               import BaseModel, Field, EmailStr
-from typing                                 import Optional, Dict, Any
 from passlib.context                        import CryptContext
-from datetime                               import datetime, timezone
 
 from sqlalchemy.future                      import select
 from sqlalchemy.exc                         import SQLAlchemyError, IntegrityError
@@ -16,7 +12,7 @@ from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org      import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user     import User
-from common.utils.util_user_permissions     import check_kitsa_user_permissions
+from common.utils.util_user_permissions     import check_org_admin_status
 from common.auth.auth_service               import get_user_by_email, create_verification_token
 from common.auth.email_service              import EmailService
 
@@ -30,7 +26,7 @@ logger = logging.getLogger(__name__)
 # Define request models
 class AddUserToOrgForm(BaseModel):
     """Add user to organization request model"""
-    org_uq_id   : str = Field(None, description="Organization ID - Added by system")
+    org_id      : int = Field(..., description="Organization ID")
     email       : EmailStr = Field(..., description="User's email address")
     role        : OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
     
@@ -42,22 +38,20 @@ class AddUserToOrgForm(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
-                "org_uq_id": "kitsa",
                 "email": "newuser@example.com",
                 "role": "member"
             }
         }
     }
 
-
 class UpdateUserRoleForm(BaseModel):
     """Update user role in organization request model"""
     role: OrganizationRoleType = Field(..., description="New role to assign to the user")
     
     # Added by system, not from request
-    org_uq_id       : str = Field(None, description="Organization ID - Added by system")
-    target_user_id  : int = Field(None, description="ID of user whose role is being updated - Added by system")
-    user_id         : int = Field(None, description="ID of user making the update - Added by system")
+    org_id          : int = Field(..., description="Organization ID - Added by system")
+    target_user_id  : int = Field(..., description="ID of user whose role is being updated - Added by system")
+    user_id         : int = Field(..., description="ID of user making the update - Added by system")
     
     model_config = {
         "use_enum_values": False,
@@ -69,10 +63,9 @@ class UpdateUserRoleForm(BaseModel):
         }
     }
 
-
 class RemoveUserFromOrgForm(BaseModel):
     """Remove user from organization request model"""
-    org_uq_id       : str = Field(..., description="Organization ID")
+    org_id          : int = Field(..., description="Organization ID")
     target_user_id  : int = Field(..., description="ID of user to remove from organization")
     user_id         : int = Field(..., description="ID of user performing the removal - Added by system")
     
@@ -80,44 +73,50 @@ class RemoveUserFromOrgForm(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
-                "org_uq_id": "demo-org-123",
                 "target_user_id": 2
             }
         }
     }
 
-
 async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
     """
     Add a user to an organization. If the user doesn't exist, create them automatically.
-    Only organization admins, Kitsa admins, or Kitsa superadmins can add users.
+    Only organization admins can add users.
     """
     try:
         user_id     = data.user_id
-        org_uq_id   = data.org_uq_id
-        user_email  = data.email
-        
+        org_id      = data.org_id
+        user_email  = data.email.lower()
+
         # Check if organization exists
-        org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        org_query = select(Organization).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
-        org_id = org.id if org else None
         
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_uq_id} not found"
+                detail=f"Organization with ID {org_id} not found"
             )
-        
-        # Check user permissions
-        has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org_id, db)
-        
-        if not has_permission:
+        # SECURITY RULE: No one can create Kitsa superadmins
+        if org.org_type == OrgType.KITSA and data.role == OrganizationRoleType.SUPERADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to add users to this organization. Organization admin/superadmin or Kitsa admin/superadmin role required."
+                detail="Cannot create Kitsa superadmin users. This role is restricted and cannot be assigned by anyone."
             )
-        
+        # SECURITY RULE: For any Kitsa organization operations, no one can assign superadmin role
+        if data.role == OrganizationRoleType.SUPERADMIN and org.org_type == OrgType.KITSA:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot assign Kitsa superadmin role. This role is permanently restricted."
+            )        
+        # Check permissions
+        is_admin, is_superadmin = await check_org_admin_status(user_id, org_id, db)
+        if not (is_admin or is_superadmin):
+            raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have permission to add users to this organization"
+           )
 
         # Find the user by email using standardized function
         user = await get_user_by_email(db, email=user_email)
@@ -157,7 +156,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
                 detail=f"User {data.email} has not completed email verification. They must verify their email before being added to organizations."
             )
         
-        # Check if user is already a member of the organization
+        # Check if user is already a member
         existing_member_query = select(OrganizationMember).where(
             and_(
                 OrganizationMember.org_id == org_id,
@@ -170,12 +169,12 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
         if existing_member:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message="User is already a member of the organization",
-                data = {
-                    "user_id"   : user.id,
-                    "email"     : user.email,
-                    "org_uq_id" : org_uq_id,
-                    "role"      : data.role.value
+                message="User is already a member of this organization",
+                data={
+                    "user_id": user.id,
+                    "email": user.email,
+                    "org_id": org_id,
+                    "role": data.role.value
                 }
             )
         
@@ -196,7 +195,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
             data={
                 "user_id": user.id,
                 "email": user.email,
-                "org_uq_id": org_uq_id,
+                "org_id": org_id,
                 "role": data.role.value
             }
         )
@@ -232,19 +231,18 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
     """
     try:
         user_id         = data.user_id
-        org_uq_id       = data.org_uq_id
+        org_id          = data.org_id
         target_user_id  = data.target_user_id
 
         # Check if organization exists
-        org_query   = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        org_query   = select(Organization).where(Organization.id == org_id)
         org_result  = await db.execute(org_query)
         org         = org_result.scalars().first()
-        org_id      = org.id if org else None
 
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_uq_id} not found"
+                detail=f"Organization with ID {org_id} not found"
             )
 
         # Check if target user exists
@@ -275,30 +273,28 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
             )
 
         # Check permissions
-        has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org_id, db)
-        
-        if not has_permission:
+        is_admin, is_superadmin = await check_org_admin_status(user_id, org_id, db)
+
+        if not (is_admin or is_superadmin):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to update user roles in this organization"
             )
+
+        # SECURITY RULE: NO ONE can modify Kitsa superadmin roles (including themselves)
+        if org.org_type == OrgType.KITSA and target_member.role == OrganizationRoleType.SUPERADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot modify Kitsa superadmin roles. This role is protected and cannot be changed by anyone, including other superadmins."
+            )
         
+        # SECURITY RULE: NO ONE can assign Kitsa superadmin role (including existing superadmins)
+        if org.org_type == OrgType.KITSA and data.role == OrganizationRoleType.SUPERADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot assign Kitsa superadmin role. This role is permanently restricted and cannot be assigned by anyone."
+            )
         
-        # Case 3: Special handling for Kitsa organization
-        if org.org_type == OrgType.KITSA:
-            # If the target user is a superadmin, no one can update their role
-            if target_member.role == OrganizationRoleType.SUPERADMIN:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="No one can modify Superadmin in Kitsa organization"
-                )
-            
-            # If updating to superadmin in Kitsa org, no one can make superadmin
-            if data.role == OrganizationRoleType.SUPERADMIN:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="No one can assign Superadmin in Kitsa organization"
-                )
         
         # Update the user's role
         if target_member.role == data.role:
@@ -307,7 +303,7 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
                 message="No change to user's role",
                 data={
                     "user_id": target_user_id,
-                    "org_uq_id": org_uq_id,
+                    "org_id": org_id,
                     "role": data.role.value
                 }
             )
@@ -321,7 +317,7 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
             message="User role updated successfully",
             data={
                 "user_id": target_user_id,
-                "org_uq_id": org_uq_id,
+                "org_id": org_id,
                 "role": data.role.value
             }
         )
@@ -343,7 +339,6 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
             detail="An error occurred while updating user role"
         )
 
-
 async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
     """
     Remove a user from an organization.
@@ -352,18 +347,17 @@ async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
     try:
         user_id         = data.user_id
         target_user_id  = data.target_user_id
-        org_uq_id       = data.org_uq_id
+        org_id          = data.org_id
         
         # Check if organization exists
-        org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        org_query = select(Organization).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
-        org_id = org.id if org else None
         
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_uq_id} not found"
+                detail=f"Organization with ID {org_id} not found"
             )
         
         # Check if target user exists
@@ -390,30 +384,35 @@ async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
         if not target_member:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User with ID {target_user_id} is not a member of this organization"
+                detail="User is not a member of this organization"
+            )
+        
+        # SECURITY RULE: No one can delete Kitsa superadmins
+        if org.org_type == OrgType.KITSA and target_member.role == OrganizationRoleType.SUPERADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot remove Kitsa superadmin users. This role is protected."
             )
         
         # Check permissions
-        has_permission, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org_id, db)
-        
-        if not has_permission:
+        is_admin, is_superadmin = await check_org_admin_status(user_id, org_id, db)
+        if not (is_admin or is_superadmin):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to remove users from this organization"
             )
-        
-        # Special case: If target is a superadmin, only another superadmin can remove them
-        if target_member.role == OrganizationRoleType.SUPERADMIN and not is_kitsa_superadmin:
+        # ADDITIONAL RULE: Org superadmins cannot remove other org superadmins
+        if target_member.role == OrganizationRoleType.SUPERADMIN and is_superadmin and user_id != target_user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only kitsa superadmins can remove other superadmins from an organization"
+                detail="Superadmins cannot remove other superadmins from the organization"
             )
         
-        # Special case: Can't remove yourself from Kitsa organization
-        if org.org_type == OrgType.KITSA and user_id == target_user_id:
+        # Prevent self-removal for superadmins (optional but recommended)
+        if target_member.role == OrganizationRoleType.SUPERADMIN and user_id == target_user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You cannot remove yourself from the Kitsa organization"
+                detail="Superadmins cannot remove themselves from the organization"
             )
         
         # Delete the membership
@@ -431,7 +430,7 @@ async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
             message="User removed from organization successfully",
             data={
                 "user_id": target_user_id,
-                "org_uq_id": org_uq_id
+                "org_id": org_id
             }
         )
         
@@ -451,14 +450,12 @@ async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while removing user from organization"
         )
-    
-
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     add_user_request = AddUserToOrgForm(
-        org_uq_id='kitsa',
+        org_id=1,
         user_id=5,
         email='rohit.banga@gmail.com',
         role='superadmin'
@@ -468,16 +465,17 @@ if __name__ == "__main__":
     # print(result)
 
     update_role_request = UpdateUserRoleForm(
-        org_uq_id='demo-org-245',
+        org_id=1,
         target_user_id=1,
         user_id=5,
         role='admin'
     )
+    
     # result = test_handler(handler_update_user_role, update_role_request, stage='dev')
     # print(result)
 
     remove_user_request = RemoveUserFromOrgForm(
-        org_uq_id='kitsa',
+        org_id=1,
         target_user_id=1,
         user_id=1
     )
