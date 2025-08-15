@@ -12,7 +12,7 @@ from common.utils.pagination import get_pagination_dict
 # Import the models
 from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
 from common.sqlalchemy_models.user.org import Organization
-from common.utils.util_user_permissions import check_kitsa_user_permissions
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 
 logger = logging.getLogger(__name__)
@@ -179,10 +179,11 @@ async def _format_layers_response(layers, pagination_dict, filters) -> AdminLaye
 async def handler(form: AdminFetchOrgLayers, db: DBSession):
     try:
         admin_user_id = form.user_id
-        # Check if admin has appropriate permissions using standardized function
-        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(admin_user_id, 1, db, False)
 
-        if not is_kitsa_admin and not is_kitsa_superadmin:
+        # Check if admin has appropriate permissions using standardized function
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+    
+        if not is_kitsa_admin_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to fetch layers. Kitsa admin or superadmin role required."

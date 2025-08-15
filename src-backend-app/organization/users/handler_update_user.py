@@ -2,23 +2,23 @@ import logging
 from fastapi import HTTPException, status
 from typing import Optional, Dict, Any
 from datetime import date
-from pydantic import BaseModel, Field, EmailStr, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, update
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
-from common.utils.util_user_permissions import check_kitsa_user_permissions
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember
+from common.utils.util_user_permissions import check_kitsa_admin_status, check_org_admin_status
 
 
 # Set up logging
 logger = logging.getLogger(__name__)
 
 # Define request model
-class AdminUpdateUserForm(BaseModel):
+class UpdateUserForm(BaseModel):
     """Admin user update request model"""
     # User fields
     name                : Optional[str]      = Field(None, description="User's display name")
@@ -37,6 +37,7 @@ class AdminUpdateUserForm(BaseModel):
     country             : Optional[str]      = Field(None, description="ISO 3166-3 alpha-3 country code (e.g., USA, CAN, GBR)")
 
     # Added by system, not from request
+    org_id              : int                = Field(None, description="Organization ID - Added by system")
     target_user_id      : int                = Field(None, description="ID of user to update - Added by system")
     user_id             : int                = Field(None, description="ID of admin making the update - Added by system")
 
@@ -96,36 +97,68 @@ class AdminUpdateUserForm(BaseModel):
     }
 
 
-async def handler(user_data: AdminUpdateUserForm, db: DBSession):
+async def handler(user_data: UpdateUserForm, db: DBSession):
     """
-    Admin update of a user's profile information.
-    Only Kitsa admins or superadmins can update any user.
-    Superadmins can only be updated by other superadmins.
+    Admin update of a user's profile information within an organization context.
+    Only organization admins can update profiles of users in their organization.
     """
     try:
         admin_user_id   = user_data.user_id
         target_user_id  = user_data.target_user_id
+        org_id          = user_data.org_id 
         
-        # Check if target user exists
-        target_user_query   = select(User).where(User.id == target_user_id)
-        target_user_result  = await db.execute(target_user_query)
-        target_user         = target_user_result.scalars().first()
-        
-        if not target_user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User with ID {target_user_id} not found"
+        # Check if target user is a member of the organization
+        target_membership_query = select(
+            User.id,
+            User.name,
+            User.email,
+            User.is_email_verified,
+            Organization.id.label('org_id'),
+            Organization.name.label('org_name'),
+            OrganizationMember.role
+        ).join(
+            OrganizationMember,
+            and_(
+                OrganizationMember.user_id == User.id,
+                OrganizationMember.org_id == org_id
             )
+        ).join(
+            Organization,
+            Organization.id == OrganizationMember.org_id
+        ).where(
+            User.id == target_user_id
+        )
         
+        result = await db.execute(target_membership_query)
+        target_data = result.first()
         
-        # Check if admin has appropriate permissions using standardized function
-        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(admin_user_id, 1, db, False)
-        
-        if not is_kitsa_admin and not is_kitsa_superadmin:
+        if not target_data:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to update user profiles. Kitsa admin or higher role required."
+                detail=f"User with ID {target_user_id} is not a member of the current active organization"
             )
+        
+        
+        # Check if target user is a Kitsa superadmin
+        is_target_kitsa_admin, is_target_kitsa_superadmin = await check_kitsa_admin_status(target_user_id, db)
+        
+        # SECURITY RULE 3: Only Kitsa superadmins can update their own profile
+        if is_target_kitsa_superadmin:
+            # If target is a Kitsa superadmin, only they can update their own profile
+            if admin_user_id != target_user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Kitsa superadmin profiles can only be updated by the superadmin themselves"
+                )
+        else:
+            # Check user admin status
+            is_admin, is_superadmin = await check_org_admin_status(admin_user_id, org_id, db)
+            
+            if not (is_admin or is_superadmin):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You don't have permission to update user profiles."
+                )
         
         
         # Proceed with update - separate data into user, profile, and contact models
@@ -257,9 +290,10 @@ async def handler(user_data: AdminUpdateUserForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = AdminUpdateUserForm(
+    request = UpdateUserForm(
         user_id = 5,
         target_user_id=1,
+        org_id=1,
         name= "Rohit Banga",
         date_of_birth= "1992-02-02",
         company_name= "Tech Solutions Inc.",

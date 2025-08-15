@@ -10,7 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.utils.util_user_permissions import check_kitsa_user_permissions
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -61,12 +61,12 @@ async def handler(org_data: DeleteOrgForm, db: DBSession):
             )
         
         # Check if user is a Kitsa admin or superadmin
-        _, is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_user_permissions(user_id, org.id, db)
-
-        if not is_kitsa_admin and not is_kitsa_superadmin:
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
+        
+        if not is_kitsa_admin_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to delete this organization. Kitsa admin or superadmin role required."
+                detail="You don't have permission to update user profiles. Kitsa admin or higher role required."
             )
         
         
@@ -125,7 +125,7 @@ if __name__ == "__main__":
 
     request = DeleteOrgForm(
         user_id=5,
-        org_uq_id='demo-org-123'
+        org_uq_id='demo-org-789'
     )
     
     result = test_handler(handler, request, stage='dev')

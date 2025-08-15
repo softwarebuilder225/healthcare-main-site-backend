@@ -39,8 +39,9 @@ async def handler(target_user_id: int, db: DBSession):
         
         # Build response data
         response_data = {
-            "user_id": target_user_id,
-            "name": user.name
+            "user_id": user.id,
+            "name": user.name,
+            "email": user.email,
         }
         
         if profile:

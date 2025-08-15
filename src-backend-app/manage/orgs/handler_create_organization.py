@@ -10,7 +10,7 @@ from sqlalchemy import and_
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
-from common.sqlalchemy_models.user.user import User
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -72,32 +72,12 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         user_id         = org_data.user_id
         
         # First, check if user is a Kitsa admin or superadmin
-        kitsa_org_query = select(Organization).where(Organization.org_type == OrgType.KITSA.value)
-        kitsa_result    = await db.execute(kitsa_org_query)
-        kitsa_org       = kitsa_result.scalars().first()
-
-
-        if not kitsa_org:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Kitsa organization not found in the system"
-            )
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
         
-        # Check if user is an admin in Kitsa organization
-        admin_check_query = select(OrganizationMember).where(
-            and_(
-                OrganizationMember.org_id == kitsa_org.id,
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.role.in_([OrganizationRoleType.ADMIN.value, OrganizationRoleType.SUPERADMIN.value])
-            )
-        )
-        admin_check_result = await db.execute(admin_check_query)
-        is_admin = admin_check_result.scalars().first()
-        
-        if not is_admin:
+        if not is_kitsa_admin_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to create organizations. Kitsa admin or higher role required."
+                detail="You don't have permission to create organization. Kitsa admin or higher role required."
             )
         
         # Generate a unique ID for the organization
