@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 class GetOrgUsersForm(BaseModel):
     """Request parameters for retrieving organization users"""
     user_id         : int = Field(..., description="User ID making the request")
-    active_org_id   : Optional[int] = Field(None, description="Active organization ID for the user")
+    org_id          : Optional[int] = Field(None, description="Filter by organization ID (use 0 for users with no organization)")
     role            : Optional[str] = Field(None, description="Filter by role (admin, member, viewer, superadmin)")
     email           : Optional[str] = Field(None, description="Filter by email (partial match)")
     name            : Optional[str] = Field(None, description="Filter by name (partial match)")
@@ -30,7 +30,7 @@ class GetOrgUsersForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "active_org_id" : 1,
+                "org_id" : 1,  # Use 0 for users with no organization
                 "role": "admin",
                 "email": "user@example.com",
                 "name": "John",
@@ -42,6 +42,13 @@ class GetOrgUsersForm(BaseModel):
 
 def apply_filters_to_query(query: Select, form: GetOrgUsersForm) -> Select:
     """Apply common filters to any query"""
+    
+    # Organization ID filter
+    if form.org_id is not None:
+        if form.org_id == 0:  # Special value to filter users with no organization
+            query = query.where(Organization.id.is_(None))
+        else:
+            query = query.where(Organization.id == form.org_id)
     
     # Role filter - only apply if role is provided and we have OrganizationMember in the query
     if form.role:
@@ -190,7 +197,7 @@ if __name__ == "__main__":
 
     request = GetOrgUsersForm(
         user_id=1,
-        # org_uq_id="kitsa",
+        org_id=0,
         # role="admin",
         # email="gmail.com",
         # name="Banga",
