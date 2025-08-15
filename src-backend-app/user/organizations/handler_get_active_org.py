@@ -37,7 +37,15 @@ async def handler(user_id: int, db: DBSession):
             Organization.description,
             Organization.website,
             Organization.logo_url,
-            OrganizationMember.role
+            Organization.address1,
+            Organization.address2,
+            Organization.city,
+            Organization.state,
+            Organization.postal_code,
+            Organization.country,
+            Organization.phone,
+            Organization.email,
+            OrganizationMember.role,
         ).join(
             OrganizationMember,
             and_(
@@ -71,22 +79,32 @@ async def handler(user_id: int, db: DBSession):
                 }
             )
         
-        # Extract data from active organization
-        org_id, name, org_type, org_uq_id, description, website, logo_url, role = active_org
-        
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Active organization retrieved successfully",
             data={
                 "active_org": {
-                    "id": org_id,
-                    "name": name,
-                    "org_type": org_type.value,
-                    "org_uq_id": org_uq_id,
-                    "description": description,
-                    "website": website,
-                    "logo_url": logo_url,
-                    "role": role.value
+                    "user_id": user_id,
+                    "id": active_org.id,
+                    "name": active_org.name,
+                    "org_type": active_org.org_type.value,
+                    "org_uq_id": active_org.org_uq_id,
+                    "description": active_org.description,
+                    "website": active_org.website,
+                    "logo_url": active_org.logo_url,
+                     "address": {
+                        "address1": active_org.address1,
+                        "address2": active_org.address2,
+                        "city": active_org.city,
+                        "state": active_org.state,
+                        "postal_code": active_org.postal_code,
+                        "country": active_org.country
+                    },
+                    "contact": {
+                        "phone": active_org.phone,
+                        "email": active_org.email
+                    },
+                    "role": active_org.role.value
                 }
             }
         )
