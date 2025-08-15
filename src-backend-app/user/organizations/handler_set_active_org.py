@@ -148,9 +148,24 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             data={
                 "user_id": user_id,
                 "org_uq_id": org.org_uq_id,
-                "org_id": org_id,
-                "org_name": org.name,
+                "id": org_id,
+                "name": org.name,
                 "org_type": org.org_type.value,
+                "description": org.description,
+                "website": org.website,
+                "logo_url": org.logo_url,
+                "address": {
+                    "address1": org.address1,
+                    "address2": org.address2,
+                    "city": org.city,
+                    "state": org.state,
+                    "postal_code": org.postal_code,
+                    "country": org.country
+                },
+                "contact": {
+                    "phone": org.phone,
+                    "email": org.email
+                },
                 "role": role.value,
                 # Return new token so frontend can update it immediately
                 "access_token": new_access_token,
