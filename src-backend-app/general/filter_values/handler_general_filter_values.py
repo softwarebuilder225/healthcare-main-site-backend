@@ -155,6 +155,38 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             output = {"organizations": orgs_data}
 
 
+        elif module == 'all_org_list':
+            query = select(Organization)
+            
+            if text_filter and len(text_filter.strip()) >= 2:
+                search_text = f"%{text_filter.strip()}%"
+                query = query.where(
+                    or_(
+                        Organization.name.ilike(search_text),
+                        Organization.org_uq_id.ilike(search_text)
+                    )
+            )
+            query = query.order_by(Organization.name)
+            result = await db.execute(query)
+            organizations = result.scalars().all()
+            
+            orgs_data = []
+            for org in organizations:
+                org_dict = {
+                    "org_id": org.id,
+                    "name": org.name,
+                    "org_uq_id": org.org_uq_id,
+                    "org_type": org.org_type.value,
+                }
+                orgs_data.append(org_dict)
+            
+            output = {
+                "organizations": orgs_data,
+                "total_found": len(orgs_data),
+                "search_term": text_filter.strip() if text_filter else None
+            }
+
+
         elif module == 'site_locations':
             # Validate text filter
             if not text_filter or len(text_filter.strip()) < 2:
@@ -242,8 +274,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = GeneralFilterValuesForm(
-        module="site_locations",
-        text_filter="hospital",
+        module="all_org_list",
+        text_filter="tes",
         kitsa_admin=False
     )
     

@@ -567,7 +567,7 @@ async def create_organization(
 async def get_organizations(
     user_id: UserID,
     db: DBSession,
-    org_uq_id: Optional[str] = Query(None, description="Filter by organization unique ID (partial match)"),
+    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
     org_type: Optional[str] = Query(None, description="Filter by organization type (sponsor, site, cro, smo, provider, kitsa)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
@@ -577,7 +577,7 @@ async def get_organizations(
     Get organizations with optional filtering
 
     - **user_id**: ID of the user making the request
-    - **org_uq_id**: Filter by organization unique ID (partial match allowed)
+    - **org_id**: Filter by organization unique ID (partial match allowed)
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type (sponsor, site, cro, smo, provider, kitsa)
     - **page**: Page number (0-based)
@@ -588,7 +588,7 @@ async def get_organizations(
     # Create the form object with the request parameters
     form = GetOrganizationsForm(
         user_id     = user_id,
-        org_uq_id   = org_uq_id,
+        org_id      = org_id,
         name        = name,
         org_type    = org_type,
         page        = page,
@@ -632,7 +632,7 @@ async def delete_organization(
 async def get_organization_users(
     user_id: UserID,
     db: DBSession,
-    org_uq_id: Optional[str] = Query(None, description="Filter by specific organization ID"),
+    org_id: Optional[int] = Query(None, description="Filter by specific organization ID. Use 0 for users with no organization."),
     role: Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
     email: Optional[str] = Query(None, description="Filter by email (partial match)"),
     name: Optional[str] = Query(None, description="Filter by name (partial match)"),
@@ -644,7 +644,7 @@ async def get_organization_users(
     """
     form = GetOrgUsersForm(
         user_id=user_id,
-        org_uq_id=org_uq_id,
+        org_id=org_id,
         role=role,
         email=email,
         name=name,
