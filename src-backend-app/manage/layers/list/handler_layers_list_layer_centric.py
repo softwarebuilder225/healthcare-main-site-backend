@@ -82,12 +82,20 @@ class AdminLayersListResponse(BaseModel):
 
 
 def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
-    """Build the base filtered query for layers"""
+    """Build the base filtered query for layers with OR operations between filters"""
     
-    # Start with base query for layers
-    if filters and filters.get('org_id'):
-        # If org_id filter is specified, get layers that have access for that org
-        base_query = select(LayerList.id).join(
+    # Start with base query for all active layers
+    base_query = select(LayerList.id).where(LayerList.is_active == True)
+    
+    if not filters:
+        return base_query
+    
+    # Collect all filter conditions
+    filter_conditions = []
+    
+    # Handle org_id filter
+    if filters.get('org_id'):
+        org_condition = select(LayerList.id).join(
             LayerOrgAccess, LayerList.id == LayerOrgAccess.layer_id
         ).where(
             and_(
@@ -95,16 +103,19 @@ def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
                 LayerOrgAccess.org_id == filters['org_id']
             )
         )
-    else:
-        # Otherwise get all active layers
-        base_query = select(LayerList.id).where(LayerList.is_active == True)
+        filter_conditions.append(LayerList.id.in_(org_condition))
     
-    # Apply additional filters if specified
-    if filters:
-        if 'is_public' in filters:
-            base_query = base_query.where(LayerList.is_public == filters['is_public'])
-        if 'layer_id' in filters:
-            base_query = base_query.where(LayerList.layer_id == filters['layer_id'])
+    # Handle is_public filter
+    if 'is_public' in filters:
+        filter_conditions.append(LayerList.is_public == filters['is_public'])
+    
+    # Handle layer_id filter
+    if 'layer_id' in filters:
+        filter_conditions.append(LayerList.layer_id == filters['layer_id'])
+    
+    # Apply OR operation between all filter conditions
+    if filter_conditions:
+        base_query = base_query.where(or_(*filter_conditions))
     
     return base_query
 
@@ -328,8 +339,8 @@ if __name__ == "__main__":
         },
         filters={
             # "org_id": 1,  # Only show layers that organization 1 has access to
-            "layer_id": "layer123", 
-            "is_public": True  # Only show private layers
+            # "layer_id": "us_county_disease_claims_icd10_layer", # Layer Name
+            # "is_public": True  # Only show private layers
         }
     )
     result = test_handler(handler, request, stage='dev')
