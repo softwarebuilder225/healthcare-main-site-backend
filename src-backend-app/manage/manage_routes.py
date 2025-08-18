@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Query, Depends, Path
 from typing import Dict, Any, List, Optional, Annotated
 
 
@@ -45,6 +45,16 @@ from manage.users.handler_manage_org_users                                      
                                                                                         )
 from manage.users.handler_get_user                                                      import handler as get_user_handler
 from manage.users.handler_update_user                                                   import handler as update_user_handler , UpdateUserForm
+
+
+# --------------------------
+# Manage Layers
+# --------------------------
+from manage.layers.access.handler_layer_access               import handler as handler_layer_access,AdminUpdateAccess
+from manage.layers.list.handler_layers_list_layer_centric    import handler as handler_layers_list_layer_centric, AdminFetchOrgLayers as LayerCentricRequest
+from manage.layers.list.handler_layers_list_org_centric      import handler as handler_layers_list_org_centric, AdminFetchOrgLayers as OrgCentricRequest
+from manage.layers.list.handler_layers_list_single_org       import handler as handler_layers_list_single_org, AdminFetchOrgLayers as SingleOrgRequest
+
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -718,3 +728,261 @@ async def admin_update_user(
     user_data.target_user_id = target_user_id
     user_data.user_id = user_id
     return await update_user_handler(user_data, db)
+
+
+#---------------------------------------------------------
+# APIs called from the Kitsa Management - Manage Layers
+#---------------------------------------------------------
+
+@manage_router.get("/layers/list_layer_centric", summary="View all layers with their organizations")
+async def admin_list_layers_centric(
+    user_id: UserID,
+    db: DBSession,
+    # Pagination parameters (broken down individually)
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, layer_id, is_public)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc, desc)"),
+    # Filter parameters (broken down individually)
+    org_id: Optional[int] = Query(None, description="Filter by organization ID - shows only layers this org has access to"),
+    is_public: Optional[bool] = Query(None, description="Filter by public/private status"),
+    layer_id: Optional[str] = Query(None, description="Filter by specific layer ID")
+):
+    """
+    View all layers in the system with their associated organizations - requires Kitsa Admin or higher
+    
+    **Layer-Centric View**: Returns layers as the primary entities, each with a list of organizations that have access to it.
+    
+    **Access Control:**
+    - Requires Kitsa admin or superadmin permissions
+    - Returns layers with their organization access information
+    
+    **Parameters:**
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 20
+    - **sort_by**: Sort by field (name, layer_id, is_public) - Default: name
+    - **sort_dir**: Sort direction (asc, desc) - Default: asc
+    - **org_id**: Filter by organization ID - shows only layers this org has access to
+    - **is_public**: Filter by public/private status - Optional
+    - **layer_id**: Filter by specific layer ID - Optional
+    
+    **Returns:**
+    ```json
+    {
+      "layers": [
+        {
+          "id": 1,
+          "layer_id": "layer_a",
+          "name": "Layer A",
+          "organizations": [
+            {"org_id": 1, "org_name": "Org 1"},
+            {"org_id": 2, "org_name": "Org 2"}
+          ],
+          "organization_count": 2
+        }
+      ]
+    }
+    ```
+    """
+    # Construct the pagination object
+    pagination = {
+        "page": page,
+        "limit": limit,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir
+    }
+    
+    # Construct the filters object (only include non-None values)
+    filters = {}
+    if org_id is not None:
+        filters["org_id"] = org_id
+    if is_public is not None:
+        filters["is_public"] = is_public
+    if layer_id is not None:
+        filters["layer_id"] = layer_id
+    
+    # Create the form object
+    form = LayerCentricRequest(
+        user_id=user_id,
+        pagination=pagination,
+        filters=filters if filters else None
+    )
+    
+    # Call the layer-centric handler
+    return await handler_layers_list_layer_centric(form, db)
+
+
+@manage_router.get("/layers/list_org_centric", summary="View all organizations with their layers (admin only)")
+async def admin_list_orgs_centric(
+    user_id: UserID,
+    db: DBSession,
+    # Pagination parameters (broken down individually)
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, layer_id, is_public)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc, desc)"),
+    # Filter parameters (broken down individually)
+    org_id: Optional[int] = Query(None, description="Filter by organization ID - shows only layers this org has access to"),
+    is_public: Optional[bool] = Query(None, description="Filter by public/private status"),
+    layer_id: Optional[str] = Query(None, description="Filter by specific layer ID")
+):
+    """
+    View all organizations in the system with their accessible layers - requires Kitsa Admin or higher
+    
+    **Organization-Centric View**: Returns organizations as the primary entities, each with a list of layers they have access to.
+    
+    **Access Control:**
+    - Requires Kitsa admin or superadmin permissions
+    - Returns organizations with their layer access information
+    
+    **Parameters:**
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 20
+    - **sort_by**: Sort by field (name, layer_id, is_public) - Default: name
+    - **sort_dir**: Sort direction (asc, desc) - Default: asc
+    - **org_id**: Filter by organization ID - shows only layers this org has access to
+    - **is_public**: Filter by public/private status - Optional
+    - **layer_id**: Filter by specific layer ID - Optional
+    
+    **Returns:**
+    ```json
+    {
+      "orgs": [
+        {
+          "org_id": 1,
+          "org_name": "Org 1",
+          "layers": [
+            {"id": 1, "layer_id": "layer_a", "name": "Layer A"},
+            {"id": 2, "layer_id": "layer_b", "name": "Layer B"}
+          ],
+          "layer_count": 2
+        }
+      ]
+    }
+    ```
+    """
+    # Construct the pagination object
+    pagination = {
+        "page": page,
+        "limit": limit,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir
+    }
+    
+    # Construct the filters object (only include non-None values)
+    filters = {}
+    if org_id is not None:
+        filters["org_id"] = org_id
+    if is_public is not None:
+        filters["is_public"] = is_public
+    if layer_id is not None:
+        filters["layer_id"] = layer_id
+    
+    # Create the form object
+    form = OrgCentricRequest(
+        user_id=user_id,
+        pagination=pagination,
+        filters=filters if filters else None
+    )
+    
+    # Call the org-centric handler
+    return await handler_layers_list_org_centric(form, db)
+
+
+@manage_router.post("/layers/access_org_centric", summary="Update Organization Layer Access")
+async def update_org_layer_access(
+    form: AdminUpdateAccess,
+    db: DBSession
+):
+    """
+    Create access for an organization to multiple layers.
+    
+    Requires Kitsa admin or superadmin permissions.
+    
+    - **target_org_id**: Organization ID to grant access to
+    - **target_layer_ids**: List of layer IDs to grant access to (minimum 1 required)
+    
+    The system will:
+    - Skip public layers (no access needed)
+    - Skip layers that already have access
+    - Only create access for private layers that don't have access yet
+    - Validate that all layer IDs exist in the system
+    - Will delete existing access for layers not in the target list
+    
+    Returns detailed information about which layers were processed in each category.
+    """
+    return await handler_layer_access(form, db)
+
+
+@manage_router.get("/layers/get_org_layers/{org_id}", summary="Get all private layers for specific organization (admin only)")
+async def admin_get_org_layers(
+    user_id: UserID,
+    db: DBSession,
+    org_id: int = Path(..., description="Organization ID to get layers for"),
+    # Pagination parameters
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, layer_id, is_public)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc, desc)")
+):
+    """
+    Get all private layers with access status for a specific organization - requires Kitsa Admin or higher
+    
+    **Single Organization View**: Returns all private layers with `is_added` flag indicating if the organization has access.
+    This is designed for the organization management UI where you want to see/update which layers an organization can access.
+    
+    **Access Control:**
+    - Requires Kitsa admin or superadmin permissions
+    - Returns only private layers (public layers don't need access management)
+    
+    **Parameters:**
+    - **org_id**: Organization ID to check layer access for (required)
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 20
+    - **sort_by**: Sort by field (name, layer_id, is_public) - Default: name
+    - **sort_dir**: Sort direction (asc, desc) - Default: asc
+    
+    **Returns:**
+    ```json
+    {
+      "layers": [
+        {
+          "id": 1,
+          "layer_id": "layer_a",
+          "name": "Layer A",
+          "is_public": false,
+          "is_added": true
+        },
+        {
+          "id": 2,
+          "layer_id": "layer_b", 
+          "name": "Layer B",
+          "is_public": false,
+          "is_added": false
+        }
+      ],
+      "layer_count": 2
+    }
+    ```
+    
+    **Use Case:**
+    Perfect for organization management UI where you click on an organization and want to see all private layers 
+    with checkboxes indicating which ones the org currently has access to.
+    """
+    # Construct the pagination object
+    pagination = {
+        "page": page,
+        "limit": limit,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir
+    }
+    
+    # Create the form object
+    form = SingleOrgRequest(
+        user_id=user_id,
+        org_id=org_id,
+        pagination=pagination
+    )
+    
+    # Call the single org handler
+    return await handler_layers_list_single_org(form, db)
