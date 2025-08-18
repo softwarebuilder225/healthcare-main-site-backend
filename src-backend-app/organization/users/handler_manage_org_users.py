@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 class AddUserToOrgForm(BaseModel):
     """Add user to organization request model"""
     org_id      : int = Field(..., description="Organization ID")
+    name        : str = Field(..., description="User's full name")
     email       : EmailStr = Field(..., description="User's email address")
     role        : OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
     
@@ -86,6 +87,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
     try:
         user_id     = data.user_id
         org_id      = data.org_id
+        fullname    = data.name
         user_email  = data.email.lower()
 
         # Check if organization exists
@@ -125,7 +127,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
         if not user:
             try:
                 email_service = EmailService()
-                token = await create_verification_token(db, user_email, {"name": user_email, "org_id": org.id, "role": data.role.value, "created_by": user_id})
+                token = await create_verification_token(db, user_email, {"name": fullname, "org_id": org.id, "role": data.role.value, "created_by": user_id})
                 email_service.send_verification_email(user_email, token.token, True)
                 logger.info(f"Verification email sent to {user_email}")
                 return StandardResponse(
