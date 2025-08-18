@@ -142,6 +142,9 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
         # Check if target user is a Kitsa superadmin
         is_target_kitsa_admin, is_target_kitsa_superadmin = await check_kitsa_admin_status(target_user_id, db)
         
+        # Check current user admin status
+        is_admin, is_superadmin = await check_org_admin_status(admin_user_id, org_id, db)
+        
         # SECURITY RULE 3: Only Kitsa superadmins can update their own profile
         if is_target_kitsa_superadmin:
             # If target is a Kitsa superadmin, only they can update their own profile
@@ -150,10 +153,15 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Kitsa superadmin profiles can only be updated by the superadmin themselves"
                 )
+        elif is_target_kitsa_admin:
+            # If admin is trying to update a Kitsa admin profile, only superadmins can do this
+            if not is_superadmin or admin_user_id != target_user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Kitsa admin profiles can only be updated by superadmins or the admin themselves"
+                )
+                
         else:
-            # Check user admin status
-            is_admin, is_superadmin = await check_org_admin_status(admin_user_id, org_id, db)
-            
             if not (is_admin or is_superadmin):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
