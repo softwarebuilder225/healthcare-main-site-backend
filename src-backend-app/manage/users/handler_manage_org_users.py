@@ -26,12 +26,13 @@ logger = logging.getLogger(__name__)
 # Define request models
 class AddUserToOrgForm(BaseModel):
     """Add user to organization request model"""
-    org_id      : int = Field(..., description="Organization ID")
-    email       : EmailStr = Field(..., description="User's email address")
-    role        : OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
+    org_uq_id       : str = Field(..., description="Organization Unique ID")
+    name            : str = Field(..., description="User's full name")
+    email           : EmailStr = Field(..., description="User's email address")
+    role            : OrganizationRoleType = Field(OrganizationRoleType.MEMBER, description="Role in the organization")
     
     # Added by system, not from request
-    user_id     : int = Field(None, description="ID of user adding the member - Added by system")
+    user_id         : int = Field(None, description="ID of user adding the member - Added by system")
     
     model_config = {
         "use_enum_values": False,
@@ -86,19 +87,20 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
     Only organization admins can add users.
     """
     try:
-        user_id     = data.user_id
-        org_id      = data.org_id
-        user_email  = data.email.lower()
+        fullname       = data.name.strip()
+        user_id         = data.user_id
+        org_uq_id       = data.org_uq_id
+        user_email      = data.email.lower()
 
         # Check if organization exists
-        org_query = select(Organization).where(Organization.id == org_id)
+        org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
         org_result = await db.execute(org_query)
         org = org_result.scalars().first()
         
         if not org:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Organization with ID {org_id} not found"
+                detail=f"Organization with ID {org_uq_id} not found"
             )
         # SECURITY RULE: No one can create Kitsa superadmins
         if org.org_type == OrgType.KITSA and data.role == OrganizationRoleType.SUPERADMIN:
@@ -127,7 +129,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
         if not user:
             try:
                 email_service = EmailService()
-                token = await create_verification_token(db, user_email, {"name": user_email, "org_id": org.id, "role": data.role.value, "created_by": user_id})
+                token = await create_verification_token(db, user_email, {"name": fullname, "org_id": org.id, "role": data.role.value, "created_by": user_id})
                 email_service.send_verification_email(user_email, token.token, True)
                 logger.info(f"Verification email sent to {user_email}")
                 return StandardResponse(
@@ -161,7 +163,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
         # Check if user is already a member
         existing_member_query = select(OrganizationMember).where(
             and_(
-                OrganizationMember.org_id == org_id,
+                OrganizationMember.org_id == org.id,
                 OrganizationMember.user_id == user.id
             )
         )
@@ -175,14 +177,14 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
                 data={
                     "user_id": user.id,
                     "email": user.email,
-                    "org_id": org_id,
+                    "org_id": org.id,
                     "role": data.role.value
                 }
             )
         
         # Add user to organization
         new_member = OrganizationMember(
-            org_id  = org_id,
+            org_id  = org.id,
             user_id = user.id,
             role    = data.role
         )
@@ -197,7 +199,7 @@ async def handler_add_user(data: AddUserToOrgForm, db: DBSession):
             data={
                 "user_id": user.id,
                 "email": user.email,
-                "org_id": org_id,
+                "org_id": org.id,
                 "role": data.role.value
             }
         )
