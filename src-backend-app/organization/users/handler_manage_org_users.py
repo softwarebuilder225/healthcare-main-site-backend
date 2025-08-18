@@ -283,20 +283,26 @@ async def handler_update_user_role(data: UpdateUserRoleForm, db: DBSession):
                 detail="You don't have permission to update user roles in this organization"
             )
 
-        # SECURITY RULE: NO ONE can modify Kitsa superadmin roles (including themselves)
-        if org.org_type == OrgType.KITSA and target_member.role == OrganizationRoleType.SUPERADMIN:
+        # SECURITY RULE: NO ONE can modify superadmin roles (including themselves)
+        if target_member.role == OrganizationRoleType.SUPERADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot modify Kitsa superadmin roles. This role is protected and cannot be changed by anyone, including other superadmins."
+                detail="Cannot modify superadmin roles. This role is protected and cannot be changed by anyone, including other superadmins."
             )
         
-        # SECURITY RULE: NO ONE can assign Kitsa superadmin role (including existing superadmins)
-        if org.org_type == OrgType.KITSA and data.role == OrganizationRoleType.SUPERADMIN:
+        # SECURITY RULE: NO ONE can assign superadmin role (including existing superadmins)
+        if data.role == OrganizationRoleType.SUPERADMIN:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot assign Kitsa superadmin role. This role is permanently restricted and cannot be assigned by anyone."
+                detail="Cannot assign superadmin role. This role is permanently restricted and cannot be assigned by anyone."
             )
         
+        # SECURITY RULE: Org admin cannot update other org admins
+        if target_member.role == OrganizationRoleType.ADMIN and is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Org admins cannot update other org admins."
+            )
         
         # Update the user's role
         if target_member.role == data.role:
@@ -416,7 +422,14 @@ async def handler_remove_user(data: RemoveUserFromOrgForm, db: DBSession):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Superadmins cannot remove themselves from the organization"
             )
-        
+
+        # SECURITY RULE: Org admin cannot remove other org admins
+        if target_member.role == OrganizationRoleType.ADMIN and is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Org admins cannot remove other org admins."
+            )
+
         # Delete the membership
         delete_stmt = delete(OrganizationMember).where(
             and_(
