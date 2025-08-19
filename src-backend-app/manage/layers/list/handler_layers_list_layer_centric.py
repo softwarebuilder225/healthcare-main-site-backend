@@ -45,9 +45,9 @@ class AdminFetchOrgLayers(BaseModel):
 
 class OrganizationInfo(BaseModel):
     """Organization information for layer access"""
-    org_id: int
+    id: int
     org_uq_id: Optional[str] = None
-    org_name: Optional[str] = None
+    name: Optional[str] = None
     org_type: Optional[str] = None
 
 
