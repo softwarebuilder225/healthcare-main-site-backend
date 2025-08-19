@@ -20,13 +20,12 @@ logging.basicConfig(level=logging.INFO)
 
 class AdminUpdateLayerOrgAccess(BaseModel):
     """Layer organisation access update request model"""
-    user_id: int = Field(..., description="User ID making the request - Added by system")
+    user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
     target_layer_id: int = Field(..., description="Layer id to add access to")
     target_org_ids: List[int] = Field(..., description="List of organisation ids to add access to", min_items=1)
     model_config = {
         "json_schema_extra": {
             "example": {
-                "user_id": 5,
                 "target_layer_id": 15,
                 "target_org_ids": [20, 21, 22]
             }
@@ -138,7 +137,6 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AdminUpdateLayerOrgAccess(
-        user_id=1,
         target_layer_id=2244,
         target_org_ids=[7]                       # List of orgs that will get the access of the layer, missing org ids access will be deleted
     )
