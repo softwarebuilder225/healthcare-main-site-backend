@@ -892,6 +892,7 @@ async def admin_list_orgs_centric(
 
 @manage_router.post("/layers/access_org_centric", summary="Update Organization Layer Access")
 async def update_org_layer_access(
+    user_id: UserID,
     form: AdminUpdateOrgLayerAccess,
     db: DBSession
 ):
@@ -912,10 +913,12 @@ async def update_org_layer_access(
 
     Returns detailed information about which layers were processed in each category.
     """
+    form.user_id = user_id
     return await handler_org_layer_access(form, db)
 
 @manage_router.post("/layers/access_layer_centric",summary="Update Layer Access for Multiple Organizations")
 async def update_layer_org_access(
+    user_id: UserID,
     form: AdminUpdateLayerOrgAccess,
     db: DBSession
 ):
@@ -932,6 +935,7 @@ async def update_layer_org_access(
     
     Returns detailed information about which organizations were processed in each category.
     """
+    form.user_id = user_id
     return await handler_layer_org_access(form, db)
 
 @manage_router.get("/layers/get_org_layers/{org_id}", summary="Get all private layers for specific organization (admin only)")
