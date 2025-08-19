@@ -912,7 +912,7 @@ async def update_org_layer_access(
 
     Returns detailed information about which layers were processed in each category.
     """
-    return await handler_layer_org_access(form, db)
+    return await handler_org_layer_access(form, db)
 
 @manage_router.post("/layers/access_layer_centric",summary="Update Layer Access for Multiple Organizations")
 async def update_layer_org_access(
