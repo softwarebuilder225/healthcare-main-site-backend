@@ -45,9 +45,9 @@ class AdminFetchOrgLayers(BaseModel):
 
 class OrganizationInfo(BaseModel):
     """Organization information for layer access"""
-    org_id: int
+    id: int
     org_uq_id: Optional[str] = None
-    org_name: Optional[str] = None
+    name: Optional[str] = None
     org_type: Optional[str] = None
 
 
@@ -144,9 +144,9 @@ async def _format_layers_response(layers, pagination_dict, filters) -> AdminLaye
         # Add organization info if it exists
         if row.org_id is not None:
             org_info = OrganizationInfo(
-                org_id=row.org_id,
+                id=row.org_id,
                 org_uq_id=row.org_uq_id,
-                org_name=row.org_name,
+                name=row.org_name,
                 org_type=row.org_type
             )
             layer_orgs_dict[layer_id].append(org_info)
