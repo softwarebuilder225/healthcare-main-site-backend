@@ -26,6 +26,7 @@ class GetOrganizationsForm(BaseModel):
     user_id     : int = Field(..., description="User ID making the request")
     org_id      : Optional[int] = Field(None, description="Specific organization ID to fetch")
     name        : Optional[str] = Field(None, description="Filter by name (partial match)")
+    website     : Optional[str] = Field(None, description="Filter by website (partial match)")
     org_type    : Optional[str] = Field(None, description="Filter by organization type")
     page        : int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit       : int = Field(50, gt=0,le=100, description="Results per page")
@@ -36,6 +37,7 @@ class GetOrganizationsForm(BaseModel):
                 "user_id": 1,
                 "org_id": None,
                 "name": "Research",
+                "website": "www",
                 "org_type": "SMO",
                 "page": 0,
                 "limit": 50,
@@ -57,6 +59,9 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
 
     if form.name:
         query = query.where(Organization.name.ilike(f"%{form.name}%"))
+
+    if form.website:
+        query = query.where(Organization.website.ilike(f"%{form.website}%"))
     
     if form.org_type:
         # Handle both string and enum
