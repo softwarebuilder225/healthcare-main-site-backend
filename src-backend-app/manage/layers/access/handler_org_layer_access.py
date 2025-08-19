@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class AdminUpdateAccess(BaseModel):
+class AdminUpdateOrgLayerAccess(BaseModel):
     """Organization layer access update request model"""
     user_id: int = Field(..., description="User ID making the request - Added by system")
     target_org_id: int = Field(..., description="Organisation id to add access to")
@@ -46,7 +46,7 @@ class AccessUpdateResponse(BaseModel):
     message: str = Field(..., description="Detailed message about the access update status")
 
 
-async def handler(form: AdminUpdateAccess, db: DBSession):
+async def handler(form: AdminUpdateOrgLayerAccess, db: DBSession):
     try:
         admin_user_id = form.user_id
         target_org_id = form.target_org_id
@@ -138,8 +138,8 @@ async def handler(form: AdminUpdateAccess, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    
-    request = AdminUpdateAccess(
+
+    request = AdminUpdateOrgLayerAccess(
         user_id=1,
         target_org_id=1,
         target_layer_ids=[29, 26]

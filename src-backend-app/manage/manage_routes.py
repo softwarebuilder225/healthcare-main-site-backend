@@ -50,7 +50,8 @@ from manage.users.handler_update_user                                           
 # --------------------------
 # Manage Layers
 # --------------------------
-from manage.layers.access.handler_layer_access               import handler as handler_layer_access,AdminUpdateAccess
+from manage.layers.access.handler_org_layer_access           import handler as handler_org_layer_access,AdminUpdateOrgLayerAccess
+from manage.layers.access.handler_layer_org_access           import handler as handler_layer_org_access, AdminUpdateLayerOrgAccess
 from manage.layers.list.handler_layers_list_layer_centric    import handler as handler_layers_list_layer_centric, AdminFetchOrgLayers as LayerCentricRequest
 from manage.layers.list.handler_layers_list_org_centric      import handler as handler_layers_list_org_centric, AdminFetchOrgLayers as OrgCentricRequest
 from manage.layers.list.handler_layers_list_single_org       import handler as handler_layers_list_single_org, AdminFetchOrgLayers as SingleOrgRequest
@@ -891,28 +892,47 @@ async def admin_list_orgs_centric(
 
 @manage_router.post("/layers/access_org_centric", summary="Update Organization Layer Access")
 async def update_org_layer_access(
-    form: AdminUpdateAccess,
+    form: AdminUpdateOrgLayerAccess,
     db: DBSession
 ):
     """
     Create access for an organization to multiple layers.
     
     Requires Kitsa admin or superadmin permissions.
-    
-    - **target_org_id**: Organization ID to grant access to
-    - **target_layer_ids**: List of layer IDs to grant access to (minimum 1 required)
-    
+
+    target_org_id: Organization ID to grant access to
+    target_layer_ids: List of layer IDs to grant access to (minimum 1 required)
+
     The system will:
     - Skip public layers (no access needed)
     - Skip layers that already have access
     - Only create access for private layers that don't have access yet
     - Validate that all layer IDs exist in the system
     - Will delete existing access for layers not in the target list
-    
+
     Returns detailed information about which layers were processed in each category.
     """
-    return await handler_layer_access(form, db)
+    return await handler_org_layer_access(form, db)
 
+@manage_router.post("/layers/access_layer_centric",summary="Update Layer Access for Multiple Organizations")
+async def update_layer_org_access(
+    form: AdminUpdateLayerOrgAccess,
+    db: DBSession
+):
+    """
+     Update organization access for a specific layer - requires Kitsa Admin or higher
+    
+    - **target_layer_id**: Single layer ID to update access for (required)
+    - **target_org_ids**: List of organization IDs that should have access to this layer (minimum 1 required)
+    
+    The system will synchronize access by:
+    - Creating access for organizations in target_org_ids that don't have access
+    - Removing access for organizations not in target_org_ids that currently have access
+    - Validating that the layer and all organization IDs exist in the system
+    
+    Returns detailed information about which organizations were processed in each category.
+    """
+    return await handler_layer_org_access(form, db)
 
 @manage_router.get("/layers/get_org_layers/{org_id}", summary="Get all private layers for specific organization (admin only)")
 async def admin_get_org_layers(
