@@ -161,6 +161,8 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
             value = getattr(user_data, field, None)
             if value is not None:
                 contact_update_data[field] = value
+            else:
+                contact_update_data[field] = ''
         
         # Update user model if needed
         if user_update_data:
