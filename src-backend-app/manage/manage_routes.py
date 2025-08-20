@@ -580,6 +580,7 @@ async def get_organizations(
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
+    website: Optional[str] = Query(None, description="Filter by organization Website (partial match)"),
     org_type: Optional[str] = Query(None, description="Filter by organization type (sponsor, site, cro, smo, provider, kitsa)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
@@ -601,6 +602,7 @@ async def get_organizations(
         user_id     = user_id,
         org_id      = org_id,
         name        = name,
+        website     = website,
         org_type    = org_type,
         page        = page,
         limit       = limit,
@@ -665,43 +667,43 @@ async def get_organization_users(
     
     return await get_org_users_handler(form, db)
 
-@manage_router.post("/add_user/{org_uq_id}")
+@manage_router.post("/add_user/{org_id}")
 async def add_user_to_org(
     user_id: UserID, 
-    org_uq_id: str,
+    org_id: int,
     user_data: AddUserToOrgForm,
     db: DBSession
 ):
     """Add a user to organization - Kitsa Admin Level Management"""
-    user_data.org_uq_id = org_uq_id
+    user_data.org_id = org_id
     user_data.user_id = user_id
     return await add_user_handler(user_data, db)
 
-@manage_router.put("/update_user_role/{org_uq_id}/{target_user_id}")
+@manage_router.put("/update_user_role/{org_id}/{target_user_id}")
 async def update_user_role(
     user_id: UserID, 
-    org_uq_id: str,
+    org_id: int,
     target_user_id: int,
     role_data: UpdateUserRoleForm,
     db: DBSession
 ):
     """Update a user's role in organization - Kitsa Admin Level Management"""
     role_data.user_id = user_id
-    role_data.org_uq_id = org_uq_id
+    role_data.org_id = org_id
     role_data.target_user_id = target_user_id
     return await update_role_handler(role_data, db)
 
-@manage_router.delete("/remove_user/{org_uq_id}/{target_user_id}")
+@manage_router.delete("/remove_user/{org_id}/{target_user_id}")
 async def remove_user_from_org(
     user_id: UserID, 
-    org_uq_id: str,
+    org_id: int,
     target_user_id: int,
     db: DBSession
 ):
     """Remove a user from organization - Kitsa Admin Level Management"""
     removal_data = RemoveUserFromOrgForm(
         user_id=user_id,
-        org_uq_id=org_uq_id,
+        org_id=org_id,
         target_user_id=target_user_id,
     )
     return await remove_user_handler(removal_data, db)
