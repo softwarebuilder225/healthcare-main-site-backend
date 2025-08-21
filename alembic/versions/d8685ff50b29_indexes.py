@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: f2268d647be7
+Revises: df7f510f5272
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = 'f2268d647be7'
+down_revision: Union[str, None] = 'df7f510f5272'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -75,11 +75,59 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_queries_search_context', 'queries', ['search_context'], 'kitsa')
     
     # --------------------------------------------
+    # Indexes for App Store Schema
+    # --------------------------------------------
+    
+    # App List indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'app_list', 'kitsa')
+    
+    # GIN indexes for array fields in app_list
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_app_list_category_gin 
+        ON kitsa.app_list USING GIN (category)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_app_list_type_gin 
+        ON kitsa.app_list USING GIN (type)
+    """)
+    
+   
+    # Organization App Access indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_app_access', 'kitsa')
+    create_index_if_not_exists('idx_org_app_access_app_id', 'org_app_access', ['app_id'], 'kitsa')
+    create_index_if_not_exists('idx_org_app_access_org_id', 'org_app_access', ['org_id'], 'kitsa')
+    create_index_if_not_exists('idx_org_app_access_is_active', 'org_app_access', ['is_active'], 'kitsa')
+    
+    # Composite indexes for organization app queries
+    create_index_if_not_exists('idx_org_app_access_org_active', 'org_app_access', ['org_id', 'is_active'], 'kitsa')
+    create_index_if_not_exists('idx_org_app_access_app_active', 'org_app_access', ['app_id', 'is_active'], 'kitsa')
+    
+    # GIN index for tags array in org_app_access
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_app_access_tags_gin 
+        ON kitsa.org_app_access USING GIN (tags)
+    """)
+    
+    # --------------------------------------------
     # Indexes for Sites Schema
     # --------------------------------------------
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'sites'                          ,'sites')
-    create_indexes_for_unique_constraints(list_uq_idx, 'site_locations'                 ,'sites')
+    # Sites table indexes (updated for new structure)
+    create_indexes_for_unique_constraints(list_uq_idx, 'sites', 'sites')
+    create_index_if_not_exists('idx_sites_is_verified', 'sites', ['is_verified'], 'sites')
+    create_index_if_not_exists('idx_sites_is_active', 'sites', ['is_active'], 'sites')
+    create_index_if_not_exists('idx_sites_is_ehr_connected', 'sites', ['is_ehr_connected'], 'sites')
+    create_index_if_not_exists('idx_sites_is_parent', 'sites', ['is_parent'], 'sites')
+    create_index_if_not_exists('idx_sites_organization_type', 'sites', ['organization_type'], 'sites')
+    create_index_if_not_exists('idx_sites_profile_completion', 'sites', ['profile_completion'], 'sites')
+        
+    # Site Contact table indexes (new table)
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_contact', 'sites')
+    create_index_if_not_exists('idx_site_contact_site_id', 'site_contact', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_contact_website_url', 'site_contact', ['website_url'], 'sites')
+    
+    # Site Locations indexes (existing, kept for completeness)
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_locations', 'sites')
     create_index_if_not_exists('idx_sites_site_locations_site_id', 'site_locations', ['site_id'], 'sites')
 
     create_index_if_not_exists('idx_site_locations_lat_lon'         , 'site_locations'  , ['latitude', 'longitude'] , 'sites')
