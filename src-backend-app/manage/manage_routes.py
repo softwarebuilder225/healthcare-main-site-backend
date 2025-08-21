@@ -41,10 +41,12 @@ from manage.users.handler_get_org_users                                         
 from manage.users.handler_manage_org_users                                              import (
                                                                                             handler_add_user            as add_user_handler     , AddUserToOrgForm,
                                                                                             handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
-                                                                                            handler_remove_user         as remove_user_handler  , RemoveUserFromOrgForm
+                                                                                            handler_remove_user         as remove_org_user_handler  , RemoveUserFromOrgForm
                                                                                         )
 from manage.users.handler_get_user                                                      import handler as get_user_handler
 from manage.users.handler_update_user                                                   import handler as update_user_handler , UpdateUserForm
+from manage.users.handler_remove_user                                                   import handler as remove_user_handler , RemoveUserForm
+from manage.users.handler_check_user_email                                              import handler as check_user_email_handler , CheckUserEmailForm
 
 
 # --------------------------
@@ -693,7 +695,7 @@ async def update_user_role(
     role_data.target_user_id = target_user_id
     return await update_role_handler(role_data, db)
 
-@manage_router.delete("/remove_user/{org_id}/{target_user_id}")
+@manage_router.delete("/remove_org_user/{org_id}/{target_user_id}")
 async def remove_user_from_org(
     user_id: UserID, 
     org_id: int,
@@ -706,7 +708,7 @@ async def remove_user_from_org(
         org_id=org_id,
         target_user_id=target_user_id,
     )
-    return await remove_user_handler(removal_data, db)
+    return await remove_org_user_handler(removal_data, db)
 
 @manage_router.get("/get_user_profile/{target_user_id}")
 async def admin_get_profile(
@@ -731,6 +733,35 @@ async def admin_update_user(
     user_data.target_user_id = target_user_id
     user_data.user_id = user_id
     return await update_user_handler(user_data, db)
+
+@manage_router.delete("/remove_user/{target_user_id}")
+async def admin_remove_user(
+    target_user_id: int,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Admin removal of a user from the system - Kitsa Admin Level
+    SECURITY: Only Kitsa admins can remove users, superadmins can only remove themselves
+    """
+    remove_data = RemoveUserForm(
+        target_user_id=target_user_id,
+        user_id=user_id,
+    )
+    return await remove_user_handler(remove_data, db)
+
+@manage_router.post("/check_user_email", summary="Check if User Email Exists")
+async def check_user_email(
+    email_data: CheckUserEmailForm,
+    db: DBSession
+):
+    """
+    Check if a user email exists in the system.
+    Returns user information if found, otherwise indicates user doesn't exist.
+    
+    - **email**: Email address to check (required)
+    """
+    return await check_user_email_handler(email_data, db)
 
 
 #---------------------------------------------------------
