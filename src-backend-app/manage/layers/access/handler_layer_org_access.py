@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Import the models
-from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
+from common.sqlalchemy_models.operations.map_layers import LayerList, GroupOrgAccess,LayerGroupList
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
@@ -20,8 +20,8 @@ logging.basicConfig(level=logging.INFO)
 
 class AdminUpdateLayerOrgAccess(BaseModel):
     """Layer organisation access update request model"""
-    user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
-    target_layer_id: int = Field(..., description="Layer id to add access to")
+    user_id: int = Field(..., description="User ID making the request - Added by system")
+    target_group_id: int = Field(..., description="Layer group id to add access to")
     target_org_ids: List[int] = Field(..., description="List of organisation ids to add access to", min_items=1)
     model_config = {
         "json_schema_extra": {
@@ -35,7 +35,7 @@ class AdminUpdateLayerOrgAccess(BaseModel):
     
 class AccessUpdateResponse(BaseModel):
     """Response model for organization layer access creation"""
-    layer_id: Optional[int] = Field(None, description="Layer ID")
+    group_id: Optional[int] = Field(None, description="Layer group ID")
     created_org_ids: List[int] = Field(default_factory=list, description="Organisation IDs that were newly created")
     existing_org_ids: List[int] = Field(default_factory=list, description="Organisation IDs that already existed")
     public_org_ids: List[int] = Field(default_factory=list, description="Organisation IDs that are public (no access needed)")
@@ -48,7 +48,7 @@ class AccessUpdateResponse(BaseModel):
 async def handler(form: AdminUpdateLayerOrgAccess, db: DBSession):
     try:
         admin_user_id = form.user_id
-        target_layer_id = form.target_layer_id
+        target_group_id = form.target_group_id
         target_org_ids = set(form.target_org_ids)
 
         # Check permissions
@@ -59,47 +59,50 @@ async def handler(form: AdminUpdateLayerOrgAccess, db: DBSession):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You don't have permission to create layer organisation access. Kitsa admin or superadmin role required."
             )
-
-        # Fetch all layers and existing accesses for the org in one go
-        layers_query = await db.execute(select(LayerList).where(LayerList.id == target_layer_id))
-        layer = layers_query.scalars().first()
-        if not layer:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Layer not found"
+        
+        group = await db.execute(select(LayerGroupList).where(LayerGroupList.id == target_group_id))
+        group = group.scalar_one_or_none()
+        if not group:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Layer group not found"
             )
+        # Fetch all layers and existing accesses for the org in one go
+        layers_query = await db.execute(select(LayerList).where(LayerList.layer_group_id == target_group_id))
+        layers = layers_query.scalars().all()
+
 
         # Fetch all organizations (existing and target) with their layer access status
         # This LEFT JOIN ensures we get all organizations in target_org_ids, 
         # with layer access data where it exists, and NULL where it doesn't
         access_query = await db.execute(
-            select(Organization.id, LayerOrgAccess.layer_id)
+            select(Organization.id, GroupOrgAccess.layer_group_id)
             .select_from(Organization)
             .outerjoin(
-                LayerOrgAccess, 
+                GroupOrgAccess,
                 and_(
-                    LayerOrgAccess.org_id == Organization.id,
-                    LayerOrgAccess.layer_id == target_layer_id
+                    GroupOrgAccess.org_id == Organization.id,
+                    GroupOrgAccess.layer_group_id == target_group_id
                 )
             )
-            .where(or_(Organization.id.in_(target_org_ids), LayerOrgAccess.layer_id == target_layer_id))
+            .where(or_(Organization.id.in_(target_org_ids), GroupOrgAccess.layer_group_id == target_group_id))
         )
         
         existing_accesses = access_query.fetchall()
-        existing_access_org_ids = [access.id for access in existing_accesses if access.layer_id is not None]
+        existing_access_org_ids = [access.id for access in existing_accesses if access.layer_group_id is not None]
         correct_org_ids = [org.id for org in existing_accesses]
         target_org_ids = list(set(target_org_ids).intersection(set(correct_org_ids)))
         
         orgs_access_to_be_deleted = list(set(existing_access_org_ids) - set(target_org_ids))
         orgs_access_to_be_created = list(set(target_org_ids) - set(existing_access_org_ids))
-        
+        invalid_org_ids = list(set(target_org_ids) - set(correct_org_ids))
         if orgs_access_to_be_deleted:
-            delete_stmt = delete(LayerOrgAccess).where(LayerOrgAccess.layer_id == target_layer_id, LayerOrgAccess.org_id.in_(orgs_access_to_be_deleted))
+            delete_stmt = delete(GroupOrgAccess).where(GroupOrgAccess.layer_group_id == target_group_id, GroupOrgAccess.org_id.in_(orgs_access_to_be_deleted))
             await db.execute(delete_stmt)
             await db.commit()
         
         if orgs_access_to_be_created:
-            create_stmt = insert(LayerOrgAccess).values([{"layer_id": target_layer_id, "org_id": org_id} for org_id in orgs_access_to_be_created])
+            create_stmt = insert(GroupOrgAccess).values([{"layer_group_id": target_group_id, "org_id": org_id} for org_id in orgs_access_to_be_created])
             await db.execute(create_stmt)
             await db.commit()
         
@@ -115,10 +118,11 @@ async def handler(form: AdminUpdateLayerOrgAccess, db: DBSession):
         message = ". ".join(message_parts) + "." if message_parts else "No changes made."
 
         return AccessUpdateResponse(
-            layer_id=target_layer_id,
+            layer_id=target_group_id,
             created_org_ids=orgs_access_to_be_created,
             existing_org_ids=existing_access_org_ids,
             deleted_org_ids=orgs_access_to_be_deleted,
+            invalid_org_ids=invalid_org_ids,
             status=ResponseStatus.SUCCESS,
             message=message
         )
@@ -137,8 +141,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AdminUpdateLayerOrgAccess(
-        target_layer_id=2244,
-        target_org_ids=[7]                       # List of orgs that will get the access of the layer, missing org ids access will be deleted
+        user_id=1,
+        target_group_id=1,
+        target_org_ids=[1,4,3]                       # List of orgs that will get the access of the layer, missing org ids access will be deleted
     )
     result = test_handler(handler, request, stage='dev')
     print(result)        

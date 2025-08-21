@@ -27,57 +27,75 @@ def upgrade() -> None:
     # Layer Metadata Data Model
     ##############################################################################
     
-    # Create _layer_list table
-    create_table_safely('_layer_list',
+    create_table_safely('_layer_group_list',
     [
-        sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column('layer_id', sa.String(), nullable=False),
-        sa.Column('name', sa.String(), nullable=False),
-        sa.Column('map_properties', postgresql.JSONB(), nullable=False, server_default='{}'),
-        sa.Column('is_active', sa.Boolean(), nullable=False, default=True),
-        sa.Column('is_public', sa.Boolean(), nullable=False, default=False),
-        sa.Column('l1_id', sa.String(100), nullable=True),
-        sa.Column('l1_name', sa.String(100), nullable=True),
-        sa.Column('l1_v_value', sa.String(255), nullable=True),
-        sa.Column('l1_v_label', sa.String(255), nullable=True),
-        sa.Column('l2_id', sa.String(100), nullable=True),
-        sa.Column('l2_name', sa.String(100), nullable=True),
-        sa.Column('l2_v_value', sa.String(255), nullable=True),
-        sa.Column('l2_v_label', sa.String(255), nullable=True),
-        sa.Column('l3_id', sa.String(100), nullable=True),
-        sa.Column('l3_name', sa.String(100), nullable=True),
-        sa.Column('l3_v_value', sa.String(255), nullable=True),
-        sa.Column('l3_v_label', sa.String(255), nullable=True),
-
-        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('id', sa.Integer(), primary_key=True, autoincrement=True),
+        sa.Column('layer_group_name', sa.String(), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('layer_group_name', name='uq_layer_group_list'),
     ],
         schema='map_layers'
     )
     
+    # Create _layer_list table
+    create_table_safely(
+        '_layer_list',
+        [
+            sa.Column('id', sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column('layer_table_name', sa.String(), nullable=False),
+            sa.Column('layer_group_id', sa.Integer(), nullable=False),
+            sa.Column('name', sa.String(), nullable=False),
+            sa.Column('map_properties', postgresql.JSONB(astext_type=sa.Text()), nullable=False, server_default='{}'),
+            sa.Column('is_active', sa.Boolean(), nullable=False, server_default='true'),
+            sa.Column('is_public', sa.Boolean(), nullable=False, server_default='false'),
+            sa.Column('l1_id', sa.String(100), nullable=True),
+            sa.Column('l1_name', sa.String(100), nullable=True),
+            sa.Column('l1_v_value', sa.String(255), nullable=True),
+            sa.Column('l1_v_label', sa.String(255), nullable=True),
+            sa.Column('l2_id', sa.String(100), nullable=True),
+            sa.Column('l2_name', sa.String(100), nullable=True),
+            sa.Column('l2_v_value', sa.String(255), nullable=True),
+            sa.Column('l2_v_label', sa.String(255), nullable=True),
+            sa.Column('l3_id', sa.String(100), nullable=True),
+            sa.Column('l3_name', sa.String(100), nullable=True),
+            sa.Column('l3_v_value', sa.String(255), nullable=True),
+            sa.Column('l3_v_label', sa.String(255), nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['layer_group_id'], ['map_layers._layer_group_list.id'], name='fk_layer_list_layer_group_id', ondelete='CASCADE'),
+            sa.UniqueConstraint('name', 'l1_v_value', 'l2_v_value', 'l3_v_value', name='uq_layer_list'),
+        ],
+        schema='map_layers'
+    )
+    
+    
     # Create _layer_org_access table
-    create_table_safely('_layer_org_access',
-    [
-        sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column('org_id', sa.Integer(), nullable=False),
-        sa.Column('layer_id', sa.Integer(), nullable=False),
-
-        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('org_id', 'layer_id', name='uq_layer_org_access'),
-        sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['layer_id'], ['map_layers._layer_list.id'], ondelete='CASCADE'),
-    ],
+    # Create _group_org_access table
+    create_table_safely(
+        '_group_org_access',
+        [
+            sa.Column('id', sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column('org_id', sa.Integer(), nullable=False),
+            sa.Column('layer_group_id', sa.Integer(), nullable=False),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], name='fk_group_org_access_org_id', ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['layer_group_id'], ['map_layers._layer_group_list.id'], name='fk_group_org_access_layer_group_id', ondelete='CASCADE'),
+            sa.UniqueConstraint('org_id', 'layer_group_id', name='uq_group_org_access'),
+        ],
         schema='map_layers'
     )
         
@@ -285,5 +303,6 @@ def downgrade() -> None:
     op.drop_table('_ref_us_counties', schema='map_layers')
     op.drop_table('_ref_metadata_value', schema='map_layers')
     op.drop_table('_ref_metadata_column', schema='map_layers')
-    op.drop_table('_layer_org_access', schema='map_layers')
+    op.drop_table('_group_org_access', schema='map_layers')
     op.drop_table('_layer_list', schema='map_layers')
+    op.drop_table('_layer_group_list', schema='map_layers')
