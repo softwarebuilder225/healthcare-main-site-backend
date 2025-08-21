@@ -42,8 +42,6 @@ from curation.coordinates.handler_submit_coordinates_sites    import handler as 
 from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
-# Type aliases
-UserID = Annotated[int, Depends(get_current_user_id)]
 
 curation_router = APIRouter(prefix="/curation", tags=["Site Curation"])
 

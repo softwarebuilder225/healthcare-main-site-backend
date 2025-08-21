@@ -53,10 +53,12 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('kitsa_id', sa.String(16), nullable=False),
         sa.Column('profile_id', sa.String(255), nullable=False),
-        sa.Column('website_url', sa.String(512), nullable=True),
-        sa.Column('phone', sa.String(50), nullable=True),
-        sa.Column('email', sa.String(255), nullable=True),
         sa.Column('organization_type', organization_type, nullable=True),
+        sa.Column('is_verified', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
+        sa.Column('is_ehr_connected', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('is_parent', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('profile_completion', sa.Float(), server_default='0.0', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -66,6 +68,29 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('profile_id', name='uq_sites_profile_id'),
         sa.UniqueConstraint('kitsa_id', name='uq_sites_kitsa_id'),
+    ],
+        schema='sites'
+    )
+
+    # Create site_contact table
+    create_table_safely('site_contact',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('site_id', sa.BigInteger(), nullable=False),
+        sa.Column('website_url', sa.String(512), nullable=True),
+        sa.Column('phone', sa.String(50), nullable=True),
+        sa.Column('email', sa.String(255), nullable=True),
+        sa.Column('primary_contact_info', postgresql.JSONB, server_default='{}'),
+        sa.Column('secondary_contact_info', postgresql.JSONB, server_default='{}'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('site_id', name='uq_sites_site_contact'),
     ],
         schema='sites'
     )
@@ -251,6 +276,7 @@ def downgrade() -> None:
     op.drop_table('site_media', schema='sites')
     op.drop_table('ctgov_site_mappings', schema='sites')
     op.drop_table('site_locations', schema='sites')
+    op.drop_table('site_contact', schema='sites')
     op.drop_table('sites', schema='sites')
     op.drop_table('organization_site_association', schema='sites')
     op.drop_table('register_site_request', schema='sites')
