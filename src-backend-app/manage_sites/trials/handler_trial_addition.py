@@ -32,9 +32,10 @@ async def _validate_id_information(db: DBSession, nct_id: str) -> IdInformation:
     id_info = result.scalar_one_or_none()
     if not id_info:
         logger.warning(f"No ID information found for NCT ID: {nct_id}")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, 
-            detail="ID Information not found"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="ID Information not found",
+            data=None
         )
     logger.info(f"ID information validated for NCT ID: {nct_id}")
     return id_info
@@ -48,9 +49,10 @@ async def _validate_site_information(db: DBSession, site_id: int) -> KitsaSite:
     site_info = result.scalar_one_or_none()
     if not site_info:
         logger.warning(f"No site information found for site ID: {site_id}")
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, 
-            detail="Site Information not found"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="Site Information not found",
+            data=None
         )
     logger.info(f"Site information validated for site ID: {site_id}")
     return site_info
@@ -60,8 +62,12 @@ async def handler(form: AddSiteTrialForm, db: DBSession) -> StandardResponse:
     """Add a trial to a site."""
     try:
         # Validate both ID information and site information
-        await _validate_id_information(db, form.nct_id)
-        await _validate_site_information(db, form.site_id)
+        response = await _validate_id_information(db, form.nct_id)
+        if type(response) is StandardResponse:
+            return response
+        response = await _validate_site_information(db, form.site_id)
+        if type(response) is StandardResponse:
+            return response
         
         # Insert new site trial record
         stmt = insert(SiteDataCtGovTrials).values(
