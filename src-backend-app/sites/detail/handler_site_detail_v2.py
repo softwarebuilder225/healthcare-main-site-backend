@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Import the necessary models
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping, SiteMedia
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping, SiteMedia, KitsaSiteContact
 from common.sqlalchemy_models.sites.site_data import SiteDataAnswerRegistry, SiteDataQuestionRegistry, SiteDataCtGovTrials
 from common.sqlalchemy_models.ctgov_clone import (
     Studies, Facilities, FacilityContacts, FacilityInvestigators,
@@ -109,6 +109,10 @@ class SiteDetailResponse(BaseModel):
     # Site Details
     site_id: int
     profile_id: str
+    is_verified: bool = False
+    is_active: bool = True
+    is_ehr_connected: bool = False
+    profile_completion: float = 0.0
     website_url: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
@@ -159,15 +163,29 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         response = SiteDetailResponse(
             site_id=site.id,
             profile_id=site.profile_id,
-            website_url=site.website_url,
-            phone=site.phone,
-            email=site.email,
+            is_verified=site.is_verified,
+            is_active=site.is_active,
+            is_ehr_connected=site.is_ehr_connected,
+            profile_completion=site.profile_completion,
+            website_url=None,  # Will be populated from contact table
+            phone=None,        # Will be populated from contact table
+            email=None,        # Will be populated from contact table
             site_contacts=[],
             locations=[],
             media=[],
             site_data={},
             clinical_trials=[],
         )
+        
+        # Get contact information from KitsaSiteContact table
+        contact_query = select(KitsaSiteContact).where(KitsaSiteContact.site_id == site.id)
+        contact_result = await db.execute(contact_query)
+        contact = contact_result.scalars().first()
+        
+        if contact:
+            response.website_url = contact.website_url
+            response.phone = contact.phone
+            response.email = contact.email
         
         # 1. Get all site data from SiteDataAnswerRegistry
         site_data_query = (

@@ -8,7 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.manage.claim_register_site import ClaimSiteRequest, RequestSiteStatus
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaSiteContact
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -59,6 +59,10 @@ class SiteInfoResponse(BaseModel):
     """Response model for site information"""
     site_id: int
     profile_id: str
+    is_verified: bool = False
+    is_active: bool = True
+    is_ehr_connected: bool = False
+    profile_completion: float = 0.0
     website_url: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
@@ -144,14 +148,18 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
         sites_info = {}
         
         if site_ids:
-            # Single query with LEFT JOIN to get sites and their locations
+            # Single query with LEFT JOIN to get sites, their contact info, and locations
             sites_locations_query = (
                 select(
                     KitsaSite.id,
                     KitsaSite.profile_id,
-                    KitsaSite.website_url,
-                    KitsaSite.phone,
-                    KitsaSite.email,
+                    KitsaSite.is_verified,
+                    KitsaSite.is_active,
+                    KitsaSite.is_ehr_connected,
+                    KitsaSite.profile_completion,
+                    KitsaSiteContact.website_url,
+                    KitsaSiteContact.phone,
+                    KitsaSiteContact.email,
                     KitsaSiteNameLocation.name.label('location_name'),
                     KitsaSiteNameLocation.address,
                     KitsaSiteNameLocation.address2,
@@ -163,9 +171,8 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                     KitsaSiteNameLocation.longitude,
                     KitsaSiteNameLocation.is_primary
                 )
-                .select_from(
-                    outerjoin(KitsaSite, KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-                )
+                .outerjoin(KitsaSiteContact, KitsaSite.id == KitsaSiteContact.site_id)
+                .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
                 .where(KitsaSite.id.in_(site_ids))
                 .order_by(KitsaSite.id, KitsaSiteNameLocation.is_primary.desc().nullslast())
             )
@@ -183,6 +190,10 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                     sites_info[site_id] = SiteInfoResponse(
                         site_id=site_id,
                         profile_id=row.profile_id,
+                        is_verified=row.is_verified or False,
+                        is_active=row.is_active if row.is_active is not None else True,
+                        is_ehr_connected=row.is_ehr_connected or False,
+                        profile_completion=row.profile_completion or 0.0,
                         website_url=row.website_url,
                         phone=row.phone,
                         email=row.email,
@@ -211,6 +222,10 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
             site_info = sites_info.get(claim_site.site_id, SiteInfoResponse(
                 site_id=claim_site.site_id,
                 profile_id="",
+                is_verified=False,
+                is_active=True,
+                is_ehr_connected=False,
+                profile_completion=0.0,
                 website_url=None,
                 phone=None,
                 email=None,

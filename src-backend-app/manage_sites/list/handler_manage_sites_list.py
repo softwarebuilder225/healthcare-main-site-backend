@@ -1,4 +1,5 @@
 import logging
+import logging
 from typing import Optional, List, Dict, Any
 from fastapi import HTTPException, status
 from sqlalchemy import select, func, or_, and_
@@ -8,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaSiteContact, OrganizationSiteAssociation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.sqlalchemy_models.user.saved_sites import UserSavedSite
 from common.utils.pagination import get_pagination_dict
@@ -162,9 +163,13 @@ async def handler(form: GetOrgSitesForm, db: DBSession):
             KitsaSite.id,
             KitsaSite.kitsa_id,
             KitsaSite.profile_id,
-            KitsaSite.website_url,
-            KitsaSite.phone,
-            KitsaSite.email,
+            KitsaSite.is_verified,
+            KitsaSite.is_active,
+            KitsaSite.is_ehr_connected,
+            KitsaSite.profile_completion,
+            KitsaSiteContact.website_url,
+            KitsaSiteContact.phone,
+            KitsaSiteContact.email,
             KitsaSiteNameLocation.name,
             KitsaSiteNameLocation.address,
             KitsaSiteNameLocation.city,
@@ -192,6 +197,7 @@ async def handler(form: GetOrgSitesForm, db: DBSession):
             .select_from(OrganizationSiteAssociation)
             .join(KitsaSite, OrganizationSiteAssociation.site_id == KitsaSite.id)
             .join(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
+            .outerjoin(KitsaSiteContact, KitsaSite.id == KitsaSiteContact.site_id)
             .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
             .outerjoin(
                 UserSavedSite,
@@ -235,6 +241,10 @@ async def handler(form: GetOrgSitesForm, db: DBSession):
                 "id": site_result.id,
                 "kitsa_id": site_result.kitsa_id,
                 "profile_id": site_result.profile_id,
+                "is_verified": site_result.is_verified,
+                "is_active": site_result.is_active,
+                "is_ehr_connected": site_result.is_ehr_connected,
+                "profile_completion": site_result.profile_completion,
                 "website_url": site_result.website_url,
                 "phone": site_result.phone,
                 "email": site_result.email,
