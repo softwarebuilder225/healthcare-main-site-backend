@@ -57,7 +57,7 @@ class L1Level(BaseModel):
 
 class LayerInfo(BaseModel):
     """Layer information with hierarchy"""
-    layer_id: str
+    layer_id: int
     name: str
     is_public: bool
     l1_levels: Optional[List[L1Level]] = None
@@ -78,12 +78,12 @@ def _build_hierarchy(layers) -> LayersHierarchyResponse:
     
     # Group by: layer_id -> is_public -> l1 -> l2 -> l3
     for layer in layers:
-        layer_key = layer.layer_id
+        layer_key = layer.id
         is_public_key = layer.is_public
         
         # Store complete layer info at the layer level
         layer_groups[layer_key][is_public_key]["_layer_meta"] = {
-            "layer_id": layer.layer_id,
+            "layer_id": layer.id,
             "name": layer.name,
             "is_public": layer.is_public
         }
@@ -261,6 +261,6 @@ async def handler(form: LayersListForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
-    request = LayersListForm(active_org_id=1)
+    request = LayersListForm(active_org_id=7)
     result = test_handler(handler, request, stage='dev')
     print(result)
