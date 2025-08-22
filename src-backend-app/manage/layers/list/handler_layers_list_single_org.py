@@ -10,7 +10,7 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 
 # Import the models
-from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
+from common.sqlalchemy_models.operations.map_layers import LayerList, GroupOrgAccess, LayerGroupList
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
@@ -83,8 +83,12 @@ def _fetch_private_layers_query(org_id: int):
     Build a SQLAlchemy query to fetch private layers with optional organization filter.
     If org_id is provided, it will only return layers that the organization has access to.
     """
-    # Subquery: get all layer IDs that the org has access to
-    org_layer_subq = select(LayerOrgAccess.layer_id).where(LayerOrgAccess.org_id == org_id).subquery()
+    # Subquery: get all layer IDs that the org has access to through group access
+    org_layer_subq = select(LayerList.id).join(
+        LayerGroupList, LayerList.layer_group_id == LayerGroupList.id
+    ).join(
+        GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id
+    ).where(GroupOrgAccess.org_id == org_id).subquery()
 
     # Main query: fetch all layers, and annotate is_added = True if layer is in org_layer_subq, else False
     base_query = select(

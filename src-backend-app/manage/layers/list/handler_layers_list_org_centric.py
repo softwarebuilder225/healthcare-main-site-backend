@@ -10,7 +10,7 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 
 # Import the models
-from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
+from common.sqlalchemy_models.operations.map_layers import LayerList, GroupOrgAccess, LayerGroupList
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
@@ -90,11 +90,13 @@ def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
     if filters and filters.get('org_id'):
         # If org_id filter is specified, get layers that have access for that org
         base_query = select(LayerList.id).join(
-            LayerOrgAccess, LayerList.id == LayerOrgAccess.layer_id
+            LayerGroupList, LayerList.layer_group_id == LayerGroupList.id
+        ).join(
+            GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id
         ).where(
             and_(
                 LayerList.is_active == True,
-                LayerOrgAccess.org_id == filters['org_id']
+                GroupOrgAccess.org_id == filters['org_id']
             )
         )
     else:
@@ -234,16 +236,18 @@ async def handler(form: AdminFetchOrgLayers, db: DBSession):
         # This query gets ALL organizations for the filtered layers (not just the filtered org)
         stmt = select(
             LayerList,
-            LayerOrgAccess.org_id,
+            GroupOrgAccess.org_id,
             Organization.org_uq_id,
             Organization.name.label('org_name'),
             Organization.org_type
         ).select_from(
             LayerList
         ).join(
-            LayerOrgAccess, LayerList.id == LayerOrgAccess.layer_id, isouter=True
+            LayerGroupList, LayerList.layer_group_id == LayerGroupList.id, isouter=True
         ).join(
-            Organization, LayerOrgAccess.org_id == Organization.id, isouter=True
+            GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id, isouter=True
+        ).join(
+            Organization, GroupOrgAccess.org_id == Organization.id, isouter=True
         ).where(
             LayerList.id.in_(filtered_layer_ids)
         ).order_by(sort_column)

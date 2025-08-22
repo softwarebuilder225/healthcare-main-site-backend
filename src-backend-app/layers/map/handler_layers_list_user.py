@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Import the models
-from common.sqlalchemy_models.operations.map_layers import LayerList, LayerOrgAccess
+from common.sqlalchemy_models.operations.map_layers import LayerList, GroupOrgAccess, LayerGroupList
 from common.sqlalchemy_models.user.org import OrganizationMember
 
 logger = logging.getLogger(__name__)
@@ -215,15 +215,17 @@ async def handler(form: LayersListForm, db: DBSession):
             )
             logger.info("Returning public layers only")
         else:
-            # User with org - use JOIN for better performance
+            # User with org - use JOIN for better performance through layer groups
             query = select(LayerList).outerjoin(
-                LayerOrgAccess, LayerList.id == LayerOrgAccess.layer_id
+                LayerGroupList, LayerList.layer_group_id == LayerGroupList.id
+            ).outerjoin(
+                GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id
             ).where(
                 and_(
                     LayerList.is_active == True,
                     or_(
                         LayerList.is_public == True,
-                        LayerOrgAccess.org_id == form.active_org_id
+                        GroupOrgAccess.org_id == form.active_org_id
                     )
                 )
             ).distinct()
