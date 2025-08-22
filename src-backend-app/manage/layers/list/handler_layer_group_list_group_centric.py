@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class AdminFetchOrgLayers(BaseModel):
-    """Fetch organization layers request model"""
+class AdminFetchOrgGroups(BaseModel):    
+    """Fetch organization groups request model"""
     user_id: int = Field(..., description="User ID making the request - Added by system")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
-    filters: Optional[Dict[str, Any]] = Field(None, description="Filters to apply to the layer list")
+    filters: Optional[Dict[str, Any]] = Field(None, description="Filters to apply to the group list")
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -35,8 +35,8 @@ class AdminFetchOrgLayers(BaseModel):
                     "sort_dir": "asc"
                 },
                 "filters": {
-                    "org_id": 15,
-                    "is_public": True
+                    "group_id": 1,
+                    "org_id_list" : []
                 }
             }
         }
@@ -51,97 +51,63 @@ class OrganizationInfo(BaseModel):
     org_type: Optional[str] = None
 
 
-class LayerWithOrgsResponse(BaseModel):
-    """Response model for a single layer with its organizations"""
-    id: int
-    layer_id: str
-    name: str
-    is_active: bool
-    is_public: bool
-    l1_id: Optional[str] = None
-    l1_name: Optional[str] = None
-    l1_v_value: Optional[str] = None
-    l1_v_label: Optional[str] = None
-    l2_id: Optional[str] = None
-    l2_name: Optional[str] = None
-    l2_v_value: Optional[str] = None
-    l2_v_label: Optional[str] = None
-    l3_id: Optional[str] = None
-    l3_name: Optional[str] = None
-    l3_v_value: Optional[str] = None
-    l3_v_label: Optional[str] = None
+class GroupWithOrgsResponse(BaseModel):
+    """Response model for a single group with its organizations"""
+    group_id: int
+    layer_group_name: str
     organizations: List[OrganizationInfo] = []
     organization_count: int = 0
 
 
-class AdminLayersListResponse(BaseModel):
+class AdminGroupsListResponse(BaseModel):
     """Complete response model for admin layers list"""
-    layers: List[LayerWithOrgsResponse]
+    groups: List[GroupWithOrgsResponse]
     pagination: Dict[str, Any]
     filters: Optional[Dict[str, Any]] = None
 
 
 def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
-    """Build the base filtered query for layers"""
+    """Build the base filtered query for groups"""
     
-    # Start with base query for layers
-    if filters and filters.get('org_id'):
-        # If org_id filter is specified, get layers that have access for that org
-        # Join through layer group to get group-based access
-        base_query = select(LayerList.id).join(
-            LayerGroupList, LayerList.layer_group_id == LayerGroupList.id
-        ).join(
-            GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id
-        ).where(
-            and_(
-                LayerList.is_active == True,
-                GroupOrgAccess.org_id == filters['org_id']
-            )
-        )
-    else:
-        # Otherwise get all active layers
-        base_query = select(LayerList.id).where(LayerList.is_active == True)
+    base_query = select(LayerGroupList.id, LayerGroupList.layer_group_name)
     
-    # Apply additional filters if specified
+    # Start with base query for groups
     if filters:
-        if 'is_public' in filters:
-            base_query = base_query.where(LayerList.is_public == filters['is_public'])
-        if 'layer_id' in filters:
-            base_query = base_query.where(LayerList.layer_id == filters['layer_id'])
-    
+        base_query = base_query.join(
+            GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id
+        )
+        
+        if filters.get('group_id'):
+            
+            condition = GroupOrgAccess.layer_group_id == filters['group_id']
+            
+            base_query = base_query.where(condition)
+            
+            
+        if filters.get('org_id_list'):
+            
+            condition = GroupOrgAccess.org_id.in_(filters['org_id_list'])
+            base_query = base_query.where(condition)
+
+
     return base_query
 
 
-async def _format_layers_response(layers, pagination_dict, filters) -> AdminLayersListResponse:
+async def _format_groups_response(groups, pagination_dict, filters) -> AdminGroupsListResponse:
     
     # Group organizations by layer using defaultdict
-    layer_orgs_dict = defaultdict(list)
-    layers_dict = {}
+    group_orgs_dict = defaultdict(list)
+    groups_dict = {}
     
     # First pass: collect unique layers and group organizations by layer
-    for row in layers:
-        layer_id = row.id
+    for row in groups:
+        group_id = row.id
         
         # Store layer info (only once per layer)
-        if layer_id not in layers_dict:
-            layers_dict[layer_id] = {
-                'id': row.id,
-                'layer_id': row.layer_id,
-                'name': row.name,
-                'is_active': row.is_active,
-                'is_public': row.is_public,
-                'l1_id': row.l1_id,
-                'l1_name': row.l1_name,
-                'l1_v_value': row.l1_v_value,
-                'l1_v_label': row.l1_v_label,
-                'l2_id': row.l2_id,
-                'l2_name': row.l2_name,
-                'l2_v_value': row.l2_v_value,
-                'l2_v_label': row.l2_v_label,
-                'l3_id': row.l3_id,
-                'l3_name': row.l3_name,
-                'l3_v_value': row.l3_v_value,
-                'l3_v_label': row.l3_v_label,
+        if group_id not in groups_dict:
+            groups_dict[group_id] = {
+                'group_id': row.id,
+                'layer_group_name': row.layer_group_name,
             }
         
         # Add organization info if it exists
@@ -152,34 +118,34 @@ async def _format_layers_response(layers, pagination_dict, filters) -> AdminLaye
                 name=row.org_name,
                 org_type=row.org_type
             )
-            layer_orgs_dict[layer_id].append(org_info)
+            group_orgs_dict[group_id].append(org_info)
     
     # Second pass: create LayerWithOrgsResponse objects
-    layer_responses = []
+    group_responses = []
     
-    for layer_id, layer_data in layers_dict.items():
-        organizations = layer_orgs_dict[layer_id]
+    for group_id, group_data in groups_dict.items():
+        organizations = group_orgs_dict[group_id]
         
-        layer_response = LayerWithOrgsResponse(
-            **layer_data,
+        group_response = GroupWithOrgsResponse(
+            **group_data,
             organizations=organizations,
             organization_count=len(organizations)
         )
         
-        layer_responses.append(layer_response)
+        group_responses.append(group_response)
         
     
     # Sort layers by name for consistent output
-    layer_responses.sort(key=lambda x: x.name)
+    group_responses.sort(key=lambda x: x.layer_group_name)
     
-    return AdminLayersListResponse(
-        layers=layer_responses,
+    return AdminGroupsListResponse(
+        groups=group_responses,
         pagination=pagination_dict,
         filters=filters
     )
 
 
-async def handler(form: AdminFetchOrgLayers, db: DBSession):
+async def handler(form: AdminFetchOrgGroups, db: DBSession):
     try:
         admin_user_id = form.user_id
 
@@ -204,27 +170,25 @@ async def handler(form: AdminFetchOrgLayers, db: DBSession):
         # Build the filtered query (this contains all filter logic in one place)
         filtered_query = _build_filtered_query(filters)
         
-        # Count total layers from the filtered query
+        # Count total groups from the filtered query
         count_query = select(func.count(func.distinct(filtered_query.subquery().c.id)))
         count_result = await db.execute(count_query)
-        total_layers = count_result.scalar() or 0
+        total_groups = count_result.scalar() or 0
         
         # Get pagination metadata
         pagination_dict = get_pagination_dict(
-            total_count=total_layers,
+            total_count=total_groups,
             page=page,
             limit=limit
         )
 
         # Determine sort column
         if sort_by == "name":
-            sort_column = LayerList.name
-        elif sort_by == "layer_id":
-            sort_column = LayerList.layer_id
-        elif sort_by == "is_public":
-            sort_column = LayerList.is_public
+            sort_column = LayerGroupList.layer_group_name
+        elif sort_by == "group_id":
+            sort_column = LayerGroupList.id
         else:
-            sort_column = LayerList.name  # default sort
+            sort_column = LayerGroupList.layer_group_name  # default sort
         
         # Apply sort direction
         if sort_dir.lower() == "desc":
@@ -233,88 +197,72 @@ async def handler(form: AdminFetchOrgLayers, db: DBSession):
         # Get filtered layer IDs with pagination
         paginated_query = filtered_query.order_by(sort_column).offset(page * limit).limit(limit)
         paginated_result = await db.execute(paginated_query)
-        filtered_layer_ids = [row[0] for row in paginated_result.all()]
+        filtered_group_ids = [row[0] for row in paginated_result.all()]
         
-        if not filtered_layer_ids:
+        if not filtered_group_ids:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message="No layers found matching the filters.",
-                data=AdminLayersListResponse(
-                    layers=[],
+                message="No groups found matching the filters.",
+                data=AdminGroupsListResponse(
+                    groups=[],
                     pagination=pagination_dict,
                     filters=filters
                 ).model_dump()
             )
 
-        # Now get all organization access data for these specific layers
-        # This query gets ALL organizations for the filtered layers (not just the filtered org)
+        # Now get all organization access data for these specific Groups
+        # This query gets ALL organizations for the filtered groups (not just the filtered orgs)
         stmt = select(
-            LayerList,
+            LayerGroupList,
             GroupOrgAccess.org_id,
             Organization.org_uq_id,
             Organization.name.label('org_name'),
             Organization.org_type
         ).select_from(
-            LayerList
-        ).join(
-            LayerGroupList, LayerList.layer_group_id == LayerGroupList.id, isouter=True
+            LayerGroupList
         ).join(
             GroupOrgAccess, LayerGroupList.id == GroupOrgAccess.layer_group_id, isouter=True
         ).join(
             Organization, GroupOrgAccess.org_id == Organization.id, isouter=True
         ).where(
-            LayerList.id.in_(filtered_layer_ids)
+            LayerGroupList.id.in_(filtered_group_ids)
         ).order_by(sort_column)
         
         result = await db.execute(stmt)
         rows = result.all()
         
         # Convert rows to the expected format for _format_layers_response
-        layers = []
-        for layer_list, org_id, org_uq_id, org_name, org_type in rows:
+        groups = []
+        for group_list, org_id, org_uq_id, org_name, org_type in rows:
             
             # Create a combined object with all the layer attributes plus org info
-            layer_with_org = type('LayerWithOrg', (), {
-                'id': layer_list.id,
-                'layer_id': layer_list.layer_id,
-                'name': layer_list.name,
-                'is_active': layer_list.is_active,
-                'is_public': layer_list.is_public,
-                'l1_id': layer_list.l1_id,
-                'l1_name': layer_list.l1_name,
-                'l1_v_value': layer_list.l1_v_value,
-                'l1_v_label': layer_list.l1_v_label,
-                'l2_id': layer_list.l2_id,
-                'l2_name': layer_list.l2_name,
-                'l2_v_value': layer_list.l2_v_value,
-                'l2_v_label': layer_list.l2_v_label,
-                'l3_id': layer_list.l3_id,
-                'l3_name': layer_list.l3_name,
-                'l3_v_value': layer_list.l3_v_value,
-                'l3_v_label': layer_list.l3_v_label,
+            group_with_org = type('GroupWithOrg', (), {
+                'id': group_list.id,
+                'group_id': group_list.id,
+                'layer_group_name': group_list.layer_group_name,
                 'org_id': org_id,
                 'org_uq_id': org_uq_id,
                 'org_name': org_name,
                 'org_type': org_type
             })()
             
-            layers.append(layer_with_org)
+            groups.append(group_with_org)
         
         # Format the response
-        response = await _format_layers_response(layers, pagination_dict, filters)
+        response = await _format_groups_response(groups, pagination_dict, filters)
 
         # Return clean JSON response using model_dump()
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Layers retrieved successfully",
+            message="Groups retrieved successfully",
             data=response.model_dump()
         )
         
     except Exception as e:
-        logger.error(f"Error getting layers list: {str(e)}")
+        logger.error(f"Error getting groups list: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving layers: {str(e)}",
+            message=f"Error retrieving groups: {str(e)}",
             data=None
         )
 
@@ -323,7 +271,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     # Test with org_id filter
-    request = AdminFetchOrgLayers(
+    request = AdminFetchOrgGroups(
         user_id=1,
         pagination={
             "page": 0,
@@ -332,9 +280,9 @@ if __name__ == "__main__":
             "sort_dir": "asc"
         },
         filters={
-            # "org_id": 1,  # Only show layers that organization 1 has access to
-            "layer_id": "layer123", 
-            "is_public": True  # Only show private layers
+            # Only show Organizations that have access to the specified group
+            "group_id": 3,
+            "org_id_list" : [1,2,3]
         }
     )
     result = test_handler(handler, request, stage='dev')
