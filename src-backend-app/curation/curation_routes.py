@@ -56,6 +56,11 @@ from curation.coordinates.handler_no_approve_coordinates_sites import handler as
 from curation.org_association.handler_add_org_site_association    import handler as handler_add_org_site_association, AddOrganisationAssociationForm
 from curation.org_association.handler_remove_org_site_association import handler as handler_remove_org_site_association, RemoveOrganisationAssociationForm
 
+#--------------------------
+# Site Tags and Notes handlers
+#--------------------------
+from curation.list_master.handler_site_tag_notes import handler as handler_site_tag_notes, SiteTagsNotesRequest
+
 
 curation_router = APIRouter()
 
@@ -179,7 +184,49 @@ async def get_site_curation_history(
 # SITE UPDATION ROUTES
 #=========================
 
-# @curation_router.post("/update/tags_notes", summary="Sites Tags and Notes Update")
+@curation_router.post("/update/tags_notes", summary="Sites Tags and Notes Update")
+async def update_site_tags_notes(
+    form_data: SiteTagsNotesRequest,
+    db: DBSession
+):
+    """
+    Update tags and/or notes for a site in a single operation.
+    
+    **Flexible Updates:**
+    - Update only tags by providing just the `tags` field
+    - Update only notes by providing just the `notes` field  
+    - Update both by providing both fields
+
+
+    **Example Requests:**
+    
+    Update both tags and notes:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "tags": ["cardiology", "oncology", "research"],
+        "notes": "Updated based on latest site verification"
+    }
+    ```
+    
+    Update only tags:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F", 
+        "tags": ["emergency_medicine", "trauma"]
+    }
+    ```
+    
+    Update only notes:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "notes": "Site verified and approved for clinical trials"
+    }
+    ```
+    """
+    
+    return await handler_site_tag_notes(form_data, db)
 
 
 # @curation_router.post("/update/org_association", summary="Sites Org Association Update")
