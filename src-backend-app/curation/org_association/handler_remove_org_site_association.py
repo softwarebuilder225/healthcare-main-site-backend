@@ -1,8 +1,7 @@
 import logging
 from pydantic import BaseModel, Field
 from typing import List
-from sqlalchemy import  delete, select, update, and_
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import  delete, and_
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -71,7 +70,8 @@ if __name__ == "__main__":
     
     request = RemoveOrganisationAssociationForm(
         org_id=1,
-        site_id=5
+        site_id=5,
+        user_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

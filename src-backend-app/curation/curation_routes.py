@@ -50,6 +50,12 @@ from curation.coordinates.handler_submit_coordinates_sites    import handler as 
 from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
+#--------------------------
+# Site Organisation handlers
+#--------------------------
+from curation.org_association.handler_add_org_site_association    import handler as handler_add_org_site_association, AddOrganisationAssociationForm
+from curation.org_association.handler_remove_org_site_association import handler as handler_remove_org_site_association, RemoveOrganisationAssociationForm
+
 
 curation_router = APIRouter()
 
@@ -545,3 +551,38 @@ async def update_site_coordinates_immediate(
     """
     form_data.user_id = user_id
     return await handler_no_approve_coordinates_sites(form_data, db)
+
+
+#=========================
+# ORGANISATION ASSOCIATIONS
+#=========================
+
+@curation_router.post("/add-org-association", summary="Add Organisation-Site Association")
+async def add_organisation_site_association(
+    form_data: AddOrganisationAssociationForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Add a new association between an organisation and a site.
+    
+    - **organisation_id**: The ID of the organisation
+    - **site_id**: The ID of the site
+    """
+    form_data.user_id = user_id
+    return await handler_add_org_site_association(form_data, db)
+
+@curation_router.post("/remove-org-association", summary="Remove Organisation-Site Association")
+async def remove_organisation_site_association(
+    form_data: RemoveOrganisationAssociationForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Remove an existing association between an organisation and a site.
+
+    - **organisation_id**: The ID of the organisation
+    - **site_id**: The ID of the site
+    """
+    form_data.user_id = user_id
+    return await handler_remove_org_site_association(form_data, db)
