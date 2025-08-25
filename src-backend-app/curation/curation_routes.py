@@ -14,6 +14,14 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 
 # Import handlers
 
+
+#-------------------------------------------
+# Site Operations Handlers - List / Update
+#-------------------------------------------
+from curation.list.handler_list_all_sites import handler as handler_list_all_sites, ListAllSitesForm
+
+
+
 #--------------------------
 # Site Deletion handlers
 #--------------------------
@@ -42,28 +50,146 @@ from curation.coordinates.handler_submit_coordinates_sites    import handler as 
 from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
-#--------------------------
-# Site Notes and Tags handlers
-#--------------------------
-from curation.list_master.handler_site_notes           import handler as handler_site_notes, SiteNotesRequest
-from curation.list_master.handler_site_tags            import handler as handler_site_tags, SiteTagsRequest
+
+curation_router = APIRouter()
 
 
-#--------------------------
-# Site is_ehr_connected and is_verified handlers
-#--------------------------
+#=========================
+# MAIN ROUTES
+#=========================
 
-from curation.list_master.handler_site_is_ehr_connected      import handler as handler_site_is_ehr_connected, SiteIsEhrConnectedRequest
-from curation.list_master.handler_site_is_verified           import handler as handler_site_is_verified, SiteIsVerifiedRequest
+@curation_router.get("/list", summary="List All Sites")
+async def list_master_sites(
+    db: DBSession,
+    action_type: Optional[str] = Query(None, description="Filter by action type (CREATED, UPDATED, etc.)"),
+    
+    # Site Curation Master filters
+    tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)"),
+    notes: Optional[str] = Query(None, description="Filter by notes (ilike)"),
+    
+    # Site-specific filters
+    site_name: Optional[str] = Query(None, description="Filter by site name (ilike)"),
+    state: Optional[str] = Query(None, description="Filter by state"),
+    city: Optional[str] = Query(None, description="Filter by city"),
+    zip: Optional[str] = Query(None, description="Filter by zip code"),
+    country: Optional[str] = Query(None, description="Filter by country"),
+    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
+    site_id: Optional[int] = Query(None, description="Filter by specific site ID"),
+    kitsa_id: Optional[str] = Query(None, description="Filter by specific Kitsa ID"),
+    profile_id: Optional[str] = Query(None, description="Filter by specific profile ID"),
+    is_verified: Optional[bool] = Query(None, description="Filter by verification status"),
+    is_ehr_connected: Optional[bool] = Query(None, description="Filter by EHR connection status"),
+    is_parent: Optional[bool] = Query(None, description="Filter by parent site status"),
+    
+    # Pagination
+    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of results per page")
+):
+    """
+    Get a paginated list of curation master records with comprehensive filtering options.
+    
+    **Curation Master Filters:**
+    - **action_type**: Filter by action type (CREATED, UPDATED, DELETED, MERGED)
+    - **tags**: Filter by tags (finds records containing any of these tags)
+    - **notes**: Filter by notes (partial match, case-insensitive)
+    
+    **Site-specific Filters:**
+    - **site_name**: Filter by site name (partial match, case-insensitive)
+    - **state**: Filter by state (exact match)
+    - **city**: Filter by city (exact match)
+    - **zip**: Filter by zip code (exact match)
+    - **country**: Filter by country (exact match)
+    - **org_id**: Filter by organization ID
+    - **site_id**: Filter by specific site ID
+    - **kitsa_id**: Filter by specific Kitsa ID
+    - **profile_id**: Filter by specific profile ID
+    - **is_verified**: Filter by verification status
+    - **is_ehr_connected**: Filter by EHR connection status
+    - **is_parent**: Filter by parent site status
+    
+    **Pagination:**
+    - **page**: Page number (0-indexed) - Default: 0
+    - **limit**: Number of results per page (1-100) - Default: 20
+    
+    Example requests:
+    ```
+    GET /curation/list?action_type=CREATED&site_name=Mayo&page=0&limit=20
+    GET /curation/list?tags=cardiology&tags=oncology&state=CA&is_verified=true
+    GET /curation/list?kitsa_id=KS-12345678
+    ```
+    """
+    # Create the form object with the request parameters
+    form = ListAllSitesForm(
+        action_type=action_type,
+        tags=tags,
+        notes=notes,
+        site_name=site_name,
+        state=state,
+        city=city,
+        zip=zip,
+        country=country,
+        org_id=org_id,
+        site_id=site_id,
+        kitsa_id=kitsa_id,
+        profile_id=profile_id,
+        is_verified=is_verified,
+        is_ehr_connected=is_ehr_connected,
+        is_parent=is_parent,
+        page=page,
+        limit=limit
+    )
+    
+    return await handler_list_all_sites(form, db)
 
 
-curation_router = APIRouter(prefix="/curation", tags=["Site Curation"])
+@curation_router.get("/list_pending", summary="Get Pending Curation Items")
+async def get_pending_curation_items(
+    db: DBSession,
+    curation_type: Optional[str] = Query(None, description="Filter by curation type (delete, rename, location, coordinates)")
+):
+    """
+    Get all pending curation items that need approval.
+    
+    - **curation_type**: Optional filter for specific curation types
+    """
+    # This would be implemented to return pending items
+    pass
+
+
+@curation_router.get("/history/{kitsa_id}", summary="Get Curation History for Site")
+async def get_site_curation_history(
+    db: DBSession,
+    kitsa_id: str = Path(..., description="Kitsa ID of the site")
+):
+    """
+    Get the complete curation history for a specific site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    """
+    # This would be implemented to return curation history
+    pass
+
+#=========================
+# SITE UPDATION ROUTES
+#=========================
+
+# @curation_router.post("/update/tags_notes", summary="Sites Tags and Notes Update")
+
+
+# @curation_router.post("/update/org_association", summary="Sites Org Association Update")
+
+
+# @curation_router.post("/update/batch", summary="Update Site Is Verified / Is EHR Connected Batch")
+
+
+# @curation_router.post("/update/google_maps_info", summary="Update Site Google Maps Info")
+
 
 #=========================
 # DELETION ROUTES
 #=========================
 
-@curation_router.post("/sites/submit-delete", summary="Submit Sites for Deletion Review")
+@curation_router.post("/submit-delete", summary="Submit Sites for Deletion Review")
 async def submit_sites_for_deletion(
     form_data: SubmitDeleteSitesForm,
     user_id: UserID,
@@ -88,7 +214,7 @@ async def submit_sites_for_deletion(
     return await handler_submit_delete_sites(form_data, db)
 
 
-@curation_router.post("/sites/approve-delete", summary="Approve Site Deletions")
+@curation_router.post("/approve-delete", summary="Approve Site Deletions")
 async def approve_site_deletions(
     form_data: ApproveDeleteSitesForm,
     user_id: UserID,
@@ -111,7 +237,7 @@ async def approve_site_deletions(
     return await handler_approve_delete_sites(form_data, db)
 
 
-@curation_router.post("/sites/delete-immediate", summary="Delete Sites Immediately (No Approval)")
+@curation_router.post("/delete-immediate", summary="Delete Sites Immediately (No Approval)")
 async def delete_sites_immediate(
     form_data: NoApproveDeleteSitesForm,
     user_id: UserID,
@@ -140,7 +266,7 @@ async def delete_sites_immediate(
 # RENAME ROUTES
 #=========================
 
-@curation_router.post("/sites/submit-rename", summary="Submit Sites for Rename Review")
+@curation_router.post("/submit-rename", summary="Submit Sites for Rename Review")
 async def submit_sites_for_rename(
     form_data: SubmitRenameSitesForm,
     user_id: UserID,
@@ -168,7 +294,7 @@ async def submit_sites_for_rename(
     return await handler_submit_rename_sites(form_data, db)
 
 
-@curation_router.post("/sites/approve-rename", summary="Approve Site Renames")
+@curation_router.post("/approve-rename", summary="Approve Site Renames")
 async def approve_site_renames(
     form_data: ApproveRenameSitesForm,
     user_id: UserID,
@@ -191,7 +317,7 @@ async def approve_site_renames(
     return await handler_approve_rename_sites(form_data, db)
 
 
-@curation_router.post("/sites/rename-immediate", summary="Rename Sites Immediately (No Approval)")
+@curation_router.post("/rename-immediate", summary="Rename Sites Immediately (No Approval)")
 async def rename_sites_immediate(
     form_data: NoApproveRenameSitesForm,
     user_id: UserID,
@@ -223,7 +349,7 @@ async def rename_sites_immediate(
 # LOCATION ROUTES
 #=========================
 
-@curation_router.post("/sites/submit-location", summary="Submit Sites for Location Update Review")
+@curation_router.post("/submit-location", summary="Submit Sites for Location Update Review")
 async def submit_sites_for_location_update(
     form_data: SubmitLocationSitesForm,
     user_id: UserID,
@@ -266,7 +392,7 @@ async def submit_sites_for_location_update(
     return await handler_submit_location_sites(form_data, db)
 
 
-@curation_router.post("/sites/approve-location", summary="Approve Site Location Updates")
+@curation_router.post("/approve-location", summary="Approve Site Location Updates")
 async def approve_site_location_updates(
     form_data: ApproveLocationSitesForm,
     user_id: UserID,
@@ -289,7 +415,7 @@ async def approve_site_location_updates(
     return await handler_approve_location_sites(form_data, db)
 
 
-@curation_router.post("/sites/location-immediate", summary="Update Site Locations Immediately (No Approval)")
+@curation_router.post("/location-immediate", summary="Update Site Locations Immediately (No Approval)")
 async def update_site_locations_immediate(
     form_data: NoApproveLocationSitesForm,
     user_id: UserID,
@@ -328,7 +454,7 @@ async def update_site_locations_immediate(
 # COORDINATES ROUTES
 #=========================
 
-@curation_router.post("/sites/submit-coordinates", summary="Submit Sites for Coordinates Update Review")
+@curation_router.post("/submit-coordinates", summary="Submit Sites for Coordinates Update Review")
 async def submit_sites_for_coordinates_update(
     form_data: SubmitCoordinatesSitesForm,
     user_id: UserID,
@@ -366,7 +492,7 @@ async def submit_sites_for_coordinates_update(
     return await handler_submit_coordinates_sites(form_data, db)
 
 
-@curation_router.post("/sites/approve-coordinates", summary="Approve Site Coordinates Updates")
+@curation_router.post("/approve-coordinates", summary="Approve Site Coordinates Updates")
 async def approve_site_coordinates_updates(
     form_data: ApproveCoordinatesSitesForm,
     user_id: UserID,
@@ -389,7 +515,7 @@ async def approve_site_coordinates_updates(
     return await handler_approve_coordinates_sites(form_data, db)
 
 
-@curation_router.post("/sites/coordinates-immediate", summary="Update Site Coordinates Immediately (No Approval)")
+@curation_router.post("/coordinates-immediate", summary="Update Site Coordinates Immediately (No Approval)")
 async def update_site_coordinates_immediate(
     form_data: NoApproveCoordinatesSitesForm,
     user_id: UserID,
@@ -419,129 +545,3 @@ async def update_site_coordinates_immediate(
     """
     form_data.user_id = user_id
     return await handler_no_approve_coordinates_sites(form_data, db)
-
-
-#=========================
-# UTILITY ROUTES
-#=========================
-
-@curation_router.get("/sites/pending", summary="Get Pending Curation Items")
-async def get_pending_curation_items(
-    db: DBSession,
-    curation_type: Optional[str] = Query(None, description="Filter by curation type (delete, rename, location, coordinates)")
-):
-    """
-    Get all pending curation items that need approval.
-    
-    - **curation_type**: Optional filter for specific curation types
-    """
-    # This would be implemented to return pending items
-    pass
-
-
-@curation_router.get("/sites/history/{kitsa_id}", summary="Get Curation History for Site")
-async def get_site_curation_history(
-    db: DBSession,
-    kitsa_id: str = Path(..., description="Kitsa ID of the site")
-):
-    """
-    Get the complete curation history for a specific site.
-    
-    - **kitsa_id**: The Kitsa ID of the site
-    """
-    # This would be implemented to return curation history
-    pass
-
-
-#=========================
-# SITE NOTES AND TAGS ROUTES
-#=========================
-
-@curation_router.post("/sites/update-notes", summary="Update Site Notes")
-async def update_site_notes(
-    form_data: SiteNotesRequest,
-    db: DBSession
-):
-    """
-    Update the notes for a site.
-    
-    - **kitsa_id**: The Kitsa ID of the site
-    - **notes**: The notes to update
-    
-    Example request:
-    ```json
-    {
-        "kitsa_id": "KS-12345678",
-        "notes": "This is a test note"
-    }
-    ```
-    """
-    return await handler_site_notes(form_data, db)
-
-
-@curation_router.post("/sites/update-tags", summary="Update Site Tags")
-async def update_site_tags(
-    form_data: SiteTagsRequest,
-    db: DBSession
-):
-    """
-    Update the tags for a site.
-    
-    - **kitsa_id**: The Kitsa ID of the site
-    - **tags**: The tags to update
-    
-    Example request:
-    ```json
-    {
-        "kitsa_id": "KS-12345678",
-        "tags": ["tag1", "tag2"]
-    }
-    ```
-    """
-    return await handler_site_tags(form_data, db)
-
-#=========================
-# SITE IS_EHR_CONNECTED AND IS_VERIFIED ROUTES
-#=========================
-
-@curation_router.post("/sites/update-is-ehr-connected", summary="Update Site is_ehr_connected")
-async def update_site_is_ehr_connected(
-    form_data: SiteIsEhrConnectedRequest,
-    db: DBSession
-):
-    """
-    Update the is_ehr_connected for a site.
-    
-    - **kitsa_id**: The Kitsa ID of the site
-    - **is_ehr_connected**: The is_ehr_connected to update
-    
-    Example request:
-    ```json
-    {
-        "kitsa_id": "KS-12345678",
-        "is_ehr_connected": true
-    }
-    """
-    return await handler_site_is_ehr_connected(form_data, db)
-
-@curation_router.post("/sites/update-is-verified", summary="Update Site is_verified")
-async def update_site_is_verified(
-    form_data: SiteIsVerifiedRequest,
-    db: DBSession
-):
-    """
-    Update the is_verified for a site.
-    
-    - **kitsa_id**: The Kitsa ID of the site
-    - **is_verified**: The is_verified to update
-    
-    Example request:
-    ```json
-    {
-        "kitsa_id": "KS-12345678",
-        "is_verified": true
-    }
-    ```
-    """
-    return await handler_site_is_verified(form_data, db)
-    

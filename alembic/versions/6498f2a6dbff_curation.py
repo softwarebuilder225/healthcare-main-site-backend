@@ -61,6 +61,8 @@ def upgrade() -> None:
         sa.Column('ctgov_latitude', sa.Numeric(10, 6), nullable=True),
         sa.Column('ctgov_longitude', sa.Numeric(10, 6), nullable=True),
         sa.Column('action_type', curation_status, nullable=False, server_default='CREATED'),
+        sa.Column('tags', postgresql.ARRAY(sa.String()), nullable=False, server_default='{}'),
+        sa.Column('notes', sa.String(), nullable=True),
         sa.Column('profile_id', sa.String(255), nullable=False),
         sa.Column('tags', postgresql.ARRAY(sa.String(255)), server_default='{}', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
