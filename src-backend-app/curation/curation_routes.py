@@ -42,6 +42,20 @@ from curation.coordinates.handler_submit_coordinates_sites    import handler as 
 from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
+#--------------------------
+# Site Notes and Tags handlers
+#--------------------------
+from curation.list_master.handler_site_notes           import handler as handler_site_notes, SiteNotesRequest
+from curation.list_master.handler_site_tags            import handler as handler_site_tags, SiteTagsRequest
+
+
+#--------------------------
+# Site is_ehr_connected and is_verified handlers
+#--------------------------
+
+from curation.list_master.handler_site_is_ehr_connected      import handler as handler_site_is_ehr_connected, SiteIsEhrConnectedRequest
+from curation.list_master.handler_site_is_verified           import handler as handler_site_is_verified, SiteIsVerifiedRequest
+
 
 curation_router = APIRouter(prefix="/curation", tags=["Site Curation"])
 
@@ -437,3 +451,97 @@ async def get_site_curation_history(
     """
     # This would be implemented to return curation history
     pass
+
+
+#=========================
+# SITE NOTES AND TAGS ROUTES
+#=========================
+
+@curation_router.post("/sites/update-notes", summary="Update Site Notes")
+async def update_site_notes(
+    form_data: SiteNotesRequest,
+    db: DBSession
+):
+    """
+    Update the notes for a site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    - **notes**: The notes to update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-12345678",
+        "notes": "This is a test note"
+    }
+    ```
+    """
+    return await handler_site_notes(form_data, db)
+
+
+@curation_router.post("/sites/update-tags", summary="Update Site Tags")
+async def update_site_tags(
+    form_data: SiteTagsRequest,
+    db: DBSession
+):
+    """
+    Update the tags for a site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    - **tags**: The tags to update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-12345678",
+        "tags": ["tag1", "tag2"]
+    }
+    ```
+    """
+    return await handler_site_tags(form_data, db)
+
+#=========================
+# SITE IS_EHR_CONNECTED AND IS_VERIFIED ROUTES
+#=========================
+
+@curation_router.post("/sites/update-is-ehr-connected", summary="Update Site is_ehr_connected")
+async def update_site_is_ehr_connected(
+    form_data: SiteIsEhrConnectedRequest,
+    db: DBSession
+):
+    """
+    Update the is_ehr_connected for a site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    - **is_ehr_connected**: The is_ehr_connected to update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-12345678",
+        "is_ehr_connected": true
+    }
+    """
+    return await handler_site_is_ehr_connected(form_data, db)
+
+@curation_router.post("/sites/update-is-verified", summary="Update Site is_verified")
+async def update_site_is_verified(
+    form_data: SiteIsVerifiedRequest,
+    db: DBSession
+):
+    """
+    Update the is_verified for a site.
+    
+    - **kitsa_id**: The Kitsa ID of the site
+    - **is_verified**: The is_verified to update
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-12345678",
+        "is_verified": true
+    }
+    ```
+    """
+    return await handler_site_is_verified(form_data, db)
+    
