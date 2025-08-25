@@ -13,6 +13,7 @@ from common.sqlalchemy_models.sites.curation import (
 from common.sqlalchemy_models.sites.site import (
     KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
 )
+from common.sqlalchemy_models.user.org import Organization
 
 logger = logging.getLogger(__name__)
 
@@ -102,12 +103,14 @@ class CurationMasterResponse(BaseModel):
     
     # Organization associations
     organizations: Optional[List[Dict[str, Any]]] = []
+    
+    model_config = {"from_attributes": True}
 
 
 async def handler(form: ListAllSitesForm, db: DBSession):
     """List curation master records with filtering"""
     try:
-        # Build base query with left joins
+        # Build base query with left joins and organization aggregation
         query = (
             select(
                 SiteCurationMaster,
@@ -130,11 +133,42 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSiteNameLocation.latitude,
                 KitsaSiteNameLocation.longitude,
                 KitsaSiteNameLocation.is_primary,
-                KitsaSiteNameLocation.google_place_id
+                KitsaSiteNameLocation.google_place_id,
+                func.array_agg(
+                    func.json_build_object(
+                        'org_id', OrganizationSiteAssociation.org_id,
+                        'org_name', Organization.name
+                    )
+                ).filter(OrganizationSiteAssociation.org_id.isnot(None)).label('organizations')
             )
             .select_from(SiteCurationMaster)
             .outerjoin(KitsaSite, SiteCurationMaster.kitsa_id == KitsaSite.kitsa_id)
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
+            .outerjoin(OrganizationSiteAssociation, KitsaSite.id == OrganizationSiteAssociation.site_id)
+            .outerjoin(Organization, OrganizationSiteAssociation.org_id == Organization.id)
+            .group_by(
+                SiteCurationMaster.id,
+                KitsaSite.id,
+                KitsaSite.profile_id,
+                KitsaSite.organization_type,
+                KitsaSite.is_verified,
+                KitsaSite.is_active,
+                KitsaSite.is_ehr_connected,
+                KitsaSite.is_parent,
+                KitsaSite.profile_completion,
+                KitsaSiteNameLocation.name,
+                KitsaSiteNameLocation.alternate_name,
+                KitsaSiteNameLocation.address,
+                KitsaSiteNameLocation.address2,
+                KitsaSiteNameLocation.city,
+                KitsaSiteNameLocation.state,
+                KitsaSiteNameLocation.zip,
+                KitsaSiteNameLocation.country,
+                KitsaSiteNameLocation.latitude,
+                KitsaSiteNameLocation.longitude,
+                KitsaSiteNameLocation.is_primary,
+                KitsaSiteNameLocation.google_place_id
+            )
         )
         
         # Apply filters
@@ -205,11 +239,12 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             query = query.where(KitsaSite.is_parent == form.is_parent)
             
         if form.org_id:
-            # Add organization filter through OrganizationSiteAssociation
-            query = query.join(
-                OrganizationSiteAssociation,
-                KitsaSite.id == OrganizationSiteAssociation.site_id
-            ).where(OrganizationSiteAssociation.org_id == form.org_id)
+            # Add organization filter through OrganizationSiteAssociation using HAVING
+            query = query.having(
+                func.array_agg(OrganizationSiteAssociation.org_id).op('&&')(
+                    func.array([form.org_id])
+                )
+            )
         
         # Get total count
         count_query = select(func.count()).select_from(query.subquery())
@@ -239,23 +274,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             name_record = name_result.scalar_one_or_none()
             current_name = name_record.name if name_record else master.ctgov_name
             
-            # Get organization associations for this site
-            organizations = []
-            if row.site_id:  # Only if site exists
-                org_result = await db.execute(
-                    select(OrganizationSiteAssociation).where(
-                        OrganizationSiteAssociation.site_id == row.site_id
-                    )
-                )
-                org_associations = org_result.scalars().all()
-                organizations = [
-                    {
-                        "org_id": assoc.org_id,
-                        "tags": assoc.tags,
-                        "notes": assoc.notes
-                    }
-                    for assoc in org_associations
-                ]
+            # Get organization associations from aggregated data
+            organizations = row.organizations if row.organizations else []
             
             master_data = CurationMasterResponse(
                 # Curation Master fields
