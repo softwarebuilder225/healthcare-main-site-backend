@@ -22,6 +22,11 @@ from curation.delete.handler_approve_delete_sites   import handler as handler_ap
 from curation.delete.handler_no_approve_delete_sites import handler as handler_no_approve_delete_sites, NoApproveDeleteSitesForm
 
 #--------------------------
+# List Master handlers
+#--------------------------
+from curation.list_master.handler_list_master_sites import handler as handler_list_master_sites, ListMastersForm
+
+#--------------------------
 # Site Rename handlers
 #--------------------------
 from curation.rename.handler_submit_rename_sites    import handler as handler_submit_rename_sites, SubmitRenameSitesForm
@@ -43,7 +48,7 @@ from curation.coordinates.handler_approve_coordinates_sites   import handler as 
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
 
-curation_router = APIRouter(prefix="/curation", tags=["Site Curation"])
+curation_router = APIRouter()
 
 #=========================
 # DELETION ROUTES
@@ -410,6 +415,41 @@ async def update_site_coordinates_immediate(
 #=========================
 # UTILITY ROUTES
 #=========================
+
+@curation_router.get("/sites/list_master", summary="List Curation Master Records")
+async def list_master_sites(
+    db: DBSession,
+    action_type: Optional[str] = Query(None, description="Filter by action type (CREATED, UPDATED, etc.)"),
+    has_site: Optional[bool] = Query(None, description="Filter by whether master has an active site"),
+    search: Optional[str] = Query(None, description="Search in facility name or Kitsa ID"),
+    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of results per page")
+):
+    """
+    Get a paginated list of curation master records with filtering options.
+    
+    - **action_type**: Filter by action type (CREATED, UPDATED, etc.)
+    - **has_site**: Filter by whether master has an active site
+    - **search**: Search in facility name or Kitsa ID (partial match)
+    - **page**: Page number (0-indexed) - Default: 0
+    - **limit**: Number of results per page (1-100) - Default: 20
+    
+    Example request:
+    ```
+    GET /curation/sites/list_master?action_type=CREATED&search=Mayo&page=0&limit=20
+    ```
+    """
+    # Create the form object with the request parameters
+    form = ListMastersForm(
+        action_type=action_type,
+        has_site=has_site,
+        search=search,
+        page=page,
+        limit=limit
+    )
+    
+    return await handler_list_master_sites(form, db)
+
 
 @curation_router.get("/sites/pending", summary="Get Pending Curation Items")
 async def get_pending_curation_items(
