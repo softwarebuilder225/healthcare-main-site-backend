@@ -1,7 +1,5 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
-from sqlalchemy import  select, update, and_
 from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies import DBSession
@@ -70,7 +68,8 @@ if __name__ == "__main__":
     
     request = AddOrganisationAssociationForm(
         org_id=1,
-        site_id=5
+        site_id=5,
+        user_id=1
     )
     
     result = test_handler(handler, request, stage='dev')
