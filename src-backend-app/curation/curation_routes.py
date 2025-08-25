@@ -19,6 +19,7 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 # Site Operations Handlers - List / Update
 #-------------------------------------------
 from curation.list.handler_list_all_sites import handler as handler_list_all_sites, ListAllSitesForm
+from curation.list_master.hanlder_site_is_verified_and_is_ehr_connected import handler as handler_update_site_verified_and_ehr_connected, SiteIsVerifiedAndEHRConnectedRequest
 
 
 
@@ -232,7 +233,17 @@ async def update_site_tags_notes(
 # @curation_router.post("/update/org_association", summary="Sites Org Association Update")
 
 
-# @curation_router.post("/update/batch", summary="Update Site Is Verified / Is EHR Connected Batch")
+@curation_router.post("/update/batch", summary="Update Site Is Verified / Is EHR Connected Batch")
+async def update_site_verified_ehr_status(
+    form_data: SiteIsVerifiedAndEHRConnectedRequest,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Update the verification and EHR connection status for multiple sites in a batch.
+    """
+    return await handler_update_site_verified_and_ehr_connected(form_data, user_id, db)
+
 
 
 # @curation_router.post("/update/google_maps_info", summary="Update Site Google Maps Info")
