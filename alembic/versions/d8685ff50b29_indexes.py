@@ -464,6 +464,13 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_name', 'site_curation_master', 'ctgov_name', 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_city', 'site_curation_master', 'ctgov_city', 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_state', 'site_curation_master', 'ctgov_state', 'kitsa')
+    create_lower_index_if_not_exists('idx_site_curation_master_notes', 'site_curation_master', 'notes', 'kitsa')
+    
+    # GIN index for tags array in site_curation_master
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_curation_master_tags_gin 
+        ON kitsa.site_curation_master USING GIN (tags)
+    """)
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_name'            , 'kitsa')
     create_index_if_not_exists('idx_site_curation_name_kitsa_id', 'site_curation_name', ['kitsa_id'], 'kitsa')
