@@ -99,7 +99,7 @@ async def handler(form: ApproveDeleteSitesForm, db: DBSession):
                 await db.execute(update_master_stmt)
                 
                 # Step 6: Delete the KitsaSite record
-                await db.delete(site)
+                db.delete(site)
                 
                 successful_approvals.append({
                     "kitsa_id": kitsa_id,
@@ -146,7 +146,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = ApproveDeleteSitesForm(
-        kitsa_ids=["KS-129AA34F"],
+        kitsa_ids=["KS-178EAD8E"],
         user_id=1
     )
     

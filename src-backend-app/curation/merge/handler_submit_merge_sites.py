@@ -13,34 +13,18 @@ from common.sqlalchemy_models.sites.curation import (
 logger = logging.getLogger(__name__)
 
 
-class SiteMergeItem(BaseModel):
-    """Individual site merge item"""
-    child_site_id: int = Field(..., description="Site ID that will be merged (child)")
-    parent_site_id: int = Field(..., description="Site ID to merge into (parent)")
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "child_site_id": 1002,
-                "parent_site_id": 1001
-            }
-        }
-    }
-
-
 class SubmitMergeSitesForm(BaseModel):
     """Request model for submitting sites for merge"""
-    site_merges: List[SiteMergeItem] = Field(..., description="List of site merges to submit")
+    parent_site_id: int = Field(..., description="Parent site ID to merge all children into")
+    child_site_ids: List[int] = Field(..., description="List of child site IDs to merge into parent")
     reason: str = Field(..., description="Reason for merge")
     user_id: int = Field(..., description="ID of the user submitting the merge")
 
     model_config = {
         "json_schema_extra": {
             "example": {
-                "site_merges": [
-                    {"child_site_id": 1002, "parent_site_id": 1001},
-                    {"child_site_id": 1003, "parent_site_id": 1001}
-                ],
+                "parent_site_id": 1001,
+                "child_site_ids": [1002, 1003, 1004],
                 "reason": "Duplicate sites found - merging into primary location",
                 "user_id": 123
             }
@@ -51,133 +35,168 @@ class SubmitMergeSitesForm(BaseModel):
 async def handler(form: SubmitMergeSitesForm, db: DBSession):
     """Submit sites for merge review"""
     try:
+        # Validate that child_site_ids is not empty
+        if not form.child_site_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="No child site IDs provided",
+                data=None
+            )
+        
+        # Validate that parent is not in children list
+        if form.parent_site_id in form.child_site_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Parent site ID cannot be in child site IDs list",
+                data=None
+            )
+        
         successful_submissions = []
         failed_submissions = []
         
-        for site_merge in form.site_merges:
-            try:
-                child_site_id = site_merge.child_site_id
-                parent_site_id = site_merge.parent_site_id
-                
-                # Validation: child and parent cannot be the same
-                if child_site_id == parent_site_id:
-                    failed_submissions.append({
-                        "child_site_id": child_site_id,
-                        "parent_site_id": parent_site_id,
-                        "error": "Child and parent site cannot be the same"
-                    })
-                    continue
-                
-                # Step 1: Find both sites and get their kitsa_ids
-                child_site_query = select(KitsaSite).where(KitsaSite.id == child_site_id)
-                child_site_result = await db.execute(child_site_query)
-                child_site = child_site_result.scalar_one_or_none()
-                
-                parent_site_query = select(KitsaSite).where(KitsaSite.id == parent_site_id)
-                parent_site_result = await db.execute(parent_site_query)
-                parent_site = parent_site_result.scalar_one_or_none()
-                
-                if not child_site:
-                    failed_submissions.append({
-                        "child_site_id": child_site_id,
-                        "parent_site_id": parent_site_id,
-                        "error": f"Child site with ID {child_site_id} not found"
-                    })
-                    continue
-                    
-                if not parent_site:
-                    failed_submissions.append({
-                        "child_site_id": child_site_id,
-                        "parent_site_id": parent_site_id,
-                        "error": f"Parent site with ID {parent_site_id} not found"
-                    })
-                    continue
-                
-                child_kitsa_id = child_site.kitsa_id
-                parent_kitsa_id = parent_site.kitsa_id
-                
-                # Step 2: Check if there are any existing pending merge records for this child
-                pending_query = select(SiteCurationMerge).where(
-                    and_(
-                        SiteCurationMerge.kitsa_id == child_kitsa_id,
-                        SiteCurationMerge.status == CurationVerificationStatus.PENDING
-                    )
-                )
-                pending_result = await db.execute(pending_query)
-                existing_pending = pending_result.scalar_one_or_none()
-                
-                if existing_pending:
-                    failed_submissions.append({
-                        "child_site_id": child_site_id,
-                        "parent_site_id": parent_site_id,
-                        "child_kitsa_id": child_kitsa_id,
-                        "parent_kitsa_id": parent_kitsa_id,
-                        "error": f"Child site {child_kitsa_id} already has pending merge curation changes"
-                    })
-                    continue
-                
-                # Step 3: Check if child is already merged
-                existing_merge_query = select(SiteCurationMerge).where(
-                    and_(
-                        SiteCurationMerge.kitsa_id == child_kitsa_id,
-                        SiteCurationMerge.status == CurationVerificationStatus.APPROVED
-                    )
-                )
-                existing_merge_result = await db.execute(existing_merge_query)
-                existing_merge = existing_merge_result.scalar_one_or_none()
-                
-                if existing_merge:
-                    failed_submissions.append({
-                        "child_site_id": child_site_id,
-                        "parent_site_id": parent_site_id,
-                        "child_kitsa_id": child_kitsa_id,
-                        "parent_kitsa_id": parent_kitsa_id,
-                        "error": f"Child site {child_kitsa_id} is already merged into {existing_merge.target_kitsa_id}"
-                    })
-                    continue
-                
-                # Step 4: Add new SiteCurationMerge record with PENDING status
-                new_merge_record = SiteCurationMerge(
-                    kitsa_id=child_kitsa_id,
-                    target_kitsa_id=parent_kitsa_id,
-                    is_current=False,
-                    change_reason=form.reason,
-                    status=CurationVerificationStatus.PENDING
-                )
-                db.add(new_merge_record)
-                
-                successful_submissions.append({
-                    "child_site_id": child_site_id,
-                    "parent_site_id": parent_site_id,
-                    "child_kitsa_id": child_kitsa_id,
-                    "parent_kitsa_id": parent_kitsa_id,
-                    "child_profile_id": child_site.profile_id,
-                    "parent_profile_id": parent_site.profile_id
-                })
-                
-                logger.info(f"Successfully submitted merge of site {child_site_id} (kitsa_id: {child_kitsa_id}) into site {parent_site_id} (kitsa_id: {parent_kitsa_id}) by user {form.user_id}")
-                
-            except Exception as e:
-                failed_submissions.append({
-                    "child_site_id": site_merge.child_site_id,
-                    "parent_site_id": site_merge.parent_site_id,
-                    "error": f"Error processing merge {site_merge.child_site_id} -> {site_merge.parent_site_id}: {str(e)}"
-                })
-                logger.error(f"Error submitting merge {site_merge.child_site_id} -> {site_merge.parent_site_id}: {str(e)}")
+        # Get all sites (parent + children) in a single query for efficiency
+        all_site_ids = [form.parent_site_id] + form.child_site_ids
+        all_sites_query = select(KitsaSite).where(KitsaSite.id.in_(all_site_ids))
+        all_sites_result = await db.execute(all_sites_query)
+        all_sites = all_sites_result.scalars().all()
+        
+        # Separate parent and child sites
+        sites_by_id = {site.id: site for site in all_sites}
+        parent_site = sites_by_id.get(form.parent_site_id)
+        
+        # Validate parent site exists
+        if not parent_site:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Parent site with ID {form.parent_site_id} not found",
+                data=None
+            )
+        
+        parent_kitsa_id = parent_site.kitsa_id
+        
+        # Get all child sites that exist and their kitsa_ids
+        child_sites = []
+        missing_child_ids = []
+        for child_id in form.child_site_ids:
+            child_site = sites_by_id.get(child_id)
+            if child_site:
+                child_sites.append(child_site)
+            else:
+                missing_child_ids.append(child_id)
+        
+        # Add missing child sites to failed submissions
+        for missing_id in missing_child_ids:
+            failed_submissions.append({
+                "child_site_id": missing_id,
+                "parent_site_id": form.parent_site_id,
+                "error": f"Child site with ID {missing_id} not found"
+            })
+        
+        # STRICT VALIDATION - If ANY child sites are missing, abort entire operation
+        if missing_child_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Missing child sites detected - aborting entire batch operation: {missing_child_ids}",
+                data={
+                    "validation_errors": [f"Child sites not found: {missing_child_ids}"],
+                    "total_requested": len(form.child_site_ids),
+                    "total_successful": 0,
+                    "total_failed": len(form.child_site_ids)
+                }
+            )
+        
+        # Get all child kitsa_ids for bulk queries
+        child_kitsa_ids = [site.kitsa_id for site in child_sites]
+        
+        # Check for existing merge records (both PENDING and APPROVED) for ALL children in one query
+        existing_merges_query = select(SiteCurationMerge).where(
+            and_(
+                SiteCurationMerge.kitsa_id.in_(child_kitsa_ids),
+                SiteCurationMerge.status.in_([CurationVerificationStatus.PENDING, CurationVerificationStatus.APPROVED])
+            )
+        )
+        existing_merges_result = await db.execute(existing_merges_query)
+        existing_merges = existing_merges_result.scalars().all()
+        
+        # Separate PENDING and APPROVED merges in Python
+        pending_kitsa_ids = {merge.kitsa_id for merge in existing_merges if merge.status == CurationVerificationStatus.PENDING}
+        approved_merges_by_kitsa = {merge.kitsa_id: merge for merge in existing_merges if merge.status == CurationVerificationStatus.APPROVED}
+        
+        # Process each child site with bulk validation results - ALL OR NOTHING approach
+        new_merge_records = []
+        validation_errors = []
+        
+        for child_site in child_sites:
+            child_kitsa_id = child_site.kitsa_id
+            child_site_id = child_site.id
+            
+            # Check if child has pending merge
+            if child_kitsa_id in pending_kitsa_ids:
+                validation_errors.append(f"Child site {child_kitsa_id} already has pending merge curation changes")
+                break  # Stop on first error
+            
+            # Check if child is already merged
+            if child_kitsa_id in approved_merges_by_kitsa:
+                existing_merge = approved_merges_by_kitsa[child_kitsa_id]
+                validation_errors.append(f"Child site {child_kitsa_id} is already merged into {existing_merge.target_kitsa_id}")
+                break  # Stop on first error
+        
+        # If ANY validation failed, abort the entire operation
+        if validation_errors:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Validation failed - aborting entire batch operation: {'; '.join(validation_errors)}",
+                data={
+                    "validation_errors": validation_errors,
+                    "total_requested": len(form.child_site_ids),
+                    "total_successful": 0,
+                    "total_failed": len(form.child_site_ids)
+                }
+            )
+        
+        # All validations passed - create merge records for ALL children
+        for child_site in child_sites:
+            child_kitsa_id = child_site.kitsa_id
+            child_site_id = child_site.id
+            
+            # Create new merge record for bulk insertion
+            new_merge_record = SiteCurationMerge(
+                kitsa_id=child_kitsa_id,
+                target_kitsa_id=parent_kitsa_id,
+                is_current=False,
+                change_reason=form.reason,
+                status=CurationVerificationStatus.PENDING
+            )
+            new_merge_records.append(new_merge_record)
+            
+            successful_submissions.append({
+                "child_site_id": child_site_id,
+                "parent_site_id": form.parent_site_id,
+                "child_kitsa_id": child_kitsa_id,
+                "parent_kitsa_id": parent_kitsa_id,
+                "child_profile_id": child_site.profile_id,
+                "parent_profile_id": parent_site.profile_id
+            })
+            
+            logger.info(f"Successfully submitted merge of site {child_site_id} (kitsa_id: {child_kitsa_id}) into site {form.parent_site_id} (kitsa_id: {parent_kitsa_id}) by user {form.user_id}")
+        
+        # Bulk insert all new merge records
+        if new_merge_records:
+            db.add_all(new_merge_records)
         
         # Commit all successful changes
-        if successful_submissions:
-            await db.commit()
+        await db.commit()
         
         return StandardResponse(
-            status=ResponseStatus.SUCCESS if successful_submissions else ResponseStatus.ERROR,
-            message=f"Submitted {len(successful_submissions)} site merges, {len(failed_submissions)} failed",
+            status=ResponseStatus.SUCCESS,
+            message=f"Successfully submitted all {len(successful_submissions)} child sites for merge into parent {form.parent_site_id}",
             data={
                 "successful_submissions": successful_submissions,
-                "failed_submissions": failed_submissions,
-                "total_requested": len(form.site_merges),
+                "failed_submissions": [],
+                "parent_site_id": form.parent_site_id,
+                "total_requested": len(form.child_site_ids),
                 "total_successful": len(successful_submissions),
-                "total_failed": len(failed_submissions)
+                "total_failed": 0
             }
         )
         
@@ -195,9 +214,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SubmitMergeSitesForm(
-        site_merges=[
-            {"child_site_id": 144, "parent_site_id": 170}
-        ],
+        parent_site_id=150124,
+        child_site_ids=[152182, 151008],
         reason="Test merge submission",
         user_id=1
     )
