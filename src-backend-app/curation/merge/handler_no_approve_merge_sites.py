@@ -9,34 +9,18 @@ from common.utils.utils_site_curation import merge_sites_without_approval
 logger = logging.getLogger(__name__)
 
 
-class SiteMergeItem(BaseModel):
-    """Individual site merge item"""
-    child_site_id: int = Field(..., description="Site ID that will be merged (child)")
-    parent_site_id: int = Field(..., description="Site ID to merge into (parent)")
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "child_site_id": 1002,
-                "parent_site_id": 1001
-            }
-        }
-    }
-
-
 class NoApproveMergeSitesForm(BaseModel):
     """Request model for merging sites without approval"""
-    site_merges: List[SiteMergeItem] = Field(..., description="List of site merges to perform immediately")
+    parent_site_id: int = Field(..., description="Parent site ID to merge all children into")
+    child_site_ids: List[int] = Field(..., description="List of child site IDs to merge into parent")
     reason: str = Field(..., description="Reason for merge")
     user_id: int = Field(..., description="ID of the user performing the merge")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "site_merges": [
-                    {"child_site_id": 1002, "parent_site_id": 1001},
-                    {"child_site_id": 1003, "parent_site_id": 1001}
-                ],
+                "parent_site_id": 1001,
+                "child_site_ids": [1002, 1003, 1004],
                 "reason": "Admin merge - duplicate sites cleanup",
                 "user_id": 123
             }
@@ -45,20 +29,34 @@ class NoApproveMergeSitesForm(BaseModel):
 
 
 async def handler(form: NoApproveMergeSitesForm, db: DBSession):
-    """Merge sites immediately without approval workflow"""
+    """Merge sites immediately without approval workflow - All or nothing approach"""
     try:
-        # Convert SiteMergeItem objects to dictionaries for the utility function
-        site_merges_dict = [
-            {"child_site_id": item.child_site_id, "parent_site_id": item.parent_site_id}
-            for item in form.site_merges
-        ]
+        # Validate that child_site_ids is not empty
+        if not form.child_site_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="No child site IDs provided",
+                data=None
+            )
         
-        # Call the utility function
+        # Validate that parent is not in children list
+        if form.parent_site_id in form.child_site_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Parent site ID {form.parent_site_id} cannot be in child site IDs list",
+                data=None
+            )
+        
+        # Call the utility function with the correct signature
+        # The utility function already implements strict all-or-nothing validation and optimized queries
+        # Use default skip_merge_records=False for immediate merge (creates new APPROVED records)
         result = await merge_sites_without_approval(
             db=db,
-            site_merges=site_merges_dict,
+            child_site_ids=form.child_site_ids,
+            parent_site_id=form.parent_site_id,
             reason=form.reason,
-            merged_by=form.user_id
+            merged_by=form.user_id,
+            skip_merge_records=False  # Create new APPROVED merge records for immediate merge
         )
         
         if result["success"]:
@@ -69,20 +67,26 @@ async def handler(form: NoApproveMergeSitesForm, db: DBSession):
                 data={
                     "successful_merges": result["successful_merges"],
                     "failed_merges": result["failed_merges"],
+                    "parent_site_id": result["parent_site_id"],
                     "total_requested": result["total_requested"],
                     "total_successful": result["total_successful"],
-                    "total_failed": result["total_failed"]
+                    "total_failed": result["total_failed"],
+                    "total_mappings_transferred": result["total_mappings_transferred"],
+                    "children_deleted": result["children_deleted"],
+                    "masters_updated": result["masters_updated"],
+                    "redirected_children": result["redirected_children"]
                 }
             )
         else:
             await db.rollback()
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=result.get("error", "Failed to merge sites"),
+                message=f"Merge operation failed - entire batch rolled back: {result.get('error', 'Unknown error')}",
                 data={
-                    "failed_merges": result.get("failed_merges", []),
-                    "total_requested": result.get("total_requested", len(form.site_merges)),
-                    "total_failed": result.get("total_failed", len(form.site_merges))
+                    "error": result.get('error'),
+                    "total_requested": result.get("total_requested", len(form.child_site_ids)),
+                    "total_successful": 0,
+                    "total_failed": result.get("total_failed", len(form.child_site_ids))
                 }
             )
             
@@ -100,9 +104,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = NoApproveMergeSitesForm(
-        site_merges=[
-            {"child_site_id": 198, "parent_site_id": 183}
-        ],
+        parent_site_id=150124,
+        child_site_ids=[152307, 151348, 152212],
         reason="Test immediate merge",
         user_id=1
     )

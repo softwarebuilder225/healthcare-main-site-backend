@@ -50,6 +50,13 @@ from curation.coordinates.handler_submit_coordinates_sites    import handler as 
 from curation.coordinates.handler_approve_coordinates_sites   import handler as handler_approve_coordinates_sites, ApproveCoordinatesSitesForm
 from curation.coordinates.handler_no_approve_coordinates_sites import handler as handler_no_approve_coordinates_sites, NoApproveCoordinatesSitesForm
 
+#--------------------------
+# Site Merge handlers
+#--------------------------
+from curation.merge.handler_submit_merge_sites    import handler as handler_submit_merge_sites, SubmitMergeSitesForm
+from curation.merge.handler_approve_merge_sites   import handler as handler_approve_merge_sites, ApproveMergeSitesForm
+from curation.merge.handler_no_approve_merge_sites import handler as handler_no_approve_merge_sites, NoApproveMergeSitesForm
+
 
 curation_router = APIRouter()
 
@@ -545,3 +552,84 @@ async def update_site_coordinates_immediate(
     """
     form_data.user_id = user_id
     return await handler_no_approve_coordinates_sites(form_data, db)
+
+
+#=========================
+# MERGE ROUTES
+#=========================
+
+@curation_router.post("/submit-merge", summary="Submit Sites for Merge Review")
+async def submit_sites_for_merge(
+    form_data: SubmitMergeSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Submit multiple child sites to be merged into a single parent site. This creates pending merge records
+    that need to be approved before the sites are actually merged.
+    
+    - **parent_site_id**: The site ID that will become the parent (merge target)
+    - **child_site_ids**: List of site IDs to be merged into the parent site
+    - **reason**: Explanation for why the sites should be merged
+    
+    Example request:
+    ```json
+    {
+        "parent_site_id": 1001,
+        "child_site_ids": [1002, 1003, 1004],
+        "reason": "Duplicate facilities identified - merging into primary location"
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_submit_merge_sites(form_data, db)
+
+
+@curation_router.post("/approve-merge", summary="Approve Site Merges")
+async def approve_site_merges(
+    form_data: ApproveMergeSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Approve pending site merges. This will actually merge the child sites into the parent site
+    that were previously submitted for merge.
+    
+    - **kitsa_ids**: List of Kitsa IDs to approve for merge (these should be the child sites)
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-12345678", "KS-87654321", "KS-11223344"]
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_approve_merge_sites(form_data, db)
+
+
+@curation_router.post("/merge-immediate", summary="Merge Sites Immediately (No Approval)")
+async def merge_sites_immediate(
+    form_data: NoApproveMergeSitesForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Merge multiple child sites into a parent site immediately without approval workflow.
+    ⚠️ **ADMIN ONLY** - This bypasses the approval process and merges sites immediately.
+    
+    - **parent_site_id**: The site ID that will become the parent (merge target)
+    - **child_site_ids**: List of site IDs to be merged into the parent site
+    - **reason**: Explanation for why the sites are being merged
+    
+    Example request:
+    ```json
+    {
+        "parent_site_id": 1001,
+        "child_site_ids": [1002, 1003, 1004],
+        "reason": "Admin merge - duplicate facilities identified"
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_no_approve_merge_sites(form_data, db)
