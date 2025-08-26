@@ -19,6 +19,7 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 # Site Operations Handlers - List / Update
 #-------------------------------------------
 from curation.list.handler_list_all_sites import handler as handler_list_all_sites, ListAllSitesForm
+from curation.list.handler_list_all_status import handler as handler_list_all_status, ListAllStatusForm
 from curation.list_master.hanlder_site_is_verified_and_is_ehr_connected import handler as handler_update_site_verified_and_ehr_connected, SiteIsVerifiedAndEHRConnectedRequest
 
 
@@ -157,15 +158,57 @@ async def list_master_sites(
 @curation_router.get("/list_pending", summary="Get Pending Curation Items")
 async def get_pending_curation_items(
     db: DBSession,
-    curation_type: Optional[str] = Query(None, description="Filter by curation type (delete, rename, location, coordinates)")
+    form_data: ListAllStatusForm
 ):
     """
     Get all pending curation items that need approval.
     
-    - **curation_type**: Optional filter for specific curation types
+    - **delete**: Optional filter for delete curations
+    - **rename**: Optional filter for rename curations
+    - **location**: Optional filter for location curations
+    - **coordinates**: Optional filter for coordinates curations
+    - **kitsa_id**: Optional filter for specific kitsa_id
+    - **profile_id**: Optional filter for specific profile_id
+    - **page**: Optional filter for specific page
+    - **limit**: Optional filter for specific limit
+    
+    
+    ## Response Structure
+    ```json
+    {
+        "status": "SUCCESS",
+        "message": "Pending curations retrieved successfully",
+        "data": {
+            "delete": [
+                {
+                    "id": 1,
+                    "kitsa_id": "KS-129AA34F", 
+                    "status": "PENDING",
+                    "profile_id": "001-chicago-illinois-3996f5",
+                    "ctgov_name": "001",
+                    "tags": ["oncology", "clinical_trial"],
+                    "notes": "Updated notes only",
+                    "change_reason": "Test deletion submission"
+                }
+            ],
+            "rename": [...],
+            "location": [...], 
+            "coordinates": [...],
+            "pagination": {
+                "total_items": 8,
+                "total_pages": 2,
+                "current_page": 0,
+                "page_size": 5,
+                "has_next": true,
+                "has_previous": false
+            },
+            "enabled_types": ["delete", "rename", "location", "coordinates"],
+            "total_pending": 8
+        }
+    }
+    ```
     """
-    # This would be implemented to return pending items
-    pass
+    return await handler_list_all_status(form_data, db)
 
 
 @curation_router.get("/history/{kitsa_id}", summary="Get Curation History for Site")
