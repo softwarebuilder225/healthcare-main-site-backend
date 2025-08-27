@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select, update, and_
 
 from common.db.dependencies import DBSession
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class ApproveMergeSitesForm(BaseModel):
     """Request model for approving site merges"""
     child_kitsa_ids: List[str] = Field(..., description="List of child Kitsa IDs to approve for merge into the same parent")
-    user_id: int = Field(..., description="ID of the user approving the merges")
+    user_id: Optional[int] = Field(None, description="ID of the user approving the merges")
     
     model_config = {
         "json_schema_extra": {

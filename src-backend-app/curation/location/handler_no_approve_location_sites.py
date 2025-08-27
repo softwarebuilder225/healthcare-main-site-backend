@@ -38,7 +38,7 @@ class NoApproveLocationSitesForm(BaseModel):
     """Request model for updating site locations without approval"""
     site_locations: List[SiteLocationItem] = Field(..., description="List of sites to update location with their new location data")
     reason: str = Field(..., description="Reason for location update")
-    user_id: int = Field(..., description="ID of the user performing the location update")
+    user_id: Optional[int] = Field(None, description="ID of the user performing the location update")
     
     model_config = {
         "json_schema_extra": {
