@@ -18,8 +18,11 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 #-------------------------------------------
 # Site Operations Handlers - List / Update
 #-------------------------------------------
-from curation.list.handler_list_all_sites import handler as handler_list_all_sites, ListAllSitesForm
-
+from curation.list.handler_list_all_sites                                   import handler as handler_list_all_sites, ListAllSitesForm
+from curation.list.handler_list_pending                                     import handler as handler_list_pending, ListAllStatusForm
+from curation.update.handler_curation_update_badges                         import handler as handler_curation_update_badges, SiteIsVerifiedAndEHRConnectedRequest
+from curation.update.handler_curation_update_org_site_association           import handler as handler_curation_update_org_site_association, UpdateOrganisationSiteAssociationForm
+from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
 
 
 #--------------------------
@@ -152,44 +155,155 @@ async def list_master_sites(
 @curation_router.get("/list_pending", summary="Get Pending Curation Items")
 async def get_pending_curation_items(
     db: DBSession,
-    curation_type: Optional[str] = Query(None, description="Filter by curation type (delete, rename, location, coordinates)")
+    form_data: ListAllStatusForm
 ):
     """
     Get all pending curation items that need approval.
     
-    - **curation_type**: Optional filter for specific curation types
-    """
-    # This would be implemented to return pending items
-    pass
-
-
-@curation_router.get("/history/{kitsa_id}", summary="Get Curation History for Site")
-async def get_site_curation_history(
-    db: DBSession,
-    kitsa_id: str = Path(..., description="Kitsa ID of the site")
-):
-    """
-    Get the complete curation history for a specific site.
+    - **delete**: Optional filter for delete curations
+    - **rename**: Optional filter for rename curations
+    - **location**: Optional filter for location curations
+    - **coordinates**: Optional filter for coordinates curations
+    - **kitsa_id**: Optional filter for specific kitsa_id
+    - **profile_id**: Optional filter for specific profile_id
+    - **page**: Optional filter for specific page
+    - **limit**: Optional filter for specific limit
     
-    - **kitsa_id**: The Kitsa ID of the site
+    
+    ## Response Structure
+    ```json
+    {
+        "status": "SUCCESS",
+        "message": "Pending curations retrieved successfully",
+        "data": {
+            "delete": [
+                {
+                    "id": 1,
+                    "kitsa_id": "KS-129AA34F", 
+                    "status": "PENDING",
+                    "profile_id": "001-chicago-illinois-3996f5",
+                    "ctgov_name": "001",
+                    "tags": ["oncology", "clinical_trial"],
+                    "notes": "Updated notes only",
+                    "change_reason": "Test deletion submission"
+                }
+            ],
+            "rename": [...],
+            "location": [...], 
+            "coordinates": [...],
+            "pagination": {
+                "total_items": 8,
+                "total_pages": 2,
+                "current_page": 0,
+                "page_size": 5,
+                "has_next": true,
+                "has_previous": false
+            },
+            "enabled_types": ["delete", "rename", "location", "coordinates"],
+            "total_pending": 8
+        }
+    }
+    ```
     """
-    # This would be implemented to return curation history
-    pass
+    return await handler_list_pending(form_data, db)
 
 #=========================
 # SITE UPDATION ROUTES
 #=========================
 
-# @curation_router.post("/update/tags_notes", summary="Sites Tags and Notes Update")
+@curation_router.post("/update/badges", summary="Update Site Is Verified / Is EHR Connected Badge")
+async def update_site_verified_ehr_status(
+    form_data: SiteIsVerifiedAndEHRConnectedRequest,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Update the verification and EHR connection badge for multiple sites.
+    """
+    return await handler_curation_update_badges(form_data, user_id, db)
 
 
-# @curation_router.post("/update/org_association", summary="Sites Org Association Update")
+
+@curation_router.post("/update/tags_notes", summary="Sites Tags and Notes Update")
+async def update_site_tags_notes(
+    form_data: SiteTagsNotesRequest,
+    db: DBSession
+):
+    """
+    Update tags and/or notes for a site in a single operation.
+    
+    **Flexible Updates:**
+    - Update only tags by providing just the `tags` field
+    - Update only notes by providing just the `notes` field  
+    - Update both by providing both fields
 
 
-# @curation_router.post("/update/batch", summary="Update Site Is Verified / Is EHR Connected Batch")
+    **Example Requests:**
+    
+    Update both tags and notes:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "tags": ["cardiology", "oncology", "research"],
+        "notes": "Updated based on latest site verification"
+    }
+    ```
+    
+    Update only tags:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F", 
+        "tags": ["emergency_medicine", "trauma"]
+    }
+    ```
+    
+    Update only notes:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "notes": "Site verified and approved for clinical trials"
+    }
+    ```
+    """
+    
+    return await handler_curation_update_tag_notes(form_data, db)
 
 
-# @curation_router.post("/update/google_maps_info", summary="Update Site Google Maps Info")
+
+@curation_router.post("/update/org_association", summary="Update Organisation-Site Associations")
+async def update_organisation_site_associations(
+    form_data: UpdateOrganisationSiteAssociationForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Update organization-site associations for a specific site.
+    
+    Only the organizations specified in org_ids will remain associated with the site.
+    Any existing associations not in the list will be removed.
+    
+    **Parameters:**
+    - **site_id**: ID of the site to manage associations for
+    - **org_ids**: List of organization IDs that should be associated with the site
+    - **user_id**: ID of the user performing the operation (automatically added)
+    
+    **Response includes:**
+    - **created_org_ids**: Organizations that were newly associated
+    - **existing_org_ids**: Organizations that were already associated
+    - **deleted_org_ids**: Organizations that were disassociated
+    - **invalid_org_ids**: Organization IDs that don't exist
+    
+    Example request:
+    ```json
+    {
+        "site_id": 123,
+        "org_ids": [1, 2, 3]
+    }
+    ```
+    """
+    # Add user_id to the form data
+    form_data.user_id = user_id
+    return await handler_curation_update_org_site_association(form_data, db)
 
 
 #=========================
