@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select, update, and_
 
 from common.db.dependencies import DBSession
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class ApproveRenameSitesForm(BaseModel):
     """Request model for approving site renames"""
     kitsa_ids: List[str] = Field(..., description="List of Kitsa IDs to approve for rename")
-    user_id: int = Field(..., description="ID of the user approving the renames")
+    user_id: Optional[int] = Field(None, description="ID of the user approving the renames")
     
     model_config = {
         "json_schema_extra": {

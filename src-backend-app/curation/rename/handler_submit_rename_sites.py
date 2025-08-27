@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List, Dict, Union
+from typing import List, Optional
 from sqlalchemy import select, and_
 
 from common.db.dependencies import DBSession
@@ -32,7 +32,7 @@ class SubmitRenameSitesForm(BaseModel):
     """Request model for submitting sites for rename"""
     site_renames: List[SiteRenameItem] = Field(..., description="List of sites to rename with their new names")
     reason: str = Field(..., description="Reason for rename")
-    user_id: int = Field(..., description="ID of the user submitting the rename")
+    user_id: Optional[int] = Field(None, description="ID of the user submitting the rename")
 
     model_config = {
         "json_schema_extra": {

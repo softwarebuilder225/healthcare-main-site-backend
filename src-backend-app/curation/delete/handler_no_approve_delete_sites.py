@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -13,7 +13,7 @@ class NoApproveDeleteSitesForm(BaseModel):
     """Request model for deleting sites without approval"""
     site_ids: List[int] = Field(..., description="List of site IDs to delete immediately")
     reason: str = Field(..., description="Reason for deletion")
-    user_id: int = Field(..., description="ID of the user performing the deletion")
+    user_id: Optional[int] = Field(None, description="ID of the user performing the deletion")
     
     model_config = {
         "json_schema_extra": {
