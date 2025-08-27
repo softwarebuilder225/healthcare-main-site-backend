@@ -37,7 +37,7 @@ class SubmitCoordinatesSitesForm(BaseModel):
     """Request model for submitting sites for coordinates update"""
     site_coordinates: List[SiteCoordinatesItem] = Field(..., description="List of sites to update coordinates with their new coordinate data")
     reason: str = Field(..., description="Reason for coordinates update")
-    user_id: int = Field(..., description="ID of the user submitting the coordinates update")
+    user_id: Optional[int] = Field(None, description="ID of the user submitting the coordinates update")
 
     model_config = {
         "json_schema_extra": {
