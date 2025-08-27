@@ -20,6 +20,7 @@ UserID = Annotated[int, Depends(get_current_user_id)]
 #-------------------------------------------
 from curation.list.handler_list_all_sites                                   import handler as handler_list_all_sites, ListAllSitesForm
 from curation.list.handler_list_pending                                     import handler as handler_list_pending, ListAllStatusForm
+from curation.list.handler_reject_pending                                   import handler as handler_reject_pending, RejectCurationForm
 from curation.update.handler_curation_update_badges                         import handler as handler_curation_update_badges, SiteIsVerifiedAndEHRConnectedRequest
 from curation.update.handler_curation_update_org_site_association           import handler as handler_curation_update_org_site_association, UpdateOrganisationSiteAssociationForm
 from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
@@ -206,6 +207,58 @@ async def get_pending_curation_items(
     ```
     """
     return await handler_list_pending(form_data, db)
+
+@curation_router.post("/reject_pending", summary="Reject Curation Operations")
+async def reject_curation_operations(
+    form_data: RejectCurationForm,
+    user_id: UserID,
+    db: DBSession
+):
+    """
+    Reject one or more pending curation operations by marking them as REJECTED.
+    
+    This endpoint allows rejecting any type of pending curation operation:
+    - **delete**: Reject a site deletion request
+    - **rename**: Reject a site rename request  
+    - **location**: Reject a site location update request
+    - **coordinates**: Reject a site coordinates update request
+    - **merge**: Reject a site merge request
+    
+    **Parameters:**
+    - **rejections**: List of rejection items (kitsa_id + operation_type)
+    - **rejection_reason**: Optional global reason for all rejections
+    
+    **Response includes:**
+    - **total_processed**: Total number of rejection requests processed
+    - **successful_rejections**: Number of rejections that succeeded
+    - **failed_rejections**: Number of rejections that failed
+    - **total_records_updated**: Total database records updated
+    - **results**: Detailed results for each individual rejection
+        
+    Example request for rejections:
+    ```json
+    {
+        "rejections": [
+            {
+                "kitsa_id": "KS-99CBF696",
+                "operation_type": "coordinates"
+            },
+            {
+                "kitsa_id": "KS-BBE207C0", 
+                "operation_type": "rename"
+            },
+            {
+                "kitsa_id": "KS-A7A50E3C",
+                "operation_type": "location"
+            }
+        ],
+        "rejection_reason": "Data quality issues identified during review"
+    }
+    ```
+    """
+    form_data.user_id = user_id
+    return await handler_reject_pending(form_data, db)
+
 
 #=========================
 # SITE UPDATION ROUTES
