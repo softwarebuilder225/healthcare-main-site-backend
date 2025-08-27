@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select, and_
 
 from common.db.dependencies import DBSession
@@ -18,7 +18,7 @@ class SubmitMergeSitesForm(BaseModel):
     parent_site_id: int = Field(..., description="Parent site ID to merge all children into")
     child_site_ids: List[int] = Field(..., description="List of child site IDs to merge into parent")
     reason: str = Field(..., description="Reason for merge")
-    user_id: int = Field(..., description="ID of the user submitting the merge")
+    user_id: Optional[int] = Field(None, description="ID of the user submitting the merge")
 
     model_config = {
         "json_schema_extra": {

@@ -1,6 +1,6 @@
 import logging
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select, update, and_
 
 from common.db.dependencies import DBSession
@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 class ApproveLocationSitesForm(BaseModel):
     """Request model for approving site location updates"""
     kitsa_ids: List[str] = Field(..., description="List of Kitsa IDs to approve for location update")
-    user_id: int = Field(..., description="ID of the user approving the location updates")
+    user_id: Optional[int] = Field(None, description="ID of the user approving the location updates")
     
     model_config = {
         "json_schema_extra": {
