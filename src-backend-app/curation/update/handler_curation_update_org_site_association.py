@@ -18,14 +18,12 @@ class UpdateOrganisationSiteAssociationForm(BaseModel):
     """Request model for updating organisation-site associations"""
     site_id: int = Field(..., description="ID of the site to manage associations for")
     org_ids: List[int] = Field(..., description="List of organization IDs that should be associated with the site")
-    user_id: int = Field(..., description="ID of the user performing the operation")
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "site_id": 123,
                 "org_ids": [1, 2, 3],
-                "user_id": 1
             }
         }
     }
@@ -47,7 +45,6 @@ async def handler(form: UpdateOrganisationSiteAssociationForm, db: DBSession):
     try:
         site_id = form.site_id
         target_org_ids = set(form.org_ids)
-        user_id = form.user_id
 
         # Fetch all organizations and existing associations for the site
         # This LEFT JOIN ensures we get all organizations in target_org_ids,
@@ -139,7 +136,6 @@ if __name__ == "__main__":
     request = UpdateOrganisationSiteAssociationForm(
         site_id=5,
         org_ids=[1, 2, 3],  # Only these orgs will be associated, others will be removed
-        user_id=1
     )
     
     result = test_handler(handler, request, stage='dev')

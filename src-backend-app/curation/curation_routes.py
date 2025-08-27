@@ -267,13 +267,12 @@ async def reject_curation_operations(
 @curation_router.post("/update/badges", summary="Update Site Is Verified / Is EHR Connected Badge")
 async def update_site_verified_ehr_status(
     form_data: SiteIsVerifiedAndEHRConnectedRequest,
-    user_id: UserID,
     db: DBSession
 ):
     """
     Update the verification and EHR connection badge for multiple sites.
     """
-    return await handler_curation_update_badges(form_data, user_id, db)
+    return await handler_curation_update_badges(form_data, db)
 
 
 
@@ -326,7 +325,6 @@ async def update_site_tags_notes(
 @curation_router.post("/update/org_association", summary="Update Organisation-Site Associations")
 async def update_organisation_site_associations(
     form_data: UpdateOrganisationSiteAssociationForm,
-    user_id: UserID,
     db: DBSession
 ):
     """
@@ -354,8 +352,6 @@ async def update_organisation_site_associations(
     }
     ```
     """
-    # Add user_id to the form data
-    form_data.user_id = user_id
     return await handler_curation_update_org_site_association(form_data, db)
 
 
