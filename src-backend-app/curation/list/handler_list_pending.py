@@ -54,6 +54,7 @@ class BaseCurationResponse(BaseModel):
     """Base response model with common fields for all curation types"""
     id: int
     kitsa_id: str
+    site_id: int = Field(..., description="Site ID from KitsaSite.id")
     status: str
     profile_id: str
     operation_type: str
@@ -195,6 +196,7 @@ async def handler(form: ListAllStatusForm, db: DBSession):
             base_fields = [
                 curation_table.id,
                 curation_table.kitsa_id,
+                KitsaSite.id.label('site_id'),
                 curation_table.status,
                 curation_table.change_reason,
                 curation_table.created_at,
@@ -353,6 +355,7 @@ async def handler(form: ListAllStatusForm, db: DBSession):
             base_data = {
                 "id": row.id,
                 "kitsa_id": row.kitsa_id,
+                "site_id": row.site_id,
                 "status": row.status.value if hasattr(row.status, 'value') else row.status,
                 "profile_id": row.profile_id,
                 "operation_type": row.operation_type,
