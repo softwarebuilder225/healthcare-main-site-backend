@@ -57,7 +57,7 @@ from manage.layers.access.handler_layer_org_access           import handler as h
 from manage.layers.list.handler_layer_group_list_group_centric    import handler as handler_layer_group_list_group_centric, AdminFetchOrgGroups as LayerGroupCentricRequest
 from manage.layers.list.handler_layer_group_list_org_centric      import handler as handler_layer_group_list_org_centric, AdminFetchOrgGroupLayers as OrgCentricRequest
 from manage.layers.list.handler_layer_group_list_single_org       import handler as handler_layer_group_list_single_org, AdminFetchOrgLayerGroups as SingleOrgRequest
-
+from manage.layers.list.handler_layer_group_list                  import handler as handler_layer_group_list, AdminFetchLayerGroups
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -1032,3 +1032,65 @@ async def admin_get_org_layers(
     
     # Call the single org handler
     return await handler_layer_group_list_single_org(form, db)
+
+@manage_router.get("/layers/get_layer_groups", summary="Get all layer groups (admin only)")
+async def admin_get_all_layer_groups(
+    user_id: UserID,
+    db: DBSession,
+    # Pagination parameters
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, gt=0, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, group_id)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc, desc)"),
+):
+    """
+    Get all layer groups in the system - requires Kitsa Admin or higher
+
+    **Access Control:**
+    - Requires Kitsa admin or superadmin permissions
+
+    **Parameters:**
+    - **page**: Page number (0-based) - Default: 0
+    - **limit**: Max number of results per page (1-100) - Default: 50
+    - **sort_by**: Sort by field (name, group_id) - Default: name
+    - **sort_dir**: Sort direction (asc, desc) - Default: asc
+
+
+    **Returns:**
+    ```json
+    {
+      "groups": [
+        {
+          "group_id": 11,
+          "layer_group_name": "Neurological Conditions"
+        }
+      ],
+      "pagination": {
+        "total_items": 1,
+        "total_pages": 1,
+        "current_page": 1,
+        "page_size": 10,
+        "has_next": false,
+        "has_previous": true
+      }
+    }
+    ```
+    """
+    # Construct the pagination object
+    pagination = {
+        "page": page,
+        "limit": limit,
+        "sort_by": sort_by,
+        "sort_dir": sort_dir
+    }
+    
+    # Create the form object
+    form = AdminFetchLayerGroups(
+        user_id=user_id,
+        pagination=pagination
+    )
+    
+    # Call the handler
+    return await handler_layer_group_list(form, db)
+    
+
