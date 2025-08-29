@@ -43,6 +43,11 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('sitestatus', ['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='sites')
 
+    create_enum_if_not_exists('recruitmentstatus', [
+        'TERMINATED', 'WITHDRAWN', 'ENROLLING_BY_INVITATION', 'RECRUITING', 
+        'ACTIVE_NOT_RECRUITING', 'SUSPENDED', 'COMPLETED', 'AVAILABLE', 'NOT_YET_RECRUITING'
+    ], schema='sites')
+
     # -----------------
     # Site Form ENUMS
     # -----------------
@@ -144,6 +149,7 @@ def downgrade() -> None:
 
     # Site enums
     op.execute('DROP TYPE IF EXISTS sites.sitestatus')
+    op.execute('DROP TYPE IF EXISTS sites.recruitmentstatus')
     op.execute('DROP TYPE IF EXISTS sites.mediatype')
     op.execute('DROP TYPE IF EXISTS sites.organizationtype')
 
