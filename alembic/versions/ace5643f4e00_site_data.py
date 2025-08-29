@@ -36,6 +36,16 @@ def upgrade() -> None:
     
     
     # Define enum types for table creation
+    recruitment_status = ENUM(
+        'TERMINATED', 'WITHDRAWN', 'ENROLLING_BY_INVITATION', 'RECRUITING', 
+        'ACTIVE_NOT_RECRUITING', 'SUSPENDED', 'COMPLETED', 'AVAILABLE', 'NOT_YET_RECRUITING',
+        name='recruitmentstatus',
+        schema='sites',
+        create_type=False
+    )
+    
+    
+    # Define enum types for table creation
     question_form_field_type = ENUM(
         'text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 
         'time', 'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean',
@@ -136,9 +146,12 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
-        sa.Column('question_id', sa.BigInteger(), nullable=False),
         sa.Column('trial_id', sa.String(100), nullable=False),
         sa.Column('from_user', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('recruitment_status', recruitment_status, nullable=True),
+        sa.Column('is_visible', sa.Boolean(), nullable=False, server_default='true'),
+        sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
+        sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -147,9 +160,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['question_id'], ['sites.site_data_question_registry.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['trial_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_id', 'question_id', 'trial_id', name='uq_site_data_ctgov_trials'),
+        sa.UniqueConstraint('site_id', 'trial_id', name='uq_site_data_ctgov_trials'),
     ],
         schema='sites'
     )

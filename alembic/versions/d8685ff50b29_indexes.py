@@ -146,6 +146,51 @@ def upgrade() -> None:
     
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
 
+    # --------------------------------------------
+    # Site Data Tables Indexes
+    # --------------------------------------------
+    
+    # Site Data Question Groups and Registry indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_question_groups', 'sites')
+    create_index_if_not_exists('idx_site_data_question_groups_is_active', 'site_data_question_groups', ['is_active'], 'sites')
+    create_index_if_not_exists('idx_site_data_question_groups_is_public', 'site_data_question_groups', ['is_public'], 'sites')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_question_registry', 'sites')
+    create_index_if_not_exists('idx_site_data_question_registry_group_id', 'site_data_question_registry', ['question_group_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_question_registry_category', 'site_data_question_registry', ['category'], 'sites')
+    create_index_if_not_exists('idx_site_data_question_registry_is_active', 'site_data_question_registry', ['is_active'], 'sites')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_answer_registry', 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_site_id', 'site_data_answer_registry', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_question_id', 'site_data_answer_registry', ['question_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_value_ctgov', 'site_data_answer_registry', ['value_ctgov'], 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_value_google', 'site_data_answer_registry', ['value_google'], 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_value_public', 'site_data_answer_registry', ['value_public'], 'sites')
+    create_index_if_not_exists('idx_site_data_answer_registry_is_active', 'site_data_answer_registry', ['is_active'], 'sites')
+    
+    # Site Data CTGov Trials indexes - MOST ESSENTIAL for performance
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_ctgov_trials', 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_site_id', 'site_data_ctgov_trials', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_trial_id', 'site_data_ctgov_trials', ['trial_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_recruitment_status', 'site_data_ctgov_trials', ['recruitment_status'], 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_is_visible', 'site_data_ctgov_trials', ['is_visible'], 'sites')
+    # Composite index for common query patterns: find trials by site and status
+    create_index_if_not_exists('idx_site_data_ctgov_trials_site_status', 'site_data_ctgov_trials', ['site_id', 'recruitment_status'], 'sites')
+    # Composite index for trial-centric queries: find sites by trial and status
+    create_index_if_not_exists('idx_site_data_ctgov_trials_trial_status', 'site_data_ctgov_trials', ['trial_id', 'recruitment_status'], 'sites')
+    
+    # Site Data Google Maps indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_google_maps', 'sites')
+    create_index_if_not_exists('idx_site_data_google_maps_site_id', 'site_data_google_maps', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_google_maps_field_name', 'site_data_google_maps', ['field_name'], 'sites')
+    create_index_if_not_exists('idx_site_data_google_maps_category', 'site_data_google_maps', ['category'], 'sites')
+    
+    # Site Data Public Source indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_data_public_source', 'sites')
+    create_index_if_not_exists('idx_site_data_public_source_site_id', 'site_data_public_source', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_public_source_field_name', 'site_data_public_source', ['field_name'], 'sites')
+    create_index_if_not_exists('idx_site_data_public_source_category', 'site_data_public_source', ['category'], 'sites')
+
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_conditions'                     ,'sites')
     create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
 

@@ -57,7 +57,7 @@ class L1Level(BaseModel):
 
 class LayerInfo(BaseModel):
     """Layer information with hierarchy"""
-    layer_id: int
+    layer_id: str
     name: str
     is_public: bool
     l1_levels: Optional[List[L1Level]] = None
@@ -83,7 +83,7 @@ def _build_hierarchy(layers) -> LayersHierarchyResponse:
         
         # Store complete layer info at the layer level
         layer_groups[layer_key][is_public_key]["_layer_meta"] = {
-            "layer_id": layer.id,
+            "layer_id": layer.layer_table_name,
             "name": layer.name,
             "is_public": layer.is_public
         }

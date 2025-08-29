@@ -4,7 +4,10 @@ from typing import Optional, Annotated, List
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import get_optional_user_id, get_optional_user_active_org_id, get_optional_user_active_org_role, get_optional_user_active_org_type
 
-from manage_sites.list.handler_manage_sites_list import handler as handler_manage_sites_list, GetOrgSitesForm
+from manage_sites.list.handler_manage_sites_list    import handler as handler_manage_sites_list, GetOrgSitesForm
+from manage_sites.trials.handler_trial_addition     import handler as handler_trial_addition,AddSiteTrialForm
+from manage_sites.trials.handler_trial_deletion     import handler as handler_trial_deletion, DeleteSiteTrialForm
+from manage_sites.trials.handler_list_trials        import handler as handler_list_trials,ListTrialsFrom
 
 
 # Create router with prefix and tag
@@ -85,3 +88,66 @@ async def get_managed_sites(
     )
     
     return await handler_manage_sites_list(filters, db)
+
+
+@manage_sites_router.post("/trials/add", summary="Add a trial to a site")
+async def add_site_trial(
+    form: AddSiteTrialForm,
+    db: DBSession
+):
+    """
+    This endpoint handles the addition of a new trial to an existing site by processing
+    the provided form data and interacting with the database through the trial addition handler.
+
+    Args:
+        form (AddSiteTrialForm): Form containing trial data to be added to the site
+        db (DBSession): Database session for handling database operations
+
+    Returns:
+        The result from the trial addition handler, typically containing the newly created
+        trial information or confirmation of successful addition
+
+    Raises:
+        Any exceptions that may be raised by the handler_trial_addition function during
+        the trial creation process
+    """
+    return await handler_trial_addition(form, db)
+
+@manage_sites_router.post("/trials/delete", summary="Delete a trial from a site")
+async def delete_site_trial(
+    form: DeleteSiteTrialForm,
+    db: DBSession
+):
+    """
+    This endpoint handles the deletion of a trial from an existing site by processing
+    the provided form data and interacting with the database through the trial deletion handler.
+
+    Args:
+        form (DeleteSiteTrialForm): Form containing trial data to be deleted from the site
+        db (DBSession): Database session for handling database operations
+
+    Returns:
+        The result from the trial deletion handler, typically containing confirmation of successful deletion
+
+    Raises:
+        Any exceptions that may be raised by the handler_trial_deletion function during
+        the trial deletion process
+    """
+    return await handler_trial_deletion(form, db)
+
+@manage_sites_router.get("/trials/list", summary="List trials from a site")
+async def list_trials_from_site(form: ListTrialsFrom, db: DBSession):
+    """
+    This endpoint retrieves a list of trials associated with a specific site based on the provided form data.
+    
+    Args:
+        form (ListTrialsFrom): Form containing site ID and other parameters for filtering trials
+        db (DBSession): Database session for handling database operations
+
+    Returns:
+        A list of trials associated with the specified site, filtered according to the provided parameters
+
+    Raises:
+        Any exceptions that may be raised by the handler_list_trials function during the retrieval process
+    """
+    return await handler_list_trials(form, db)

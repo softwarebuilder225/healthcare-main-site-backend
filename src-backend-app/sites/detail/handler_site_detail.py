@@ -16,6 +16,7 @@ from common.sqlalchemy_models.ctgov_clone import (
     Conditions, Sponsors, CentralContacts
 )
 from common.sqlalchemy_models.sites.helpers import SiteConditions, SiteSponsors
+from common.models.site_models import StatusDisplayManager
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -96,7 +97,7 @@ class ClinicalTrialResponse(BaseModel):
     study_type: Optional[str] = None
     brief_title: Optional[str] = None
     official_title: Optional[str] = None
-    overall_status: Optional[str] = None
+    overall_status: Optional[str] = None  # User-friendly display text (e.g., "Not Yet Recruiting")
     phase: Optional[str] = None
     conditions: Optional[List[str]] = None
     sponsors: Optional[List[str]] = None
@@ -416,7 +417,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                         study_type=study.study_type,
                         brief_title=study.brief_title,
                         official_title=study.official_title,
-                        overall_status=study.overall_status,
+                        overall_status=StatusDisplayManager.get_display_text(study.overall_status) if study.overall_status else None,
                         phase=study.phase,
                         conditions=conditions,
                         sponsors=sponsors,
