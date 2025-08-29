@@ -156,7 +156,18 @@ async def list_master_sites(
 @curation_router.get("/list_pending", summary="Get Pending Curation Items")
 async def get_pending_curation_items(
     db: DBSession,
-    form_data: ListAllStatusForm
+    
+    delete: Optional[bool] = Query(None, description="Filter by delete curations"),
+    rename: Optional[bool] = Query(None, description="Filter by rename curations"),
+    location: Optional[bool] = Query(None, description="Filter by location curations"),
+    coordinates: Optional[bool] = Query(None, description="Filter by coordinates curations"),
+    merge: Optional[bool] = Query(None, description="Filter by merge curations"),
+    kitsa_id: Optional[str] = Query(None, description="Filter by specific Kitsa ID"),
+    profile_id: Optional[str] = Query(None, description="Filter by specific profile ID"),
+    
+    # Pagination
+    page: int = Query(0, ge=0, description="Page number (0-indexed)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of results per page")
 ):
     """
     Get all pending curation items that need approval.
@@ -206,6 +217,18 @@ async def get_pending_curation_items(
     }
     ```
     """
+    form_data = ListAllStatusForm(
+        kitsa_id=kitsa_id,
+        profile_id=profile_id,
+        delete=delete,
+        rename=rename,
+        location=location,
+        coordinates=coordinates,
+        merge=merge,
+        page=page,
+        limit=limit
+    )
+
     return await handler_list_pending(form_data, db)
 
 @curation_router.post("/reject_pending", summary="Reject Curation Operations")
