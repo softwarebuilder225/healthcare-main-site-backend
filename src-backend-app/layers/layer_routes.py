@@ -40,7 +40,7 @@ async def get_layers_list(
     Returns all three levels (l1, l2, l3) with id, name, v_value, and v_label for each level.
     """
     # Create the request form
-    form = LayersListForm(org_id=active_org_id)
+    form = LayersListForm(active_org_id=active_org_id)
     # Call the handler
     return await handler_layers_list_user(form, db)
 
