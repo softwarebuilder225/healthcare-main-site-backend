@@ -175,7 +175,7 @@ async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Opti
     """
     try:
         stmt = select(LayerList).where(
-            LayerList.layer_id == request.layer_id,
+            LayerList.layer_table_name == request.layer_id,
             LayerList.is_active == True
             )
         if request.l1_v_value is not None:
