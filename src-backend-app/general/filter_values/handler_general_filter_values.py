@@ -9,7 +9,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.user        import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
-from common.sqlalchemy_models.sites.site  import KitsaSiteNameLocation  # Add this import
+from common.sqlalchemy_models.sites.site  import KitsaSiteNameLocation  #
+from common.sqlalchemy_models.sites.curation import SiteCurationMaster
+
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -251,6 +253,19 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     "search_term": text_filter.strip(),
                     "error": "Database query failed"
                 }
+                
+        elif module == 'site_curation_dashboard':
+            tags_query = select(
+                func.lower(func.unnest(func.string_to_array(
+                    func.array_to_string(SiteCurationMaster.tags, ','), 
+                    ','
+                )))
+            )
+            
+            tags_result = await db.execute(tags_query)
+            unique_tags = [tag[0] for tag in tags_result.fetchall()]
+            
+            output = { 'tags': unique_tags }
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
