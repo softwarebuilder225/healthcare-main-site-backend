@@ -75,7 +75,7 @@ async def list_master_sites(
     action_type: Optional[str] = Query(None, description="Filter by action type (CREATED, UPDATED, etc.)"),
     
     # Site Curation Master filters
-    tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)", alias="tags[]"),
     notes: Optional[str] = Query(None, description="Filter by notes (ilike)"),
     
     # Site-specific filters
