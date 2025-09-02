@@ -2,20 +2,19 @@ import logging
 import mapbox_vector_tile
 import json
 import os
-from shapely                    import wkb
-from fastapi                    import Depends, Path, HTTPException, Query, Response
-from typing                     import List, Dict, Any, Optional, Tuple, Union
-from pydantic                   import BaseModel, Field, field_validator
-from shapely.geometry           import mapping
+import base64
+from shapely import wkb
+from fastapi import HTTPException, Response
+from typing import List, Dict, Any, Optional, Tuple, Union
+from pydantic import BaseModel, Field
+from shapely.geometry import mapping
 import time
-from sqlalchemy                 import select, and_, text, MetaData, Table
-from sqlalchemy.engine          import Engine
-from common.db.dependencies             import DBSession
-from common.cache.redis_dependencies    import RedisSession
-from common.models.api_models           import StandardResponse, ResponseStatus
+from sqlalchemy import select, text
+from common.db.dependencies import DBSession
+from common.cache.redis_dependencies import RedisSession
+from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.map_layers import LayerList
 import concurrent.futures
-import asyncio
 
 
 logger = logging.getLogger(__name__)
@@ -34,22 +33,12 @@ THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS)
 
 class LayerMapRequest(BaseModel):
     """Request model for layer map tiles"""
-    layer_id: str = Field(..., description="Layer table name (mandatory)")
-    l1_id: Optional[str] = Field(None, description="L1 column name (optional)")
-    l1_v_value: Optional[Union[str, int, float]] = Field(None, description="L1 filter value (optional)")
-    l2_id: Optional[str] = Field(None, description="L2 column name (optional)")
-    l2_v_value: Optional[Union[str, int, float]] = Field(None, description="L2 filter value (optional)")
-    l3_id: Optional[str] = Field(None, description="L3 column name (optional)")
-    l3_v_value: Optional[Union[str, int, float]] = Field(None, description="L3 filter value (optional)")
+    layer_id: int = Field(..., description="Layer ID (mandatory)")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "layer_id": "us_county_disease_claims_icd10_layer",
-                "l1_id": "claim_year",
-                "l1_v_value": "2024",
-                "l2_id": "icd10_code",
-                "l2_v_value": "C180"
+                "layer_id": 890,
             }
         }
     }
@@ -110,7 +99,7 @@ def convert_value_to_appropriate_type(value: Union[str, int, float], column_name
 # MVT Creation Utility (Using thread pool like map_site_list)
 ##############################################################################
 
-async def _generate_layer_tile(layer_id: str, records: List[dict]) -> bytes:
+async def _generate_layer_tile(layer_id: int, records: List[dict]) -> bytes:
     """Generate vector tiles from layer data using shared thread pool for CPU-bound processing"""
     
     def process_record(record):
@@ -127,9 +116,13 @@ async def _generate_layer_tile(layer_id: str, records: List[dict]) -> bytes:
                 wkb_data = geometry
                 
             shapely_geom = wkb.loads(wkb_data)
+            
+            # Filter out None values from properties
+            filtered_properties = {k: v for k, v in properties.items() if v is not None}
+                        
             return {
                 "geometry": mapping(shapely_geom),
-                "properties": properties,
+                "properties": filtered_properties,
             }
         except Exception as e:
             logger.warning(f"Geometry mapping failed: {e}")
@@ -144,7 +137,7 @@ async def _generate_layer_tile(layer_id: str, records: List[dict]) -> bytes:
     # Create the tile using the same pattern as map_site_list
     tile_data = mapbox_vector_tile.encode(
         {
-            "name": layer_id,
+            "name": str(layer_id),
             "features": features
         },
         default_options={"extents": 4096}
@@ -156,12 +149,12 @@ async def _generate_layer_tile(layer_id: str, records: List[dict]) -> bytes:
 # Cache Key Generation (Same pattern as map_site_list)
 ##############################################################################
 
-def _generate_cache_key(layer_id: str, filters: Optional[Dict[str, Any]]) -> str:
-    """Generate a unique cache key based on layer and filters (same pattern as map_site_list)"""
+def _generate_cache_key(layer_identifier: str, filters: Optional[Dict[str, Any]]) -> str:
+    """Generate a unique cache key based on layer identifier and filters (same pattern as map_site_list)"""
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
     # Use same pattern as map_site_list
-    key_data = f"layer_tile:{layer_id}:{filters_str}"
+    key_data = f"layer_tile:{layer_identifier}:{filters_str}"
     return key_data
 
 ##############################################################################
@@ -175,19 +168,11 @@ async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Opti
     """
     try:
         stmt = select(LayerList).where(
-            LayerList.layer_table_name == request.layer_id,
+            LayerList.id == request.layer_id,
             LayerList.is_active == True
-            )
-        if request.l1_v_value is not None:
-            stmt = stmt.where(LayerList.l1_v_value == request.l1_v_value)
-        if request.l2_v_value is not None:
-            stmt = stmt.where(LayerList.l2_v_value == request.l2_v_value)
-        if request.l3_v_value is not None:
-            stmt = stmt.where(LayerList.l3_v_value == request.l3_v_value)
-
+        )
         result = await db.execute(stmt)
-        layer = result.scalar_one_or_none()
-        return layer
+        return result.scalar_one_or_none()
     except Exception as e:
         logger.error(f"Error validating layer access: {str(e)}")
         return None
@@ -196,7 +181,7 @@ async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Opti
 # Dynamic Layer Data Fetcher - Modified to accept LayerList object
 ##############################################################################
 
-async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_list: LayerList) -> List[Dict[str, Any]]:
+async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Dict[str, Any]]:
     """
     Dynamically fetch layer data based on the layer_id and filter parameters.
     Uses the provided LayerList object to get map_properties.
@@ -206,8 +191,8 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_l
         map_properties = layer_list.map_properties
         
         if not map_properties:
-            logger.error(f"No map_properties found for layer {request.layer_id}")
-            raise HTTPException(status_code=500, detail=f"No map_properties configured for layer {request.layer_id}")
+            logger.error(f"No map_properties found for layer {layer_list.id}")
+            raise HTTPException(status_code=500, detail=f"No map_properties configured for layer {layer_list.id}")
 
         # Always include geometry column along with map_properties
         columns_list = list(map_properties)
@@ -215,11 +200,10 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_l
             columns_list.append('geometry')  # Add geometry column
             
         columns = ",".join(columns_list)
-        print("These are the columns (including geometry): ", columns)
 
         # Build the query dynamically
         schema = 'map_layers'
-        table_name = request.layer_id
+        table_name = layer_list.layer_table_name
         
         # Start building the SELECT query
         query_parts = [f"SELECT {columns} FROM {schema}.{table_name}"]
@@ -229,22 +213,22 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_l
         params = {}
         
         # Add L1 filter if provided
-        if request.l1_id and request.l1_v_value is not None:
-            where_conditions.append(f"{request.l1_id} = :l1_value")
+        if layer_list.l1_id and layer_list.l1_v_value is not None:
+            where_conditions.append(f"{layer_list.l1_id} = :l1_value")
             # Convert to appropriate type based on column name
-            params['l1_value'] = convert_value_to_appropriate_type(request.l1_v_value, request.l1_id)
-            
-        # Add L2 filter if provided  
-        if request.l2_id and request.l2_v_value is not None:
-            where_conditions.append(f"{request.l2_id} = :l2_value")
+            params['l1_value'] = convert_value_to_appropriate_type(layer_list.l1_v_value, layer_list.l1_id)
+
+        # Add L2 filter if provided
+        if layer_list.l2_id and layer_list.l2_v_value is not None:
+            where_conditions.append(f"{layer_list.l2_id} = :l2_value")
             # Convert to appropriate type based on column name
-            params['l2_value'] = convert_value_to_appropriate_type(request.l2_v_value, request.l2_id)
-            
+            params['l2_value'] = convert_value_to_appropriate_type(layer_list.l2_v_value, layer_list.l2_id)
+
         # Add L3 filter if provided
-        if request.l3_id and request.l3_v_value is not None:
-            where_conditions.append(f"{request.l3_id} = :l3_value")
+        if layer_list.l3_id and layer_list.l3_v_value is not None:
+            where_conditions.append(f"{layer_list.l3_id} = :l3_value")
             # Convert to appropriate type based on column name
-            params['l3_value'] = convert_value_to_appropriate_type(request.l3_v_value, request.l3_id)
+            params['l3_value'] = convert_value_to_appropriate_type(layer_list.l3_v_value, layer_list.l3_id)
         
         # Combine query parts
         if where_conditions:
@@ -273,25 +257,25 @@ async def fetch_layer_data(session: DBSession, request: LayerMapRequest, layer_l
 # Main Cache Handler - Updated to pass LayerList object
 ##############################################################################
 
-async def _get_cached_layer_data(request: LayerMapRequest, layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[bytes, bool]:
+async def _get_cached_layer_data(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[bytes, bool]:
     """Get layer tile from Redis cache or generate it if not cached (same pattern as map_site_list)"""
     
     # Convert request to filters dict for caching
     filters = {
         k: v for k, v in {
-            'l1_id': request.l1_id,
-            'l1_v_value': request.l1_v_value,
-            'l2_id': request.l2_id,
-            'l2_v_value': request.l2_v_value,
-            'l3_id': request.l3_id,
-            'l3_v_value': request.l3_v_value
+            'l1_id': layer_list.l1_id,
+            'l1_v_value': layer_list.l1_v_value,
+            'l2_id': layer_list.l2_id,
+            'l2_v_value': layer_list.l2_v_value,
+            'l3_id': layer_list.l3_id,
+            'l3_v_value': layer_list.l3_v_value
         }.items() if v is not None
     }
     
-    logger.info(f"Getting layer tile for {request.layer_id} with filters={filters}")
+    logger.info(f"Getting layer tile for {layer_list.id} with filters={filters}")
     
-    # Generate cache key
-    cache_key = _generate_cache_key(request.layer_id, filters)
+    # Generate cache key using layer_id (which is unique, unlike layer_table_name)
+    cache_key = _generate_cache_key(str(layer_list.id), filters)
     
     # Check if the data is in Redis cache
     is_cache_hit = False
@@ -305,32 +289,34 @@ async def _get_cached_layer_data(request: LayerMapRequest, layer_list: LayerList
             cached_dict = json.loads(cached_data)
             
             # Decode from base64 (same as map_site_list MVT handling)
-            import base64
-            tile_data = base64.b64decode(cached_dict.get('data'))
+            data_from_cache = cached_dict.get('data')
             
-            logger.info(f"Cache hit for layer {request.layer_id}")
-            is_cache_hit = True
+            if data_from_cache and isinstance(data_from_cache, str):
+                tile_data = base64.b64decode(data_from_cache)
+                logger.info(f"Cache hit for layer {layer_list.id}")
+                is_cache_hit = True
+            else:
+                logger.warning(f"Invalid cache data format. Expected string, got {type(data_from_cache)}")
         else:
-            logger.info(f"Cache miss for layer {request.layer_id}")
+            logger.info(f"Cache miss for layer {layer_list.id}")
     except Exception as e:
-        logger.warning(f"Redis cache unavailable, falling back to direct generation: {str(e)}")
+        logger.warning(f"Redis cache error: {str(e)}")
     
     # If not in cache or Redis unavailable, generate the data
     if not is_cache_hit:
         try:
             # Fetch the layer data using the already-fetched LayerList object
-            records = await fetch_layer_data(db, request, layer_list)
+            records = await fetch_layer_data(db, layer_list)
             
             if not records:
-                logger.warning(f"No data found for layer {request.layer_id} with given filters")
+                logger.warning(f"No data found for layer {layer_list.id} with given filters")
                 return None, False
                 
             # Generate the tile
-            tile_data = await _generate_layer_tile(request.layer_id, records)
-            
+            tile_data = await _generate_layer_tile(layer_list.id, records)
+
             # Store in Redis cache with expiry time (same pattern as map_site_list)
             try:
-                import base64
                 cache_value = {
                     'data': base64.b64encode(tile_data).decode('utf-8')
                 }
@@ -356,7 +342,7 @@ async def _get_cached_layer_data(request: LayerMapRequest, layer_list: LayerList
 
 async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSession):
     """
-    Generic handler for any layer map tiles based on layer_id and level filters.
+    Generic handler for any layer map tiles based on layer_table_name and level filters.
     Uses the same caching pattern as map_site_list.
     """
     try:        
@@ -369,21 +355,20 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
             )
         
         # Get the tile data from cache or generate it, passing the LayerList object
-        tile_data, is_cache_hit = await _get_cached_layer_data(request, layer_list, session, redis)
+        tile_data, is_cache_hit = await _get_cached_layer_data(layer_list, session, redis)
         
         if not tile_data:
             raise HTTPException(
                 status_code=404, 
                 detail="No data found for the given layer and filter parameters"
             )
-        
+
         # Set response headers (same pattern as map_site_list)
         response_headers = {
             "Cache-Control": "public, max-age=3600",
             "X-Cache": "HIT" if is_cache_hit else "MISS",
-            "X-Layer-Id": request.layer_id
+            "X-Layer-Id": str(layer_list.id)
         }
-        
         
         # Return the tile data as a response
         return Response(
@@ -420,11 +405,7 @@ if __name__ == "__main__":
 
     # Create request objects for testing
     test_request1 = LayerMapRequest(
-        layer_id="us_county_disease_claims_icd10_layer",
-        l1_id="claim_year",
-        l1_v_value="2025",
-        l2_id="icd10_code",
-        l2_v_value="C180"
+        layer_id = 890
     )
     
     # Test with disease claims layer
