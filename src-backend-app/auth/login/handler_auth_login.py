@@ -1,8 +1,8 @@
 import secrets
 import logging
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr
-from datetime import datetime
 from passlib.context import CryptContext
 
 from common.db.dependencies import DBSession
@@ -12,6 +12,7 @@ from common.auth.auth_service import (
     authenticate_user,
     create_session
 )
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -65,10 +66,8 @@ async def handler(login_data: LoginRequest, db: DBSession):
             expires=expires
         )
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Login successful",
-            data={
+        response = JSONResponse(
+            {
                 "access_token": access_token,
                 "token_type": "bearer",
                 "expires_at": int(expires.timestamp()),
@@ -81,6 +80,17 @@ async def handler(login_data: LoginRequest, db: DBSession):
                 "session_token": session_token
             }
         )
+        settings = get_settings()
+        response.set_cookie(
+            key="access_token",
+            value=access_token,
+            httponly=True,
+            secure=False if settings.RUN_LOCAL else True,  # Set to False for local dev if not using HTTPS
+            samesite="lax",
+            max_age=3600,
+            path="/"
+        )
+        return response
         
     except Exception as e:
         if isinstance(e, HTTPException):

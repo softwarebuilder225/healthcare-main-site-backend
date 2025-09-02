@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Cookie
 from typing import Annotated, Optional, List
 
 from common.db.dependencies import DBSession
@@ -133,8 +133,9 @@ async def get_saved_sites(
 # Organizations - Active Organization
 # --------------------------------------
 @user_router.get("/org/get_active")
-async def get_active_organization(user_id: UserID, db: DBSession):
+async def get_active_organization(user_id: UserID, db: DBSession, access_token: Optional[str] = Cookie(None)):
     """Get the user's currently active organization"""
+    # TODO: need to use access_token from cookie to authenticate the request later
     return await get_active_org_handler(user_id, db)
 
 @user_router.put("/org/update_active")

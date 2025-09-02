@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, Depends, Path
+from fastapi import APIRouter, Query, Depends, Path, Cookie
 from typing import Dict, Any, List, Optional, Annotated
 
 
@@ -653,10 +653,12 @@ async def get_organization_users(
     name: Optional[str] = Query(None, description="Filter by name (partial match)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
+    access_token: Optional[str] = Cookie(None),
 ):
     """
     Get all users across organizations with optional filtering - Kitsa Admin Level
     """
+    # TODO: need to use access_token from cookie to authenticate the request later
     form = GetOrgUsersForm(
         user_id=user_id,
         org_id=org_id,
