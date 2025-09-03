@@ -1,8 +1,9 @@
 import logging
-import mapbox_vector_tile
 import json
 import os
 import base64
+import gzip
+import asyncio
 from shapely import wkb
 from fastapi import HTTPException, Response
 from typing import List, Dict, Any, Optional, Tuple, Union
@@ -23,9 +24,26 @@ logging.basicConfig(level=logging.INFO)
 # Cache TTL in seconds (50 hours)
 CACHE_TTL = 180000
 
-# Create a single shared thread pool at module level (same as map_site_list)
-MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)  # Optimal for I/O bound tasks
+# Cache operation timeout in seconds
+CACHE_TIMEOUT = 30
+
+# Create a single shared thread pool at module level
+MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)
 THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS)
+
+##############################################################################
+# Compression utilities for Redis cache
+##############################################################################
+
+def compress_json_data(data: dict) -> bytes:
+    """Compress JSON data using gzip for Redis storage"""
+    json_str = json.dumps(data, separators=(',', ':'))  # Compact JSON
+    return gzip.compress(json_str.encode('utf-8'))
+
+def decompress_json_data(compressed_data: bytes) -> dict:
+    """Decompress gzip data back to JSON dict"""
+    json_str = gzip.decompress(compressed_data).decode('utf-8')
+    return json.loads(json_str)
 
 ##############################################################################
 # Request Model
@@ -96,12 +114,12 @@ def convert_value_to_appropriate_type(value: Union[str, int, float], column_name
         return str(value)
 
 ##############################################################################
-# MVT Creation Utility (Using thread pool like map_site_list)
+# GeoJSON Creation Utility
 ##############################################################################
 
-async def _generate_layer_tile(layer_id: int, records: List[dict]) -> bytes:
-    """Generate vector tiles from layer data using shared thread pool for CPU-bound processing"""
-    
+async def _generate_layer_geojson(layer_id: int, records: List[dict]) -> dict:
+    """Generate GeoJSON from layer data using shared thread pool for CPU-bound processing"""
+
     def process_record(record):
         properties = record.copy()
         geometry = properties.pop('geometry', None)
@@ -117,10 +135,11 @@ async def _generate_layer_tile(layer_id: int, records: List[dict]) -> bytes:
                 
             shapely_geom = wkb.loads(wkb_data)
             
-            # Filter out None values from properties
+            # Filter out None values from properties but preserve empty strings, 0, False, etc.
             filtered_properties = {k: v for k, v in properties.items() if v is not None}
-                        
+            
             return {
+                "type": "Feature",
                 "geometry": mapping(shapely_geom),
                 "properties": filtered_properties,
             }
@@ -128,37 +147,34 @@ async def _generate_layer_tile(layer_id: int, records: List[dict]) -> bytes:
             logger.warning(f"Geometry mapping failed: {e}")
             return None
 
-    # Use the shared thread pool (same pattern as map_site_list)
+    # Use the shared thread pool
     features_or_none = list(THREAD_POOL.map(process_record, records))
     
     # Filter out None values
     features = [f for f in features_or_none if f is not None]
-    
-    # Create the tile using the same pattern as map_site_list
-    tile_data = mapbox_vector_tile.encode(
-        {
-            "name": str(layer_id),
-            "features": features
-        },
-        default_options={"extents": 4096}
-    )
-    
-    return tile_data
+
+    # Create GeoJSON FeatureCollection
+    geojson = {
+        "type": "FeatureCollection",
+        "features": features
+    }
+
+    return geojson
 
 ##############################################################################
-# Cache Key Generation (Same pattern as map_site_list)
+# Cache Key Generation
 ##############################################################################
 
 def _generate_cache_key(layer_identifier: str, filters: Optional[Dict[str, Any]]) -> str:
-    """Generate a unique cache key based on layer identifier and filters (same pattern as map_site_list)"""
+    """Generate a unique cache key based on layer identifier and filters"""
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
-    # Use same pattern as map_site_list
-    key_data = f"layer_tile:{layer_identifier}:{filters_str}"
+    # Use different prefix for GeoJSON cache
+    key_data = f"layer_geojson:{layer_identifier}:{filters_str}"
     return key_data
 
 ##############################################################################
-# Layer Validation - Modified to return LayerList object
+# Layer Validation
 ##############################################################################
 
 async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Optional[LayerList]:
@@ -178,7 +194,7 @@ async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Opti
         return None
 
 ##############################################################################
-# Dynamic Layer Data Fetcher - Modified to accept LayerList object
+# Dynamic Layer Data Fetcher
 ##############################################################################
 
 async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Dict[str, Any]]:
@@ -197,7 +213,7 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
         # Always include geometry column along with map_properties
         columns_list = list(map_properties)
         if 'geometry' not in [col.lower() for col in columns_list]:
-            columns_list.append('geometry')  # Add geometry column
+            columns_list.append('geometry')
             
         columns = ",".join(columns_list)
 
@@ -215,19 +231,16 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
         # Add L1 filter if provided
         if layer_list.l1_id and layer_list.l1_v_value is not None:
             where_conditions.append(f"{layer_list.l1_id} = :l1_value")
-            # Convert to appropriate type based on column name
             params['l1_value'] = convert_value_to_appropriate_type(layer_list.l1_v_value, layer_list.l1_id)
 
         # Add L2 filter if provided
         if layer_list.l2_id and layer_list.l2_v_value is not None:
             where_conditions.append(f"{layer_list.l2_id} = :l2_value")
-            # Convert to appropriate type based on column name
             params['l2_value'] = convert_value_to_appropriate_type(layer_list.l2_v_value, layer_list.l2_id)
 
         # Add L3 filter if provided
         if layer_list.l3_id and layer_list.l3_v_value is not None:
             where_conditions.append(f"{layer_list.l3_id} = :l3_value")
-            # Convert to appropriate type based on column name
             params['l3_value'] = convert_value_to_appropriate_type(layer_list.l3_v_value, layer_list.l3_id)
         
         # Combine query parts
@@ -238,8 +251,6 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
         query_parts.append("LIMIT 10000")
         
         final_query = " ".join(query_parts)
-        
-        logger.info(f"Executing query: {final_query} with params: {params}")
         
         start_time = time.time()
         result = await session.execute(text(final_query), params)
@@ -254,12 +265,13 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
         raise HTTPException(status_code=500, detail=f"Error fetching layer data: {str(e)}")
 
 ##############################################################################
-# Main Cache Handler - Updated to pass LayerList object
+# Main Cache Handler
 ##############################################################################
 
-async def _get_cached_layer_data(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[bytes, bool]:
-    """Get layer tile from Redis cache or generate it if not cached (same pattern as map_site_list)"""
-    
+
+async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[dict, bool]:
+    """Get layer GeoJSON from Redis cache or generate it if not cached"""
+
     # Convert request to filters dict for caching
     filters = {
         k: v for k, v in {
@@ -271,34 +283,41 @@ async def _get_cached_layer_data(layer_list: LayerList, db: DBSession, redis: Re
             'l3_v_value': layer_list.l3_v_value
         }.items() if v is not None
     }
-    
-    logger.info(f"Getting layer tile for {layer_list.id} with filters={filters}")
+
+    logger.info(f"Getting layer GeoJSON for {layer_list.id}")
     
     # Generate cache key using layer_id (which is unique, unlike layer_table_name)
     cache_key = _generate_cache_key(str(layer_list.id), filters)
     
     # Check if the data is in Redis cache
     is_cache_hit = False
-    tile_data = None
-    
+    geojson_data = None
+
     # Try to get from cache first
     try:
-        cached_data = await redis.get(cache_key)
+        cached_data = await asyncio.wait_for(redis.get(cache_key), timeout=CACHE_TIMEOUT)
         if cached_data:
-            # Deserialize the cached data (same pattern as map_site_list)
-            cached_dict = json.loads(cached_data)
-            
-            # Decode from base64 (same as map_site_list MVT handling)
-            data_from_cache = cached_dict.get('data')
-            
-            if data_from_cache and isinstance(data_from_cache, str):
-                tile_data = base64.b64decode(data_from_cache)
+            try:
+                # Check if data is compressed (gzip magic number: 0x1f, 0x8b)
+                if isinstance(cached_data, bytes) and len(cached_data) >= 2 and cached_data[:2] == b'\x1f\x8b':
+                    # Data is compressed
+                    geojson_data = decompress_json_data(cached_data)
+                elif isinstance(cached_data, bytes):
+                    # Data is uncompressed bytes, decode to string first
+                    geojson_data = json.loads(cached_data.decode('utf-8'))
+                else:
+                    # Data is uncompressed string (shouldn't happen with decode_responses=False)
+                    geojson_data = json.loads(cached_data)
+                
                 logger.info(f"Cache hit for layer {layer_list.id}")
                 is_cache_hit = True
-            else:
-                logger.warning(f"Invalid cache data format. Expected string, got {type(data_from_cache)}")
+            except (gzip.BadGzipFile, json.JSONDecodeError, UnicodeDecodeError) as e:
+                logger.warning(f"Failed to decompress/parse cached data for layer {layer_list.id}: {e}")
+                # Continue to regenerate data
         else:
             logger.info(f"Cache miss for layer {layer_list.id}")
+    except asyncio.TimeoutError:
+        logger.warning(f"Redis cache read timeout for layer {layer_list.id}")
     except Exception as e:
         logger.warning(f"Redis cache error: {str(e)}")
     
@@ -311,88 +330,94 @@ async def _get_cached_layer_data(layer_list: LayerList, db: DBSession, redis: Re
             if not records:
                 logger.warning(f"No data found for layer {layer_list.id} with given filters")
                 return None, False
-                
-            # Generate the tile
-            tile_data = await _generate_layer_tile(layer_list.id, records)
 
-            # Store in Redis cache with expiry time (same pattern as map_site_list)
+            # Generate the GeoJSON
+            geojson_data = await _generate_layer_geojson(layer_list.id, records)
+
+            # Store in Redis cache with compression and timeout
             try:
-                cache_value = {
-                    'data': base64.b64encode(tile_data).decode('utf-8')
-                }
-                    
-                await redis.setex(
-                    cache_key,
-                    CACHE_TTL,
-                    json.dumps(cache_value)
-                )
-                logger.info(f"Stored layer tile in cache: {cache_key}")
-            except Exception as e:
-                logger.warning(f"Could not store layer tile in Redis cache: {str(e)}")
+                # Compress the data
+                compressed_data = compress_json_data(geojson_data)
                 
+                # Store with timeout to avoid blocking
+                await asyncio.wait_for(
+                    redis.setex(cache_key, CACHE_TTL, compressed_data),
+                    timeout=CACHE_TIMEOUT
+                )
+            except asyncio.TimeoutError:
+                logger.warning(f"Redis cache write timeout for layer {layer_list.id}")
+            except Exception as e:
+                logger.warning(f"Could not store layer GeoJSON in Redis cache: {str(e)}")
+                # Don't raise here - we still have the data to return
+
         except Exception as e:
-            logger.error(f"Error generating layer tile: {str(e)}", exc_info=True)
+            logger.error(
+                f"Error generating layer GeoJSON: {str(e)}", exc_info=True)
             raise
-    
-    return tile_data, is_cache_hit
+
+    return geojson_data, is_cache_hit
 
 ##############################################################################
-# Main Handler - Updated to accept LayerMapRequest directly
+# Main Handler
 ##############################################################################
+
 
 async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSession):
     """
-    Generic handler for any layer map tiles based on layer_table_name and level filters.
-    Uses the same caching pattern as map_site_list.
+    Generic handler for any layer map data - returns GeoJSON
     """
-    try:        
+    try:
         # Validate layer access and get the LayerList object
         layer_list = await validate_layer_access(request, session)
         if not layer_list:
             raise HTTPException(
-                status_code=404, 
+                status_code=404,
                 detail=f"Layer '{request.layer_id}' not found or not active"
             )
-        
-        # Get the tile data from cache or generate it, passing the LayerList object
-        tile_data, is_cache_hit = await _get_cached_layer_data(layer_list, session, redis)
-        
-        if not tile_data:
+
+        # Get the GeoJSON data from cache or generate it
+        geojson_data, is_cache_hit = await _get_cached_layer_geojson(layer_list, session, redis)
+
+        if not geojson_data:
             raise HTTPException(
-                status_code=404, 
+                status_code=404,
                 detail="No data found for the given layer and filter parameters"
             )
 
-        # Set response headers (same pattern as map_site_list)
+        # Set response headers for JSON
         response_headers = {
+            "Content-Type": "application/json",
             "Cache-Control": "public, max-age=3600",
             "X-Cache": "HIT" if is_cache_hit else "MISS",
-            "X-Layer-Id": str(layer_list.id)
+            "X-Layer-Id": str(layer_list.id),
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, OPTIONS",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type"
         }
-        
-        # Return the tile data as a response
+
+        # Return the GeoJSON data as JSON response
         return Response(
-            content=tile_data,
-            media_type="application/x-protobuf",
+            content=json.dumps(geojson_data),
+            media_type="application/json",
             headers=response_headers
         )
-            
+
     except HTTPException:
         # Re-raise HTTP exceptions (they have proper status codes)
         raise
     except ValueError as e:
-        logger.error(f"Validation error generating layer tile: {str(e)}")
+        logger.error(f"Validation error generating layer GeoJSON: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Invalid parameters for layer tile: {str(e)}",
+            message=f"Invalid parameters for layer GeoJSON: {str(e)}",
             data=None
         )
     except Exception as e:
-        # For unexpected errors, log and return StandardResponse (same pattern as map_site_list)
-        logger.error(f"Error generating layer tile: {str(e)}")
+        # For unexpected errors, log and return StandardResponse
+        logger.error(f"Error generating layer GeoJSON: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message="Error generating layer tile",
+            message="Error generating layer GeoJSON",
             data=None
         )
 
@@ -405,18 +430,9 @@ if __name__ == "__main__":
 
     # Create request objects for testing
     test_request1 = LayerMapRequest(
-        layer_id = 890
+        layer_id=891
     )
-    
+
     # Test with disease claims layer
     result1 = test_handler(handler, test_request1, stage='dev')
     print("Disease claims result:", result1)
-    
-    # # Test with demographics layer
-    # test_request2 = LayerMapRequest(
-    #     layer_id="us_county_demographics_layer",
-    #     l1_id="year",
-    #     l1_v_value="2024"
-    # )
-    # result2 = test_handler(handler, test_request2, stage='dev')
-    # print("Demographics result:", result2)

@@ -45,17 +45,11 @@ async def get_layers_list(
     return await handler_layers_list_user(form, db)
 
 
-@layer_router.get("/map/{layer_id}.pbf", summary="Get Vector Tile for Layer Data")
+@layer_router.get("/map/{layer_id}.geojson", summary="Get Layer as GeoJSON")
 async def get_layer_map_tile(
     db: DBSession,
     redis: RedisSession,
-    layer_id: str = Path(..., description="Layer table name/identifier"),
-    l1_id: Optional[str] = Query(None, description="L1 column name for filtering"),
-    l1_v_value: Optional[str] = Query(None, description="L1 filter value"),
-    l2_id: Optional[str] = Query(None, description="L2 column name for filtering"),
-    l2_v_value: Optional[str] = Query(None, description="L2 filter value"),
-    l3_id: Optional[str] = Query(None, description="L3 column name for filtering"),
-    l3_v_value: Optional[str] = Query(None, description="L3 filter value")
+    layer_id: int = Path(..., description="Layer table name/identifier")
 ):
     """
     Get a vector tile for the requested layer and map coordinates.
@@ -65,28 +59,16 @@ async def get_layer_map_tile(
     
     **Path Parameters:**
     - **layer_id**: The identifier of the layer table to query
-    
-    **Query Parameters (Optional Filters):**
-    - **l1_id/l1_v_value**: Level 1 column name and filter value (e.g., "claim_year" = "2024")
-    - **l2_id/l2_v_value**: Level 2 column name and filter value (e.g., "icd10_code" = "C180") 
-    - **l3_id/l3_v_value**: Level 3 column name and filter value
-    
+
     **Example Usage:**
-    - `/layers/map/us_county_disease_claims_icd10_layer.pbf`
-    - `/layers/map/us_county_disease_claims_icd10_layer.pbf?l1_id=claim_year&l1_v_value=2024&l2_id=icd10_code&l2_v_value=C180`
+    - `/layers/map/890.geojson`
     
     **Returns:**
-    Vector tile data in Protocol Buffer format (.pbf) that can be consumed by mapping libraries like Mapbox GL JS or Leaflet.
+    GeoJSON data that can be consumed by mapping libraries like Mapbox GL JS or Leaflet.
     """
     # Create LayerMapRequest object directly
     request = LayerMapRequest(
-        layer_id=layer_id,
-        l1_id=l1_id,
-        l1_v_value=l1_v_value,
-        l2_id=l2_id,
-        l2_v_value=l2_v_value,
-        l3_id=l3_id,
-        l3_v_value=l3_v_value
+        layer_id=layer_id
     )
     
     # Call the handler with the request object

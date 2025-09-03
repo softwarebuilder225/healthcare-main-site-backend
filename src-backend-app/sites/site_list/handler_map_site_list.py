@@ -306,6 +306,10 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
     try:
         cached_data = await redis.get(cache_key)
         if cached_data:
+            # Handle bytes response (decode_responses=False in Redis config)
+            if isinstance(cached_data, bytes):
+                cached_data = cached_data.decode('utf-8')
+            
             # Deserialize the cached data
             cached_dict = json.loads(cached_data)
             data = cached_dict.get('data')
@@ -377,7 +381,7 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
                 await redis.setex(
                     cache_key,
                     CACHE_TTL,
-                    json.dumps(cache_value)
+                    json.dumps(cache_value).encode('utf-8')  # Encode to bytes
                 )
                 logger.info(f"Stored {format} in cache: {cache_key}")
             except Exception as e:
@@ -462,7 +466,7 @@ async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
 
 if __name__ == "__main__":
     import os
-    os.environ["STAGE"] = "stg"
+    os.environ["STAGE"] = "dev"
 
     from common.utils.utils_test import test_handler
     from common.llm.config import initialize_llm_config
@@ -473,7 +477,7 @@ if __name__ == "__main__":
         z=4,
         x=2,
         y=5,
-        format="geojson",
+        format="mvt",
         filters={
             # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": "breast cancer",
