@@ -23,6 +23,8 @@ from curation.list.handler_list_pending                                     impo
 from curation.list.handler_reject_pending                                   import handler as handler_reject_pending, RejectCurationForm
 from curation.update.handler_curation_update_badges                         import handler as handler_curation_update_badges, SiteIsVerifiedAndEHRConnectedRequest
 from curation.update.handler_curation_update_org_site_association           import handler as handler_curation_update_org_site_association, UpdateOrganisationSiteAssociationForm
+from curation.update.handler_curation_bulk_add_org_to_sites                 import handler as handler_curation_bulk_add_org_to_sites, BulkAddOrgToSitesForm
+from curation.update.handler_curation_bulk_remove_org_from_sites             import handler as handler_curation_bulk_remove_org_from_sites, BulkRemoveOrgFromSitesForm
 from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
 
 
@@ -380,6 +382,118 @@ async def update_organisation_site_associations(
     ```
     """
     return await handler_curation_update_org_site_association(form_data, db)
+
+
+@curation_router.post("/update/bulk_add_org_to_sites", summary="Bulk Add Organization to Multiple Sites")
+async def bulk_add_organization_to_sites(
+    form_data: BulkAddOrgToSitesForm,
+    db: DBSession
+):
+    """
+    Associate a single organization with multiple sites at once.
+    
+    This endpoint allows you to efficiently associate many sites with one organization,
+    which is useful for bulk operations like adding a new sponsor organization to 
+    multiple trial sites.
+    
+    **Parameters:**
+    - **site_ids**: List of site IDs to associate with the organization
+    - **org_id**: Organization ID to associate with all specified sites
+    
+    **Response includes:**
+    - **org_id**: The organization ID that was associated
+    - **org_name**: The organization name
+    - **total_sites_requested**: Total number of sites in the request
+    - **created_associations**: Site IDs where new associations were created
+    - **existing_associations**: Site IDs that were already associated
+    - **invalid_site_ids**: Site IDs that don't exist
+    
+    **Features:**
+    - Validates that the organization exists before processing
+    - Identifies invalid site IDs and reports them
+    - Skips sites that are already associated (idempotent)
+    - Creates associations only for valid, unassociated sites
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "site_ids": [123, 456, 789, 101, 102],
+        "org_id": 1
+    }
+    ```
+    
+    Example response:
+    ```json
+    {
+        "org_id": 1,
+        "org_name": "Kitsa",
+        "total_sites_requested": 5,
+        "created_associations": [123, 789, 102],
+        "existing_associations": [456],
+        "invalid_site_ids": [101],
+        "status": "SUCCESS",
+        "message": "Created associations for 3 sites. Found 1 existing associations. Ignored 1 invalid site IDs."
+    }
+    ```
+    """
+    return await handler_curation_bulk_add_org_to_sites(form_data, db)
+
+
+@curation_router.post("/update/bulk_remove_org_from_sites", summary="Bulk Remove Organization from Multiple Sites")
+async def bulk_remove_organization_from_sites(
+    form_data: BulkRemoveOrgFromSitesForm,
+    db: DBSession
+):
+    """
+    Remove a single organization from multiple sites at once.
+    
+    This endpoint allows you to efficiently disassociate many sites from one organization,
+    which is useful for bulk operations like removing a sponsor organization from 
+    multiple trial sites when a contract ends.
+    
+    **Parameters:**
+    - **site_ids**: List of site IDs to disassociate from the organization
+    - **org_id**: Organization ID to remove from all specified sites
+    
+    **Response includes:**
+    - **org_id**: The organization ID that was disassociated
+    - **org_name**: The organization name
+    - **total_sites_requested**: Total number of sites in the request
+    - **removed_associations**: Site IDs where associations were removed
+    - **non_associated_sites**: Site IDs that were not associated
+    - **invalid_site_ids**: Site IDs that don't exist
+    
+    **Features:**
+    - Validates that the organization exists before processing
+    - Identifies invalid site IDs and reports them
+    - Skips sites that are not associated (idempotent)
+    - Removes associations only for valid, associated sites
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "site_ids": [123, 456, 789, 101, 102],
+        "org_id": 1
+    }
+    ```
+    
+    Example response:
+    ```json
+    {
+        "org_id": 1,
+        "org_name": "Kitsa",
+        "total_sites_requested": 5,
+        "removed_associations": [123, 456],
+        "non_associated_sites": [789, 102],
+        "invalid_site_ids": [101],
+        "status": "SUCCESS",
+        "message": "Removed associations for 2 sites. Found 2 sites that were not associated. Ignored 1 invalid site IDs."
+    }
+    ```
+    """
+    return await handler_curation_bulk_remove_org_from_sites(form_data, db)
 
 
 #=========================
