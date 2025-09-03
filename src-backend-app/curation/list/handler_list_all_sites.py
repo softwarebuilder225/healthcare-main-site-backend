@@ -13,14 +13,18 @@ from common.sqlalchemy_models.sites.curation import (
 from common.sqlalchemy_models.sites.site import (
     KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
 )
+from common.sqlalchemy_models.sites.helpers import SiteConditions
 from common.sqlalchemy_models.user.org import Organization
 
 logger = logging.getLogger(__name__)
-
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 
 class ListAllSitesForm(BaseModel):
     """Request model for listing all sites"""
-    action_type: Optional[str] = Field(None, description="Filter by action type")
+    action_type: Optional[List[str]] = Field(None, description="Filter by action types (list of exact action type values)")
     
     # Site Curation Master filters
     tags: Optional[List[str]] = Field(None, description="Filter by tags (finds records containing any of these tags)")
@@ -32,6 +36,7 @@ class ListAllSitesForm(BaseModel):
     city: Optional[str] = Field(None, description="Filter by city")
     zip: Optional[str] = Field(None, description="Filter by zip code")
     country: Optional[str] = Field(None, description="Filter by country")
+    conditions: Optional[List[str]] = Field(None, description="Filter by conditions (finds sites with any of these conditions)")
     org_id: Optional[int] = Field(None, description="Filter by organization ID")
     site_id: Optional[int] = Field(None, description="Filter by specific site ID")
     kitsa_id: Optional[str] = Field(None, description="Filter by specific Kitsa ID")
@@ -46,12 +51,13 @@ class ListAllSitesForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "action_type": "CREATED",
+                "action_type": ["CREATED", "UPDATED"],
                 "tags": ["cardiology", "primary-care"],
                 "notes": "primary site",
                 "site_name": "Mayo Clinic",
                 "state": "MN",
                 "city": "Rochester",
+                "conditions": ["breast cancer", "diabetes"],
                 "page": 0,
                 "limit": 20
             }
@@ -146,6 +152,17 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
             .outerjoin(OrganizationSiteAssociation, KitsaSite.id == OrganizationSiteAssociation.site_id)
             .outerjoin(Organization, OrganizationSiteAssociation.org_id == Organization.id)
+        )
+        
+        # Apply org_id filter using IN subquery for better performance
+        if form.org_id:
+            # Use IN subquery - more efficient than EXISTS for filtering
+            org_sites_subquery = select(OrganizationSiteAssociation.site_id).where(
+                OrganizationSiteAssociation.org_id == form.org_id
+            ).distinct()
+            query = query.where(KitsaSite.id.in_(org_sites_subquery))
+        
+        query = (query
             .group_by(
                 SiteCurationMaster.id,
                 KitsaSite.id,
@@ -173,13 +190,21 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         
         # Apply filters
         if form.action_type:
-            try:
-                action_enum = CurationStatus(form.action_type)
-                query = query.where(SiteCurationMaster.action_type == action_enum)
-            except ValueError:
+            if isinstance(form.action_type, list) and form.action_type:
+                try:
+                    # Convert all action types to enums
+                    action_enums = [CurationStatus(action) for action in form.action_type]
+                    query = query.where(SiteCurationMaster.action_type.in_(action_enums))
+                except ValueError as e:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Invalid action type in list: {str(e)}",
+                        data=None
+                    )
+            else:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Invalid action type: {form.action_type}",
+                    message="action_type must be a non-empty list",
                     data=None
                 )
         
@@ -220,6 +245,17 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         if form.country:
             query = query.where(KitsaSiteNameLocation.country == form.country)
             
+        # Apply conditions filter using IN subquery with SiteConditions helper table
+        if form.conditions:
+            # Use IN subquery - often more efficient than EXISTS for filtering
+            conditions_subquery = select(SiteConditions.site_id).where(
+                or_(*[
+                    SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
+                    for condition in form.conditions
+                ])
+            ).distinct()
+            query = query.where(KitsaSite.id.in_(conditions_subquery))
+            
         if form.site_id:
             query = query.where(KitsaSite.id == form.site_id)
             
@@ -237,14 +273,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             
         if form.is_parent is not None:
             query = query.where(KitsaSite.is_parent == form.is_parent)
-            
-        if form.org_id:
-            # Add organization filter through OrganizationSiteAssociation using HAVING
-            query = query.having(
-                func.array_agg(OrganizationSiteAssociation.org_id).op('&&')(
-                    func.array([form.org_id])
-                )
-            )
+        
+        # Note: org_id filtering is handled above using EXISTS subquery to preserve all org aggregations
         
         # Get total count
         count_query = select(func.count()).select_from(query.subquery())
@@ -263,16 +293,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         for row in rows:
             master = row[0]  # SiteCurationMaster object
             
-            # Get current name from history
-            name_result = await db.execute(
-                select(SiteCurationName).where(
-                    SiteCurationName.kitsa_id == master.kitsa_id,
-                    SiteCurationName.is_current == True,
-                    SiteCurationName.status == CurationVerificationStatus.APPROVED
-                )
-            )
-            name_record = name_result.scalar_one_or_none()
-            current_name = name_record.name if name_record else master.ctgov_name
+            # Use the actual site name from KitsaSiteNameLocation, fallback to ctgov_name
+            current_name = row.site_name if row.site_name else master.ctgov_name
             
             # Get organization associations from aggregated data
             organizations = row.organizations if row.organizations else []
@@ -352,9 +374,11 @@ if __name__ == "__main__":
 
     from common.utils.utils_test import test_handler    
     request = ListAllSitesForm(
-        # action_type="CREATED",
+        # action_type=["MERGED"],
+        # conditions=["breast cancer", "diabetes"],  # Test conditions filter
         # site_name="Mayo",
         # state="MN",
+        org_id=1,  # Test org_id filter
         page=0,
         limit=2
     )
