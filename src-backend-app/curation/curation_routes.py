@@ -72,7 +72,7 @@ curation_router = APIRouter()
 @curation_router.get("/list", summary="List All Sites")
 async def list_master_sites(
     db: DBSession,
-    action_type: Optional[str] = Query(None, description="Filter by action type (CREATED, UPDATED, etc.)"),
+    action_type: Optional[List[str]] = Query(None, description="Filter by action types (list of exact action type values)", alias="action_type[]"),
     
     # Site Curation Master filters
     tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)", alias="tags[]"),
@@ -84,6 +84,7 @@ async def list_master_sites(
     city: Optional[str] = Query(None, description="Filter by city"),
     zip: Optional[str] = Query(None, description="Filter by zip code"),
     country: Optional[str] = Query(None, description="Filter by country"),
+    conditions: Optional[List[str]] = Query(None, description="Filter by conditions (finds sites with any of these conditions)", alias="conditions[]"),
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     site_id: Optional[int] = Query(None, description="Filter by specific site ID"),
     kitsa_id: Optional[str] = Query(None, description="Filter by specific Kitsa ID"),
@@ -100,7 +101,7 @@ async def list_master_sites(
     Get a paginated list of curation master records with comprehensive filtering options.
     
     **Curation Master Filters:**
-    - **action_type**: Filter by action type (CREATED, UPDATED, DELETED, MERGED)
+    - **action_type**: Filter by action types (list of exact action type values: CREATED, UPDATED, DELETED, MERGED)
     - **tags**: Filter by tags (finds records containing any of these tags)
     - **notes**: Filter by notes (partial match, case-insensitive)
     
@@ -110,6 +111,7 @@ async def list_master_sites(
     - **city**: Filter by city (exact match)
     - **zip**: Filter by zip code (exact match)
     - **country**: Filter by country (exact match)
+    - **conditions**: Filter by conditions (finds sites with any of these conditions)
     - **org_id**: Filter by organization ID
     - **site_id**: Filter by specific site ID
     - **kitsa_id**: Filter by specific Kitsa ID
@@ -124,8 +126,9 @@ async def list_master_sites(
     
     Example requests:
     ```
-    GET /curation/list?action_type=CREATED&site_name=Mayo&page=0&limit=20
+    GET /curation/list?action_type=CREATED&action_type=UPDATED&site_name=Mayo&page=0&limit=20
     GET /curation/list?tags=cardiology&tags=oncology&state=CA&is_verified=true
+    GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY
     GET /curation/list?kitsa_id=KS-12345678
     ```
     """
@@ -139,6 +142,7 @@ async def list_master_sites(
         city=city,
         zip=zip,
         country=country,
+        conditions=conditions,
         org_id=org_id,
         site_id=site_id,
         kitsa_id=kitsa_id,

@@ -142,6 +142,21 @@ def upgrade() -> None:
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_media'                     ,'sites')
 
+    # Organization Site Association indexes - CRITICAL for org_id filtering
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_site_association', 'sites')
+    create_index_if_not_exists('idx_org_site_assoc_site_id', 'organization_site_association', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_org_site_assoc_org_id', 'organization_site_association', ['org_id'], 'sites')
+    # MOST IMPORTANT: Composite index for EXISTS subquery performance
+    create_index_if_not_exists('idx_org_site_assoc_site_org', 'organization_site_association', ['site_id', 'org_id'], 'sites')
+    # Additional indexes for searching/filtering
+    create_lower_index_if_not_exists('idx_org_site_assoc_notes_lower', 'organization_site_association', 'notes', 'sites')
+    
+    # GIN index for tags array in organization_site_association
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_site_assoc_tags_gin 
+        ON sites.organization_site_association USING GIN (tags)
+    """)
+
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
