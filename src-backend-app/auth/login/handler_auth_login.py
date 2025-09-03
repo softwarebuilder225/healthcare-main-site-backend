@@ -87,7 +87,7 @@ async def handler(login_data: LoginRequest, db: DBSession):
             httponly=True,
             secure=False if settings.RUN_LOCAL else True,  # Set to False for local dev if not using HTTPS
             samesite="lax",
-            max_age=3600,
+            max_age=3600 * 10,
             path="/"
         )
         return response
