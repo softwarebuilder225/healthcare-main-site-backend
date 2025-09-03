@@ -2,7 +2,6 @@ import logging
 import json
 import os
 import base64
-import gzip
 from shapely import wkb
 from fastapi import HTTPException, Response
 from typing import List, Dict, Any, Optional, Tuple, Union
@@ -101,62 +100,7 @@ def convert_value_to_appropriate_type(value: Union[str, int, float], column_name
         return str(value)
 
 ##############################################################################
-# Cache Compression Utilities
-##############################################################################
-
-
-def compress_geojson_for_cache(geojson_data: dict) -> str:
-    """Compress GeoJSON data for Redis cache storage"""
-    try:
-        # Create compact JSON (no whitespace)
-        json_str = json.dumps(geojson_data, separators=(',', ':'))
-
-        # Compress with gzip
-        json_bytes = json_str.encode('utf-8')
-        compressed_data = gzip.compress(json_bytes)
-
-        # Encode to base64 for Redis storage
-        encoded_data = base64.b64encode(compressed_data).decode('utf-8')
-
-        # Log compression stats
-        original_size = len(json_bytes)
-        compressed_size = len(compressed_data)
-        compression_ratio = compressed_size / original_size
-
-        logger.info(f"Cache compression: {original_size:,} -> {compressed_size:,} bytes "
-                    f"({compression_ratio:.1%} of original, {len(encoded_data):,} chars encoded)")
-
-        return encoded_data
-
-    except Exception as e:
-        logger.error(f"Error compressing GeoJSON for cache: {str(e)}")
-        raise
-
-
-def decompress_geojson_from_cache(encoded_data: str) -> dict:
-    """Decompress GeoJSON data from Redis cache"""
-    try:
-        # Decode from base64
-        compressed_data = base64.b64decode(encoded_data)
-
-        # Decompress with gzip
-        decompressed_data = gzip.decompress(compressed_data)
-
-        # Parse JSON
-        geojson_data = json.loads(decompressed_data.decode('utf-8'))
-
-        logger.info(f"Cache decompression: {len(encoded_data):,} chars -> "
-                    f"{len(decompressed_data):,} bytes -> "
-                    f"{len(geojson_data.get('features', []))} features")
-
-        return geojson_data
-
-    except Exception as e:
-        logger.error(f"Error decompressing GeoJSON from cache: {str(e)}")
-        raise
-
-##############################################################################
-# GeoJSON Creation Utility (Replaces MVT creation)
+# GeoJSON Creation Utility
 ##############################################################################
 
 
@@ -177,16 +121,9 @@ async def _generate_layer_geojson(layer_id: int, records: List[dict]) -> dict:
                 wkb_data = geometry
 
             shapely_geom = wkb.loads(wkb_data)
-
-            # Debug: Log coordinate info for first few features
-            if len(records) <= 5:  # Only log for small datasets to avoid spam
-                if shapely_geom.geom_type == 'Point':
-                    logger.info(
-                        f"BACKEND GeoJSON - Point: {shapely_geom.x}, {shapely_geom.y}")
-                elif shapely_geom.geom_type == 'Polygon':
-                    centroid = shapely_geom.centroid
-                    logger.info(
-                        f"BACKEND GeoJSON - Polygon centroid: {centroid.x}, {centroid.y}")
+            
+            print("properties: ", properties)
+            print("properties items: ", properties.items())
 
             # Filter out None values from properties
             filtered_properties = {k: v for k,
@@ -228,7 +165,7 @@ def _generate_cache_key(layer_identifier: str, filters: Optional[Dict[str, Any]]
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
     # Use different prefix for GeoJSON cache
-    key_data = f"layer_geojson_compressed:{layer_identifier}:{filters_str}"
+    key_data = f"layer_geojson:{layer_identifier}:{filters_str}"
     return key_data
 
 ##############################################################################
@@ -336,12 +273,12 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
             status_code=500, detail=f"Error fetching layer data: {str(e)}")
 
 ##############################################################################
-# Main Cache Handler - Updated with Compression
+# Main Cache Handler - Updated for GeoJSON
 ##############################################################################
 
 
 async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[dict, bool]:
-    """Get layer GeoJSON from Redis cache or generate it if not cached - WITH COMPRESSION"""
+    """Get layer GeoJSON from Redis cache or generate it if not cached"""
 
     # Convert request to filters dict for caching
     filters = {
@@ -365,31 +302,20 @@ async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis:
     is_cache_hit = False
     geojson_data = None
 
-    # Try to get from cache first - WITH DECOMPRESSION
+    # Try to get from cache first
     try:
-        cached_compressed_data = await redis.get(cache_key)
-        if cached_compressed_data:
-            try:
-                # Decompress the cached data
-                geojson_data = decompress_geojson_from_cache(
-                    cached_compressed_data)
-                logger.info(
-                    f"Cache HIT for layer {layer_list.id} - decompressed successfully")
-                is_cache_hit = True
-
-            except Exception as decomp_error:
-                logger.warning(
-                    f"Failed to decompress cached data for layer {layer_list.id}: {decomp_error}")
-                # Continue to regenerate data if decompression fails
-                is_cache_hit = False
+        cached_data = await redis.get(cache_key)
+        if cached_data:
+            # Parse cached JSON directly
+            geojson_data = json.loads(cached_data)
+            logger.info(f"Cache hit for layer {layer_list.id}")
+            is_cache_hit = True
         else:
-            logger.info(
-                f"Cache MISS for layer {layer_list.id} - no cached data found")
+            logger.info(f"Cache miss for layer {layer_list.id}")
     except Exception as e:
-        logger.warning(
-            f"Redis cache access error for layer {layer_list.id}: {str(e)}")
+        logger.warning(f"Redis cache error: {str(e)}")
 
-    # If not in cache or decompression failed, generate the data
+    # If not in cache or Redis unavailable, generate the data
     if not is_cache_hit:
         try:
             # Fetch the layer data using the already-fetched LayerList object
@@ -403,18 +329,17 @@ async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis:
             # Generate the GeoJSON
             geojson_data = await _generate_layer_geojson(layer_list.id, records)
 
-            # Store compressed data in Redis cache - WITH COMPRESSION
+            # Store in Redis cache with expiry time
             try:
-                compressed_data = compress_geojson_for_cache(geojson_data)
-
-                await redis.setex(cache_key, CACHE_TTL, compressed_data)
-                logger.info(
-                    f"Stored COMPRESSED layer GeoJSON in cache: {cache_key}")
-
-            except Exception as cache_error:
+                await redis.setex(
+                    cache_key,
+                    CACHE_TTL,
+                    json.dumps(geojson_data)
+                )
+                logger.info(f"Stored layer GeoJSON in cache: {cache_key}")
+            except Exception as e:
                 logger.warning(
-                    f"Could not store compressed layer GeoJSON in Redis cache: {str(cache_error)}")
-                # Continue without caching - the data is still valid
+                    f"Could not store layer GeoJSON in Redis cache: {str(e)}")
 
         except Exception as e:
             logger.error(
@@ -430,8 +355,8 @@ async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis:
 
 async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSession):
     """
-    Generic handler for any layer map data - returns GeoJSON with compressed caching.
-    Uses compression to store large GeoJSON datasets efficiently in Redis.
+    Generic handler for any layer map data - returns GeoJSON instead of MVT tiles.
+    Uses the same caching pattern as map_site_list but for GeoJSON.
     """
     try:
         # Validate layer access and get the LayerList object
@@ -442,7 +367,7 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
                 detail=f"Layer '{request.layer_id}' not found or not active"
             )
 
-        # Get the GeoJSON data from cache (compressed) or generate it
+        # Get the GeoJSON data from cache or generate it, passing the LayerList object
         geojson_data, is_cache_hit = await _get_cached_layer_geojson(layer_list, session, redis)
 
         if not geojson_data:
@@ -457,8 +382,6 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
             "Cache-Control": "public, max-age=3600",
             "X-Cache": "HIT" if is_cache_hit else "MISS",
             "X-Layer-Id": str(layer_list.id),
-            "X-Features": str(len(geojson_data.get('features', []))),
-            "X-Compression": "gzip" if is_cache_hit else "none",
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, OPTIONS",
             "Access-Control-Allow-Headers": "Authorization, Content-Type"
@@ -499,7 +422,7 @@ if __name__ == "__main__":
 
     # Create request objects for testing
     test_request1 = LayerMapRequest(
-        layer_id=890
+        layer_id=891
     )
 
     # Test with disease claims layer
