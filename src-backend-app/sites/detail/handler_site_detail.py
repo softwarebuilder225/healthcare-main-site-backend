@@ -118,7 +118,8 @@ class SiteDetailResponse(BaseModel):
     website_url: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
-    site_contacts: List[SiteContactResponse] = None
+    primary_contact_info: Optional[Dict[str, Any]] = None
+    secondary_contact_info: Optional[Dict[str, Any]] = None
     
     # Related Information
     locations: List[SiteLocationResponse] = []
@@ -164,7 +165,8 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             website_url=None,  # Will be populated from contact table
             phone=None,        # Will be populated from contact table
             email=None,        # Will be populated from contact table
-            site_contacts=[],
+            primary_contact_info=None,    # Will be populated from contact table
+            secondary_contact_info=None,  # Will be populated from contact table
             locations=[],
             media=[],
             all_conditions=[],
@@ -181,6 +183,8 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             response.website_url = contact.website_url
             response.phone = contact.phone
             response.email = contact.email
+            response.primary_contact_info = contact.primary_contact_info
+            response.secondary_contact_info = contact.secondary_contact_info
         
         # 2. Site Locations
         location_query = select(KitsaSiteNameLocation).where(KitsaSiteNameLocation.site_id == site.id)
@@ -447,7 +451,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        profile_id="9215-new-york-new-york-7f61fe",
+        profile_id="175-retina-vitr-edmond-oklahoma-02b79c",
         trials_page=0,
         trials_limit=2,
         trials_sort_by="start_date",
