@@ -8,6 +8,7 @@ from manage_sites.list.handler_manage_sites_list    import handler as handler_ma
 from manage_sites.trials.handler_trial_addition     import handler as handler_trial_addition,AddSiteTrialForm
 from manage_sites.trials.handler_trial_deletion     import handler as handler_trial_deletion, DeleteSiteTrialForm
 from manage_sites.trials.handler_list_trials        import handler as handler_list_trials,ListTrialsFrom
+from manage_sites.site_data.contact.handler_update_site_contact import handler as handler_update_site_contact, UpdateSiteContactForm
 
 
 # Create router with prefix and tag
@@ -151,3 +152,44 @@ async def list_trials_from_site(form: ListTrialsFrom, db: DBSession):
         Any exceptions that may be raised by the handler_list_trials function during the retrieval process
     """
     return await handler_list_trials(form, db)
+
+
+@manage_sites_router.put("/contact/{site_id}", summary="Update site contact information")
+async def update_site_contact(
+    site_id: int,
+    contact_data: UpdateSiteContactForm,
+    user_id: UserID,
+    active_org_id: ActiveOrgId,
+    db: DBSession
+):
+    """
+    Update contact information for a site managed by the active organization.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    
+    **Parameters:**
+    - **site_id**: ID of the site to update contact information for
+    - **contact_data**: Contact information to update
+    
+    **Contact Fields (all optional, can be set to null):**
+    - **website_url**: Site website URL
+    - **phone**: Contact phone number
+    - **email**: Contact email address
+    - **primary_contact_info**: Primary contact details (JSON object)
+    - **secondary_contact_info**: Secondary contact details (JSON object)
+    
+    **Returns:**
+    Updated contact information for the site
+    
+    **Notes:**
+    - Uses UPSERT operation - creates contact record if none exists, updates if it does
+    - All fields can be explicitly set to null by omitting them from the request
+    - Organization must have access to the site to update contact information
+    """
+    # Set system fields
+    contact_data.user_id = user_id
+    contact_data.site_id = site_id
+    contact_data.active_org_id = active_org_id
+    
+    return await handler_update_site_contact(contact_data, db)
