@@ -660,18 +660,18 @@ async def rename_sites_immediate(
 # LOCATION ROUTES
 #=========================
 
-@curation_router.post("/submit-location", summary="Submit Sites for Location Update Review")
+@curation_router.post("/submit-location", summary="Submit Sites for Location and Coordinates Update Review")
 async def submit_sites_for_location_update(
     form_data: SubmitLocationSitesForm,
     user_id: UserID,
     db: DBSession
 ):
     """
-    Submit multiple sites for location update review. This creates pending location records
+    Submit multiple sites for location and coordinates update review. This creates pending location and coordinates records
     that need to be approved before the sites are actually updated.
     
-    - **site_locations**: List of objects with site_id and location data for each site
-    - **reason**: Explanation for why the locations should be updated
+    - **site_locations**: List of objects with site_id, location data, and optionally coordinate data for each site
+    - **reason**: Explanation for why the locations/coordinates should be updated
     
     Example request:
     ```json
@@ -684,7 +684,10 @@ async def submit_sites_for_location_update(
                 "city": "New York",
                 "state": "NY",
                 "zip": "10001",
-                "country": "USA"
+                "country": "USA",
+                "latitude": 40.7128,
+                "longitude": -74.0060,
+                "coordinate_source": "geocoded"
             },
             {
                 "site_id": 1002,
@@ -692,10 +695,13 @@ async def submit_sites_for_location_update(
                 "city": "Boston",
                 "state": "MA",
                 "zip": "02101",
-                "country": "USA"
+                "country": "USA",
+                "latitude": 42.3601,
+                "longitude": -71.0589,
+                "coordinate_source": "geocoded"
             }
         ],
-        "reason": "Address corrections from official records"
+        "reason": "Address and coordinate corrections from official records"
     }
     ```
     """
@@ -703,17 +709,17 @@ async def submit_sites_for_location_update(
     return await handler_submit_location_sites(form_data, db)
 
 
-@curation_router.post("/approve-location", summary="Approve Site Location Updates")
+@curation_router.post("/approve-location", summary="Approve Site Location and Coordinates Updates")
 async def approve_site_location_updates(
     form_data: ApproveLocationSitesForm,
     user_id: UserID,
     db: DBSession
 ):
     """
-    Approve pending site location updates. This will actually update the site locations
-    that were previously submitted for update.
+    Approve pending site location and coordinates updates. This will actually update the site locations
+    and coordinates that were previously submitted for update.
     
-    - **kitsa_ids**: List of Kitsa IDs to approve for location update
+    - **kitsa_ids**: List of Kitsa IDs to approve for location and coordinates update
     
     Example request:
     ```json
@@ -726,18 +732,18 @@ async def approve_site_location_updates(
     return await handler_approve_location_sites(form_data, db)
 
 
-@curation_router.post("/location-immediate", summary="Update Site Locations Immediately (No Approval)")
+@curation_router.post("/location-immediate", summary="Update Site Locations and Coordinates Immediately (No Approval)")
 async def update_site_locations_immediate(
     form_data: NoApproveLocationSitesForm,
     user_id: UserID,
     db: DBSession
 ):
     """
-    Update multiple site locations immediately without approval workflow.
-    ⚠️ **ADMIN ONLY** - This bypasses the approval process and updates locations immediately.
+    Update multiple site locations and coordinates immediately without approval workflow.
+    ⚠️ **ADMIN ONLY** - This bypasses the approval process and updates locations and coordinates immediately.
     
-    - **site_locations**: List of objects with site_id and location data for each site
-    - **reason**: Explanation for why the locations are being updated
+    - **site_locations**: List of objects with site_id, location data, and optionally coordinate data for each site
+    - **reason**: Explanation for why the locations/coordinates are being updated
     
     Example request:
     ```json
@@ -750,10 +756,13 @@ async def update_site_locations_immediate(
                 "city": "New York",
                 "state": "NY",
                 "zip": "10001",
-                "country": "USA"
+                "country": "USA",
+                "latitude": 40.7128,
+                "longitude": -74.0060,
+                "coordinate_source": "geocoded"
             }
         ],
-        "reason": "Admin location update - address corrections"
+        "reason": "Admin location and coordinates update - address corrections"
     }
     ```
     """
