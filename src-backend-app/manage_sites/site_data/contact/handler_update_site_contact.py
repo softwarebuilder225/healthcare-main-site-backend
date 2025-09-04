@@ -25,9 +25,9 @@ class UpdateSiteContactForm(BaseModel):
     secondary_contact_info  : Optional[Dict[str, Any]] = Field(None, description="Secondary contact information (JSON)")
     
     # System fields - will be set by the route handler
-    user_id                 : int = Field(..., description="User ID making the request - Added by system")
-    site_id                 : int = Field(..., description="Site ID to update contact for - Added by system")
-    active_org_id           : int = Field(..., description="Active organization ID - Added by system")
+    user_id                 : Optional[int] = Field(None, description="User ID making the request - Added by system")
+    site_id                 : Optional[int] = Field(None, description="Site ID to update contact for - Added by system")
+    active_org_id           : Optional[int] = Field(None, description="Active organization ID - Added by system")
     
     model_config = {
         "from_attributes": True,
