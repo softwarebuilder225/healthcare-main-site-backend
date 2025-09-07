@@ -5,7 +5,7 @@ from typing import Dict, Any, List, Optional, Annotated
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import (
     CurrentUserId, CurrentUserContext, OptionalUserContext,
-    KitsaAdminContext, KitsaReadContext, KitsaWriteContext
+    KitsaAdminContext, KitsaViewerContext, AuthenticatedUserContext
 )
 from common.models.api_models   import StandardResponse, ResponseStatus
 
@@ -83,7 +83,7 @@ async def add_claim_site(
 @manage_router.get("/claim-site/list")
 async def get_claim_sites(
     db      : DBSession,
-    user_context: KitsaReadContext,  # Read access for manage routes
+    user_context: KitsaViewerContext,  # Read access for manage routes
     name    : Optional[str] = Query(None, description="Filter by name (partial match)"),
     status  : Optional[str] = Query(None, description="Filter by status (new_request, in_review, approved, rejected)"),
     tags    : Optional[List[str]] = Query(None, description="Filter by tags (must contain all specified tags)"),
@@ -127,7 +127,7 @@ async def get_claim_sites(
 async def update_claim_site(
     update_data: UpdateClaimSiteForm,
     claim_site_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -146,7 +146,7 @@ async def update_claim_site(
 @manage_router.delete("/claim-site/delete/{claim_site_id}")
 async def delete_claim_site(
     claim_site_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -186,7 +186,7 @@ async def add_register_site(
 @manage_router.get("/register-site/list", summary="Get Site Registration Requests")
 async def get_register_sites(
     db              : DBSession,
-    user_context: KitsaReadContext,  # Read access for manage routes
+    user_context: KitsaViewerContext,  # Read access for manage routes
     site_name       : Optional[str] = Query(None, description="Filter by site name (partial match)"),
     contact_email   : Optional[str] = Query(None, description="Filter by contact email (partial match)"),
     contact_name    : Optional[str] = Query(None, description="Filter by contact name (partial match)"),
@@ -248,7 +248,7 @@ async def get_register_sites(
 async def update_register_site(
     update_data: UpdateRegisterSiteForm,
     register_site_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -267,7 +267,7 @@ async def update_register_site(
 @manage_router.delete("/register-site/delete/{register_site_id}", summary="Delete Site Registration Request")
 async def delete_register_site(
     register_site_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -354,7 +354,7 @@ async def reject_site_ownership_request(
 @manage_router.post("/site-questions/groups/add", summary="Add Question Group")
 async def add_question_group(
     form: AddQuestionGroupForm,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -368,7 +368,7 @@ async def add_question_group(
 @manage_router.get("/site-questions/groups/list", summary="List Question Groups")
 async def get_question_groups(
     db              : DBSession,
-    user_context: KitsaReadContext,  # Read access for manage routes
+    user_context: KitsaViewerContext,  # Read access for manage routes
     name            : Optional[str] = Query(None, description="Filter by name (partial match)"),
     label           : Optional[str] = Query(None, description="Filter by label (partial match)"),
     is_active       : Optional[bool] = Query(None, description="Filter by active status"),
@@ -412,7 +412,7 @@ async def get_question_groups(
 async def update_question_group(
     update_data: UpdateQuestionGroupForm,
     question_group_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -433,7 +433,7 @@ async def update_question_group(
 @manage_router.delete("/site-questions/groups/delete/{question_group_id}", summary="Delete Question Group")
 async def delete_question_group(
     question_group_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -456,7 +456,7 @@ async def delete_question_group(
 @manage_router.post("/site-questions/add", summary="Add Question")
 async def add_question(
     form: AddQuestionForm,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -470,7 +470,7 @@ async def add_question(
 @manage_router.get("/site-questions/list", summary="List Questions")
 async def get_questions(
     db                  : DBSession,
-    user_context: KitsaReadContext,  # Read access for manage routes
+    user_context: KitsaViewerContext,  # Read access for manage routes
     question_group_id   : Optional[int] = Query(None, description="Filter by question group ID"),
     name                : Optional[str] = Query(None, description="Filter by name (partial match)"),
     label               : Optional[str] = Query(None, description="Filter by label (partial match)"),
@@ -529,7 +529,7 @@ async def get_questions(
 async def update_question(
     update_data: UpdateQuestionForm,
     question_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -558,7 +558,7 @@ async def update_question(
 @manage_router.delete("/site-questions/delete/{question_id}", summary="Delete Question")
 async def delete_question(
     question_id: int,
-    user_context: KitsaWriteContext,  # Write access for manage routes
+    user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
