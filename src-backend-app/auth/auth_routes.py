@@ -9,7 +9,7 @@ from pydantic           import BaseModel, EmailStr
 from passlib.context    import CryptContext
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_current_user_id, get_current_user
+from common.auth.dependencies   import CurrentUserId, CurrentUserContext, OptionalUserContext, create_device_fingerprint_from_request
 
 
 # Import handlers
@@ -39,16 +39,6 @@ class EmailVerificationRequest(BaseModel):
     email: EmailStr
     token: str
 
-
-async def require_verified_email(current_user = Depends(get_current_user)):
-    """Dependency to ensure user has verified email"""
-    if not current_user.is_email_verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Email verification required for this action",
-        )
-    return current_user
-
 # Create router (only define it once)
 auth_router = APIRouter()
 
@@ -59,12 +49,25 @@ async def pre_register(user_data: PreRegisterRequest, db: DBSession):
 
 # Login
 @auth_router.post("/login")
-async def login(login_data: LoginRequest, db: DBSession):
+async def login(request: Request,
+                login_data: LoginRequest,
+                db: DBSession):
+
+    device_fingerprint            = create_device_fingerprint_from_request(request)
+    login_data.device_fingerprint = device_fingerprint
+
     return await login_handler(login_data, db)
 
 # Email verification
 @auth_router.post("/verify-email")
-async def verify_email(verification_data: VerifyEmailRequest, db: DBSession):
+async def verify_email(
+    request: Request,
+    verification_data: VerifyEmailRequest,
+    db: DBSession):
+
+    device_fingerprint                   = create_device_fingerprint_from_request(request)
+    verification_data.device_fingerprint = device_fingerprint
+
     return await verify_email_handler(verification_data, db)
 
 # Logout
@@ -73,13 +76,10 @@ async def logout(logout_data: LogoutRequest, db: DBSession):
     return await logout_handler(logout_data, db)
 
 
-
-# Create a type alias for the user_id dependency
-UserID = Annotated[int, Depends(get_current_user_id)]
-
-# Get current user - FIXED VERSION
+# Get current user - UPDATED VERSION using context-based dependency
 @auth_router.get("/me")
-async def get_me(user_id: UserID, db: DBSession):
+async def get_me(user_context: CurrentUserContext, db: DBSession):
+    user_id = user_context["user_id"]
     return await me_handler(user_id, db)
 
 # Verify session
@@ -110,29 +110,39 @@ async def oauth_callback(
 ):
     """Process OAuth callback from provider - handles login and signup"""
     base_url = str(request.base_url)
+    device_fingerprint = create_device_fingerprint_from_request(request)
     
     callback_request = OAuthCallbackRequest(
         provider=provider,
         code=code,
         state=state,
-        base_url=base_url
+        base_url=base_url, 
+        device_fingerprint=device_fingerprint
     )
     return await oauth_callback_handler(callback_request, db)
 
 # OAuth account linking - probably not used in the frontend yet
 @auth_router.post("/oauth/link_account", status_code=status.HTTP_201_CREATED)
-async def link_oauth_account(account_data: OAuthLinkAccountRequest, db: DBSession):
+async def link_oauth_account(
+    request: Request,
+    account_data: OAuthLinkAccountRequest, 
+    db: DBSession):
+
+    device_fingerprint              = create_device_fingerprint_from_request(request)
+    account_data.device_fingerprint = device_fingerprint
+
     return await oauth_link_account_handler(account_data, db)
 
 # Change Password
 @auth_router.post("/change-password")
 async def change_password(
     password_data: ChangePasswordRequest, 
-    user_id: UserID, 
+    user_context: CurrentUserContext, 
     db: DBSession
 ):
     """Change user password - requires authentication"""
-    # User ID is not passed in the request body, but is obtained from the JWT token
+    # User ID is obtained from the JWT token context
+    user_id = user_context["user_id"]
     password_data.user_id = user_id
     return await change_password_handler(password_data, db)
 
@@ -140,11 +150,12 @@ async def change_password(
 @auth_router.post("/set-password")
 async def set_password(
     password_data: SetPasswordRequest, 
-    user_id: UserID, 
+    user_context: CurrentUserContext, 
     db: DBSession
 ):
     """Set password for users who don't have one (e.g., Google OAuth users) - requires authentication"""
-    # User ID is obtained from the JWT token, not from request body
+    # User ID is obtained from the JWT token context
+    user_id = user_context["user_id"]
     password_data.user_id = user_id
     return await set_password_handler(password_data, db)
 

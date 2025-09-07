@@ -5,7 +5,7 @@ import json
 
 
 from common.db.dependencies             import DBSession
-from common.auth.dependencies           import get_optional_user_id, get_optional_user_active_org_id, get_optional_user_active_org_role, get_optional_user_active_org_type
+from common.auth.dependencies           import OptionalUserContext
 from common.models.api_models           import StandardResponse, ResponseStatus
 from common.cache.redis_dependencies    import RedisSession
 
@@ -17,28 +17,26 @@ from layers.map.handler_layers_map                    import handler as handler_
 # Create router with prefix and tag
 layer_router = APIRouter()
 
-UserID          = Annotated[int, Depends(get_optional_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
-UserRole        = Annotated[Optional[str], Depends(get_optional_user_active_org_role)]
-ActiveOrgType   = Annotated[Optional[str], Depends(get_optional_user_active_org_type)]
-
 
 #-------------------------------
 # APIs called from the Map
 #-------------------------------
 @layer_router.get("/map/list", summary="Get Available Map Layers")
 async def get_layers_list(
-    active_org_id : ActiveOrgId,
+    user_context: OptionalUserContext,
     db: DBSession
 ):
     """
     Get list of available map layers based on user access permissions.
     
-    If active_org_id is None: returns only public active layers
-    If active_org_id is not None: returns public active layers + organization-accessible layers
+    If user is not authenticated or has no active org: returns only public active layers
+    If user has active org: returns public active layers + organization-accessible layers
 
     Returns all three levels (l1, l2, l3) with id, name, v_value, and v_label for each level.
     """
+    # Extract active_org_id from user context (may be None for unauthenticated users)
+    active_org_id = user_context.get("active_org_id") if user_context else None
+    
     # Create the request form
     form = LayersListForm(active_org_id=active_org_id)
     # Call the handler

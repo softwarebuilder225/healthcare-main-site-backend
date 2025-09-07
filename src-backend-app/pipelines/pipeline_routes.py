@@ -2,7 +2,7 @@ from fastapi import APIRouter, Path, Query, Depends
 from typing import Optional, List, Annotated
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id
+from common.auth.dependencies import CurrentUserContext
 
 # Import handlers
 
@@ -20,8 +20,6 @@ from .definitions.handler_pipeline_definition_delete  import handler as handler_
 from .definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
 from .runs.handler_runs_list                          import handler_pipeline_run_list
 from .runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
-# Type aliases
-UserID = Annotated[int, Depends(get_current_user_id)]
 
 pipelines_router = APIRouter(tags=["Site Curation"])
 
@@ -55,13 +53,13 @@ async def list_pipeline_definitions(
 async def create_pipeline_definition(
     db: DBSession,
     form: CreatePipelineDefintionForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
 ):
     """
     Create a new Pipeline definition.
     
     - **form**: The form data for creating a new Pipeline definition
-    - **user_id**: The ID of the user creating the Pipeline definition
+    - **user_context**: The authenticated user context
     - **db**: Database session dependency
     Example request:
     ```
@@ -76,6 +74,9 @@ async def create_pipeline_definition(
     }
     ```
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_pipeline_definition_create(form, db, user_id=user_id)
 
 
@@ -101,7 +102,7 @@ async def get_pipeline_definition(
 async def update_pipeline_definition(
     db: DBSession,
     form: UpdatePipelineDefintionForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to update"),
 ):
     """
@@ -123,6 +124,9 @@ async def update_pipeline_definition(
     }
     ```
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_pipeline_definition_update(pipeline_id, form, db, user_id=user_id)
 
 
@@ -130,7 +134,7 @@ async def update_pipeline_definition(
 async def update_pipeline_parameters(
     db: DBSession,
     form: UpdatePipelineParameterForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
 ):
     """
@@ -138,7 +142,7 @@ async def update_pipeline_parameters(
     
     - **pipeline_id**: The unique identifier of the Pipeline parameters to update
     - **form**: The form data for updating the Pipeline parameters
-    - **user_id**: The ID of the user updating the Pipeline parameters
+    - **user_context**: The authenticated user context
     - **db**: Database session dependency
     Example request:
     ```
@@ -155,33 +159,39 @@ async def update_pipeline_parameters(
     }
     ```
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_pipeline_parameter_update(pipeline_id, form, db, user_id=user_id)
 
 
 @pipelines_router.delete("/definitions/{pipeline_id}", summary="Delete a Pipeline definition")
 async def delete_pipeline_definition(
     db: DBSession,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to delete"),
 ):
     """
     Delete a Pipeline definition by its ID.
     
     - **pipeline_id**: The unique identifier of the Pipeline definition to delete
-    - **user_id**: The ID of the user deleting the Pipeline definition
+    - **user_context**: The authenticated user context
     - **db**: Database session dependency
     Example request:
     ```
     DELETE /pipelines/definitions/ctgov
     ```
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
 
 @pipelines_router.put("/definitions/{pipeline_id}/run", summary="Update an existing Pipeline parameters")
 async def run_pipeline(
     db: DBSession,
     form: PipelineStartForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
 ):
     """
@@ -189,7 +199,7 @@ async def run_pipeline(
     
     - **pipeline_id**: The unique identifier of the Pipeline parameters to update
     - **form**: The form data for updating the Pipeline parameters
-    - **user_id**: The ID of the user updating the Pipeline parameters
+    - **user_context**: The authenticated user context
     - **db**: Database session dependency
     Example request:
     ```
@@ -209,6 +219,9 @@ async def run_pipeline(
     }
     ```
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_run_pipeline(pipeline_id, form, db, user_id=user_id)
 
 @pipelines_router.get("/runs", summary="List the Pipeline runs")
@@ -252,7 +265,7 @@ async def list_pipeline_definitions(
 async def rerun_pipeline(
     payload: PipelineRerunForm,
     db: DBSession,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     run_id: int = Path(..., description="ID of the pipeline run to rerun"),
 ):
     """
@@ -262,6 +275,7 @@ async def rerun_pipeline(
         run_id: ID of the pipeline run to rerun (same record will be updated)
         payload: Rerun configuration including stages, resources, and parameters
         db: Database session
+        user_context: The authenticated user context
         current_user: Current authenticated user
         
     Returns:
@@ -272,6 +286,9 @@ async def rerun_pipeline(
         400: If invalid stages or parameters provided
         500: If database or ECS task creation fails
     """
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
     return await handler_rerun_pipeline(
         run_id=run_id,
         payload=payload,

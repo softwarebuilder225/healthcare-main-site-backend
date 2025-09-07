@@ -3,18 +3,18 @@ from pydantic import BaseModel
 from typing import Annotated, Dict, Any, Optional, List
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_optional_user_id, get_optional_user_active_org_id, get_optional_user_active_org_role, get_optional_user_active_org_type
+from common.auth.dependencies   import OptionalUserContext
 
 from general.contact_us.handler_general_contact_us import handler as handler_general_contact_us, ContactUsForm
 from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
 
 general_router = APIRouter()
 
-# Create a type alias for the user_id dependency
-UserID          = Annotated[int, Depends(get_optional_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
-UserRole        = Annotated[Optional[str], Depends(get_optional_user_active_org_role)]
-ActiveOrgType   = Annotated[Optional[str], Depends(get_optional_user_active_org_type)]
+# OLD type aliases - REMOVED
+# UserID = Annotated[int, Depends(get_optional_user_id)]
+# ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+# UserRole = Annotated[Optional[str], Depends(get_optional_user_active_org_role)]
+# ActiveOrgType = Annotated[Optional[str], Depends(get_optional_user_active_org_type)]
 
 
 class APIEvent(BaseModel):
@@ -39,10 +39,8 @@ async def contact_us(request: ContactUsForm):
 # Filter Values Route
 @general_router.get("/filter_values", summary="Get filter values for various modules")
 async def get_filter_values(
-    user_id             : UserID,
-    active_org_id       : ActiveOrgId,
-    active_org_type     : ActiveOrgType,
-    db                  : DBSession,
+    user_context: OptionalUserContext,  # Optional authentication
+    db: DBSession,
     module              : str = Query(..., description="Module name to get filter values for"),
     selected_org_ids    : Optional[List[str]] = Query(None, description="Selected organization IDs"),
     kitsa_admin         : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all orgs)"),
@@ -51,9 +49,7 @@ async def get_filter_values(
     """
     Get filter values for different modules based on organization and module type
     
-    - **user_id**: ID of the user making the request
-    - **active_org_id**: Currently active organization ID (optional)
-    - **active_org_type**: Type of the active organization (optional) - e.g., "kitsa", "sponsor", "site"
+    - **user_context**: Optional user authentication context
     - **module**: Module name to get filter values for (required) - e.g., "user_management", "trial_finder_dashboard", "site_locations"
     - **selected_org_ids**: List of selected organization IDs (optional)
     - **kitsa_admin**: Whether user is coming from kitsa_admin page (can see all orgs). Default: False
@@ -69,6 +65,11 @@ async def get_filter_values(
     - GET /filter_values?module=trial_finder_dashboard
     - GET /filter_values?module=site_locations&text_filter=hospital
     """
+    # Extract user context data (may be None for unauthenticated requests)
+    user_id = user_context["user_id"] if user_context else None
+    active_org_id = user_context.get("active_org_id") if user_context else None
+    active_org_type = user_context.get("org_type") if user_context else None
+    
     # Create the form object from query parameters
     form = GeneralFilterValuesForm(
         user_id             = user_id,

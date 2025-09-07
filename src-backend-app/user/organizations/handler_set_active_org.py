@@ -1,3 +1,4 @@
+import secrets
 import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel
@@ -10,7 +11,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.auth.jwt_utils import create_access_token
+from common.auth.jwt_utils import create_token_pair
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ class SetActiveOrgForm(BaseModel):
     """Set active organization request model"""
     org_id: Optional[int] = None  # Made optional to allow None
     user_id: int  # Added by system, not from request
+    device_fingerprint: Optional[str] = None
 
 async def handler(data: SetActiveOrgForm, db: DBSession):
     """
@@ -28,8 +30,9 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
     User can only set active organization to one they are a member of.
     """
     try:
-        user_id = data.user_id
-        org_id = data.org_id
+        user_id             = data.user_id
+        org_id              = data.org_id
+        device_fingerprint  = data.device_fingerprint
         
         # Check if user exists
         user_query = select(User).where(User.id == user_id)
@@ -44,7 +47,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         
         # Handle case where org_id is None - deactivate currently active organization
         if org_id is None:
-            # Find currently active organization membership
+            # Find currently active organization membership and deactivate it if found
             active_membership_query = select(OrganizationMember).where(
                 and_(
                     OrganizationMember.user_id == user_id,
@@ -55,7 +58,6 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             active_membership = active_membership_result.scalars().first()
             
             if active_membership:
-                # Deactivate the currently active organization
                 deactivate_query = update(OrganizationMember).where(
                     and_(
                         OrganizationMember.user_id == user_id,
@@ -64,14 +66,34 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 ).values(is_active=False)
                 
                 await db.execute(deactivate_query)
-                await db.commit()
-                
+
+            try:
+
                 # Issue new JWT token without active org info
-                new_access_token, expires = await create_access_token(
-                    data={"sub": str(user_id), "verified": user.is_email_verified},
-                    db=db
-                )
+                token_data = {
+                    "sub": str(user_id),
+                    "email": user.email,
+                    "active_org_id": None,  # No active org
+                    "role": None,  # No role when no active org
+                    "org_type": None  # No org type when no active org
+                }
                 
+                
+                new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
+                    data=token_data,
+                    db=db,
+                    device_fingerprint=device_fingerprint
+                )
+                await db.commit() 
+            except Exception as e:
+                logger.error(f"Failed to create tokens during org deactivation: {str(e)}")
+                await db.rollback()
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Failed to deactivate active organization",
+                    data={"error": str(e)}
+                )
+
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="Active organization deactivated successfully",
@@ -84,7 +106,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     "role": "viewer", # Default role when no org is active
                     # Return new token so frontend can update it immediately
                     "access_token": new_access_token,
-                    "expires_at": int(expires.timestamp())
+                    "refresh_token": refresh_token,
+                    "expires_at": int(access_expires.timestamp()),
+                    "refresh_expires_at": int(refresh_expires.timestamp()),
+                    "device_fingerprint": device_fingerprint
                 }
             )
 
@@ -134,9 +159,18 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.commit()
         
         # Issue new JWT token with updated org info
-        new_access_token, expires = await create_access_token(
-            data={"sub": str(user_id), "verified": user.is_email_verified},
-            db=db
+        token_data = {
+            "sub": str(user_id),
+            "email": user.email,
+            "active_org_id": org.id,
+            "role": membership.role,
+            "org_type": org.org_type
+        }
+        
+        new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
+            data=token_data,
+            db=db,
+            device_fingerprint=device_fingerprint
         )
         
         # Get user's role in the organization for the response
@@ -148,7 +182,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             data={
                 "user_id": user_id,
                 "org_uq_id": org.org_uq_id,
-                "id": org_id,
+                "org_id": org_id,
                 "name": org.name,
                 "org_type": org.org_type.value,
                 "description": org.description,
@@ -169,7 +203,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 "role": role.value,
                 # Return new token so frontend can update it immediately
                 "access_token": new_access_token,
-                "expires_at": int(expires.timestamp())
+                "refresh_token": refresh_token,
+                "expires_at": int(access_expires.timestamp()),
+                "refresh_expires_at": int(refresh_expires.timestamp()),
+                "device_fingerprint": device_fingerprint
             }
         )
         

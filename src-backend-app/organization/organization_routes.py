@@ -3,7 +3,9 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from typing import Annotated, List, Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id, get_optional_user_active_org_id
+from common.auth.dependencies import (
+    CurrentUserContext, OrgAdminContext, OrgMemberContext, OrgContext
+)
 
 # Import handlers
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
@@ -22,21 +24,23 @@ logger = logging.getLogger(__name__)
 # Create router
 org_router = APIRouter()
 
-# Create a type alias for the user_id dependency
-UserID = Annotated[int, Depends(get_current_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
+# OLD type aliases - REMOVED
+# UserID = Annotated[int, Depends(get_current_user_id)]
+# ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
 
 # -----------------------------------------
 # Organization Management
 # -----------------------------------------
 @org_router.put("/update_org")
 async def update_organization(
-    user_id: UserID, 
-    active_org_id: ActiveOrgId,
+    user_context: OrgAdminContext,  # Requires org admin permissions
     org_data: UpdateOrgForm,
     db: DBSession
 ):
     """Update the current active organization - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -52,12 +56,14 @@ async def update_organization(
 # -----------------------------------------
 @org_router.post("/add_user")
 async def add_user_to_org(
-    user_id         : UserID, 
-    active_org_id   : ActiveOrgId,
-    user_data       : AddUserToOrgForm,
-    db              : DBSession
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    user_data: AddUserToOrgForm,
+    db: DBSession
 ):
     """Add a user to the current active organization - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -70,13 +76,15 @@ async def add_user_to_org(
 
 @org_router.put("/update_user_role/{target_user_id}")
 async def update_user_role(
-    user_id         : UserID, 
-    active_org_id   : ActiveOrgId,
-    target_user_id  : int,
-    role_data       : UpdateUserRoleForm,
-    db              : DBSession
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    target_user_id: int,
+    role_data: UpdateUserRoleForm,
+    db: DBSession
 ):
     """Update a user's role in the current active organization - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -90,12 +98,14 @@ async def update_user_role(
 
 @org_router.delete("/remove_user/{target_user_id}")
 async def remove_user_from_org(
-    user_id         : UserID, 
-    active_org_id   : ActiveOrgId,
-    target_user_id  : int,
-    db              : DBSession
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    target_user_id: int,
+    db: DBSession
 ):
     """Remove a user from the current active organization - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -111,9 +121,8 @@ async def remove_user_from_org(
 
 @org_router.get("/get_org_users")
 async def get_organization_users(
-    user_id         : UserID,
-    active_org_id   : ActiveOrgId,
-    db              : DBSession,
+    user_context: OrgMemberContext,  # Requires org membership to view users
+    db: DBSession,
     role            : Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
     email           : Optional[str] = Query(None, description="Filter by email (partial match)"),
     name            : Optional[str] = Query(None, description="Filter by name (partial match)"),
@@ -122,8 +131,7 @@ async def get_organization_users(
 ):
     """
     Get all users across organizations with optional filtering
-    - **user_id**: ID of the user making the request
-    - **active_org_id**: Currently active organization ID
+    - **user_context**: Authentication context with user and org info
     
     **Parameters:**
     - **role**: Filter by role (superadmin, admin, member, viewer) - Optional
@@ -136,6 +144,8 @@ async def get_organization_users(
     **Returns:**
     Users grouped by organization with pagination metadata
     """
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
    
     # Create the form object with the request parameters
     form = GetOrgUsersForm(
@@ -152,12 +162,14 @@ async def get_organization_users(
 
 @org_router.get("/get_user_profile/{target_user_id}")
 async def admin_get_profile(
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
+    user_context: OrgMemberContext,  # Requires org membership
     target_user_id: int,
     db: DBSession
 ):
     """Get a user's profile - requires user to be in the current active organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -175,8 +187,7 @@ async def admin_get_profile(
 
 @org_router.put("/update_user_profile/{target_user_id}")
 async def admin_update_user(
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
+    user_context: OrgAdminContext,  # Requires org admin permissions
     target_user_id: int,
     user_data: UpdateUserForm,
     db: DBSession
@@ -185,6 +196,9 @@ async def admin_update_user(
     Admin update of a user's profile - requires user to be in the current active organization
     Only admins can update user profiles within their organization
     """
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     if active_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -3,7 +3,10 @@ from typing import Dict, Any, List, Optional, Annotated
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_current_user_id, get_optional_user_id, get_optional_user_active_org_id
+from common.auth.dependencies   import (
+    CurrentUserId, CurrentUserContext, OptionalUserContext,
+    KitsaAdminContext, KitsaReadContext, KitsaWriteContext
+)
 from common.models.api_models   import StandardResponse, ResponseStatus
 
 
@@ -62,28 +65,25 @@ from manage.layers.list.handler_layer_group_list_single_org       import handler
 # Create router with prefix and tag
 manage_router = APIRouter()
 
-UserID          = Annotated[int, Depends(get_current_user_id)]
-OptionalUserID  = Annotated[Optional[int], Depends(get_optional_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
-
 # -----------------------------------------
 # Claim Site Management
 # -----------------------------------------
 @manage_router.post("/claim-site/add")
 async def add_claim_site(
     claim_site_data: AddClaimSiteForm,
-    user_id: OptionalUserID,
+    user_context: OptionalUserContext,
     db: DBSession
 ):
     """Create a new claim site request"""
     # Set the user_id in the form
-    claim_site_data.user_id = user_id
+    claim_site_data.user_id = user_context["user_id"] if user_context else None
     return await add_claim_site_handler(claim_site_data, db)
 
 
 @manage_router.get("/claim-site/list")
 async def get_claim_sites(
     db      : DBSession,
+    user_context: KitsaReadContext,  # Read access for manage routes
     name    : Optional[str] = Query(None, description="Filter by name (partial match)"),
     status  : Optional[str] = Query(None, description="Filter by status (new_request, in_review, approved, rejected)"),
     tags    : Optional[List[str]] = Query(None, description="Filter by tags (must contain all specified tags)"),
@@ -127,6 +127,7 @@ async def get_claim_sites(
 async def update_claim_site(
     update_data: UpdateClaimSiteForm,
     claim_site_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -145,6 +146,7 @@ async def update_claim_site(
 @manage_router.delete("/claim-site/delete/{claim_site_id}")
 async def delete_claim_site(
     claim_site_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -167,7 +169,7 @@ async def delete_claim_site(
 @manage_router.post("/register-site/add", summary="Register a New Site")
 async def add_register_site(
     form: CreateSiteRegistrationForm,
-    user_id: OptionalUserID,
+    user_context: OptionalUserContext,
     db: DBSession
 ) -> StandardResponse:
     """
@@ -177,13 +179,14 @@ async def add_register_site(
     - **user_id**: ID of the user creating the request
     """
     # Set the user_id in the form
-    form.user_id = user_id
+    form.user_id = user_context["user_id"] if user_context else None
     return await add_register_site_handler(form, db)
 
 
 @manage_router.get("/register-site/list", summary="Get Site Registration Requests")
 async def get_register_sites(
     db              : DBSession,
+    user_context: KitsaReadContext,  # Read access for manage routes
     site_name       : Optional[str] = Query(None, description="Filter by site name (partial match)"),
     contact_email   : Optional[str] = Query(None, description="Filter by contact email (partial match)"),
     contact_name    : Optional[str] = Query(None, description="Filter by contact name (partial match)"),
@@ -245,6 +248,7 @@ async def get_register_sites(
 async def update_register_site(
     update_data: UpdateRegisterSiteForm,
     register_site_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -263,6 +267,7 @@ async def update_register_site(
 @manage_router.delete("/register-site/delete/{register_site_id}", summary="Delete Site Registration Request")
 async def delete_register_site(
     register_site_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ):
     """
@@ -282,7 +287,7 @@ async def delete_register_site(
 @manage_router.post("/register-site/create-site/{request_id}", summary="Create Site from Registration Request")
 async def create_site_from_registration(
     request_id: int,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ) -> StandardResponse:
     """
@@ -291,7 +296,7 @@ async def create_site_from_registration(
     - **request_id**: ID of the site registration request to create the site from
     - **user_id**: ID of the user creating the site
     """
-    return await create_site_handler(request_id, db, user_id)
+    return await create_site_handler(request_id, db, user_context["user_id"])
 
 # -----------------------------------------
 # Request Workflow Management
@@ -302,7 +307,7 @@ async def approve_site_ownership_request(
     approve_data: SiteOwnershipApproveForm,
     request_type: RequestType,
     request_id: int,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ) -> StandardResponse:
     """
@@ -315,7 +320,7 @@ async def approve_site_ownership_request(
     # Set the request_id, request_type, and user_id in the form
     approve_data.request_id = request_id
     approve_data.request_type = request_type
-    approve_data.user_id = user_id
+    approve_data.user_id = user_context["user_id"]
     
     return await approve_request_handler(approve_data, db)
 
@@ -325,7 +330,7 @@ async def reject_site_ownership_request(
     reject_data: SiteOwnershipRejectForm,
     request_type: RequestType,
     request_id: int,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ) -> StandardResponse:
     """
@@ -338,7 +343,7 @@ async def reject_site_ownership_request(
     # Set the request_id, request_type, and user_id in the form
     reject_data.request_id = request_id
     reject_data.request_type = request_type
-    reject_data.user_id = user_id
+    reject_data.user_id = user_context["user_id"]
     
     return await reject_request_handler(reject_data, db)
 
@@ -349,6 +354,7 @@ async def reject_site_ownership_request(
 @manage_router.post("/site-questions/groups/add", summary="Add Question Group")
 async def add_question_group(
     form: AddQuestionGroupForm,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -362,6 +368,7 @@ async def add_question_group(
 @manage_router.get("/site-questions/groups/list", summary="List Question Groups")
 async def get_question_groups(
     db              : DBSession,
+    user_context: KitsaReadContext,  # Read access for manage routes
     name            : Optional[str] = Query(None, description="Filter by name (partial match)"),
     label           : Optional[str] = Query(None, description="Filter by label (partial match)"),
     is_active       : Optional[bool] = Query(None, description="Filter by active status"),
@@ -405,6 +412,7 @@ async def get_question_groups(
 async def update_question_group(
     update_data: UpdateQuestionGroupForm,
     question_group_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -425,6 +433,7 @@ async def update_question_group(
 @manage_router.delete("/site-questions/groups/delete/{question_group_id}", summary="Delete Question Group")
 async def delete_question_group(
     question_group_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -447,6 +456,7 @@ async def delete_question_group(
 @manage_router.post("/site-questions/add", summary="Add Question")
 async def add_question(
     form: AddQuestionForm,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -460,6 +470,7 @@ async def add_question(
 @manage_router.get("/site-questions/list", summary="List Questions")
 async def get_questions(
     db                  : DBSession,
+    user_context: KitsaReadContext,  # Read access for manage routes
     question_group_id   : Optional[int] = Query(None, description="Filter by question group ID"),
     name                : Optional[str] = Query(None, description="Filter by name (partial match)"),
     label               : Optional[str] = Query(None, description="Filter by label (partial match)"),
@@ -518,6 +529,7 @@ async def get_questions(
 async def update_question(
     update_data: UpdateQuestionForm,
     question_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -546,6 +558,7 @@ async def update_question(
 @manage_router.delete("/site-questions/delete/{question_id}", summary="Delete Question")
 async def delete_question(
     question_id: int,
+    user_context: KitsaWriteContext,  # Write access for manage routes
     db: DBSession
 ) -> StandardResponse:
     """
@@ -568,17 +581,17 @@ async def delete_question(
 @manage_router.post("/make_org")
 async def create_organization(
     org_data: CreateOrgForm, 
-    user_id: UserID, 
+    user_context: KitsaAdminContext,  # Kitsa admin only
     db: DBSession
 ):
     """Create a new organization - requires Kitsa Admin or higher"""
-    org_data.user_id = user_id
+    org_data.user_id = user_context["user_id"]
     return await create_org_handler(org_data, db)
 
 
 @manage_router.get("/get_orgs")
 async def get_organizations(
-    user_id: UserID,
+    user_context: KitsaAdminContext,  # Kitsa admin only
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
@@ -601,7 +614,7 @@ async def get_organizations(
     
     # Create the form object with the request parameters
     form = GetOrganizationsForm(
-        user_id     = user_id,
+        user_id     = user_context["user_id"],
         org_id      = org_id,
         name        = name,
         website     = website,
@@ -615,26 +628,26 @@ async def get_organizations(
 
 @manage_router.put("/update_org/{org_uq_id}")
 async def update_organization(
-    user_id: UserID, 
+    user_context: KitsaAdminContext,  # Kitsa admin only 
     org_uq_id: str,
     org_data: UpdateOrgForm,
     db: DBSession
 ):
-    """Update an organization - requires Admin or higher in the organization"""
+    """Update an organization - REQUIRES KITSA ADMIN PRIVILEGES"""
     org_data.org_uq_id = org_uq_id
-    org_data.user_id = user_id
+    org_data.user_id = user_context["user_id"]
     return await update_org_handler(org_data, db)
 
 
 @manage_router.delete("/delete_org/{org_uq_id}")
 async def delete_organization(
-    user_id: UserID, 
+    user_context: KitsaAdminContext,  # Kitsa admin only
     org_uq_id: str,
     db: DBSession
 ):
-    """Delete an organization - requires Kitsa Admin or higher"""
+    """Delete an organization - REQUIRES KITSA ADMIN PRIVILEGES"""
     org_data = DeleteOrgForm(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         org_uq_id=org_uq_id
     )
     return await delete_org_handler(org_data, db)
@@ -645,7 +658,7 @@ async def delete_organization(
 # -----------------------------------------
 @manage_router.get("/get_org_users", summary="Get Organization Users")
 async def get_organization_users(
-    user_id: UserID,
+    user_context: KitsaAdminContext,  # Kitsa admin only
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by specific organization ID. Use 0 for users with no organization."),
     role: Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
@@ -655,10 +668,10 @@ async def get_organization_users(
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
 ):
     """
-    Get all users across organizations with optional filtering - Kitsa Admin Level
+    Get all users across organizations - REQUIRES KITSA ADMIN PRIVILEGES
     """
     form = GetOrgUsersForm(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         org_id=org_id,
         role=role,
         email=email,
@@ -671,40 +684,40 @@ async def get_organization_users(
 
 @manage_router.post("/add_user/{org_id}")
 async def add_user_to_org(
-    user_id: UserID, 
+    user_context: KitsaAdminContext,  # Kitsa admin only
     org_id: int,
     user_data: AddUserToOrgForm,
     db: DBSession
 ):
-    """Add a user to organization - Kitsa Admin Level Management"""
+    """Add a user to organization - REQUIRES KITSA ADMIN PRIVILEGES"""
     user_data.org_id = org_id
-    user_data.user_id = user_id
+    user_data.user_id = user_context["user_id"]
     return await add_user_handler(user_data, db)
 
 @manage_router.put("/update_user_role/{org_id}/{target_user_id}")
 async def update_user_role(
-    user_id: UserID, 
+    user_context: KitsaAdminContext,  # Kitsa admin only
     org_id: int,
     target_user_id: int,
     role_data: UpdateUserRoleForm,
     db: DBSession
 ):
-    """Update a user's role in organization - Kitsa Admin Level Management"""
-    role_data.user_id = user_id
+    """Update a user's role in organization - REQUIRES KITSA ADMIN PRIVILEGES"""
+    role_data.user_id = user_context["user_id"]
     role_data.org_id = org_id
     role_data.target_user_id = target_user_id
     return await update_role_handler(role_data, db)
 
 @manage_router.delete("/remove_org_user/{org_id}/{target_user_id}")
 async def remove_user_from_org(
-    user_id: UserID, 
+    user_context: CurrentUserContext, 
     org_id: int,
     target_user_id: int,
     db: DBSession
 ):
     """Remove a user from organization - Kitsa Admin Level Management"""
     removal_data = RemoveUserFromOrgForm(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         org_id=org_id,
         target_user_id=target_user_id,
     )
@@ -712,7 +725,7 @@ async def remove_user_from_org(
 
 @manage_router.get("/get_user_profile/{target_user_id}")
 async def admin_get_profile(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     target_user_id: int,
     db: DBSession
 ):
@@ -723,7 +736,7 @@ async def admin_get_profile(
 async def admin_update_user(
     target_user_id: int,
     user_data: UpdateUserForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -731,13 +744,13 @@ async def admin_update_user(
     SECURITY: Only Kitsa superadmins can update their own profiles
     """
     user_data.target_user_id = target_user_id
-    user_data.user_id = user_id
+    user_data.user_id = user_context["user_id"]
     return await update_user_handler(user_data, db)
 
 @manage_router.delete("/remove_user/{target_user_id}")
 async def admin_remove_user(
     target_user_id: int,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -746,13 +759,14 @@ async def admin_remove_user(
     """
     remove_data = RemoveUserForm(
         target_user_id=target_user_id,
-        user_id=user_id,
+        user_id=user_context["user_id"],
     )
     return await remove_user_handler(remove_data, db)
 
 @manage_router.post("/check_user_email", summary="Check if User Email Exists")
 async def check_user_email(
     email_data: CheckUserEmailForm,
+    user_context: CurrentUserContext,  # Require authentication
     db: DBSession
 ):
     """
@@ -770,7 +784,7 @@ async def check_user_email(
 
 @manage_router.get("/layers/list_group_centric", summary="View all layer groups with their organizations")
 async def admin_list_layer_groups_centric(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession,
     # Pagination parameters (broken down individually)
     page: int = Query(0, ge=0, description="Page number (0-based)"),
@@ -832,7 +846,7 @@ async def admin_list_layer_groups_centric(
     
     # Create the form object
     form = LayerGroupCentricRequest(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         pagination=pagination,
         filters=filters if filters else None
     )
@@ -843,7 +857,7 @@ async def admin_list_layer_groups_centric(
 
 @manage_router.get("/layers/list_org_centric", summary="View all organizations with their layer groups (admin only)")
 async def admin_list_orgs_centric(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession,
     # Pagination parameters (broken down individually)
     page: int = Query(0, ge=0, description="Page number (0-based)"),
@@ -905,7 +919,7 @@ async def admin_list_orgs_centric(
     
     # Create the form object
     form = OrgCentricRequest(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         pagination=pagination,
         filters=filters if filters else None
     )
@@ -916,7 +930,7 @@ async def admin_list_orgs_centric(
 
 @manage_router.post("/layers/access_org_centric", summary="Update Organization Layer Access")
 async def update_org_layer_access(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     form: AdminUpdateOrgLayerAccess,
     db: DBSession
 ):
@@ -937,12 +951,12 @@ async def update_org_layer_access(
 
     Returns detailed information about which layers were processed in each category.
     """
-    form.user_id = user_id
+    form.user_id = user_context["user_id"]
     return await handler_org_layer_access(form, db)
 
 @manage_router.post("/layers/access_layer_centric",summary="Update Layer Access for Multiple Organizations")
 async def update_layer_org_access(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     form: AdminUpdateLayerOrgAccess,
     db: DBSession
 ):
@@ -959,12 +973,12 @@ async def update_layer_org_access(
     
     Returns detailed information about which organizations were processed in each category.
     """
-    form.user_id = user_id
+    form.user_id = user_context["user_id"]
     return await handler_layer_org_access(form, db)
 
 @manage_router.get("/layers/get_org_layers/{org_id}", summary="Get all private layer groups for specific organization (admin only)")
 async def admin_get_org_layers(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession,
     org_id: int = Path(..., description="Organization ID to get layers for"),
     # Pagination parameters
@@ -1025,7 +1039,7 @@ async def admin_get_org_layers(
     
     # Create the form object
     form = SingleOrgRequest(
-        user_id=user_id,
+        user_id=user_context["user_id"],
         org_id=org_id,
         pagination=pagination
     )

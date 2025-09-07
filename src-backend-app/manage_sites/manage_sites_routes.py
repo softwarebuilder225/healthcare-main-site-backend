@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query
 from typing import Optional, Annotated, List
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_optional_user_id, get_optional_user_active_org_id, get_optional_user_active_org_role, get_optional_user_active_org_type
+from common.auth.dependencies   import CurrentUserContext
 
 from manage_sites.list.handler_manage_sites_list    import handler as handler_manage_sites_list, GetOrgSitesForm
 from manage_sites.trials.handler_trial_addition     import handler as handler_trial_addition,AddSiteTrialForm
@@ -14,16 +14,10 @@ from manage_sites.site_data.contact.handler_update_site_contact import handler a
 # Create router with prefix and tag
 manage_sites_router = APIRouter()
 
-UserID = Annotated[int, Depends(get_optional_user_id)]
-ActiveOrgId     = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
-UserRole        = Annotated[Optional[str], Depends(get_optional_user_active_org_role)]
-ActiveOrgType   = Annotated[Optional[str], Depends(get_optional_user_active_org_type)]
-
 
 @manage_sites_router.get("/list", summary="Get Sites managed by the active organization")
 async def get_managed_sites(
-    user_id             : UserID,
-    active_org_id       : ActiveOrgId,
+    user_context        : CurrentUserContext,
     db                  : DBSession,
     page                : int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit               : int = Query(20, ge=1, le=100, description="Number of items per page"),
@@ -68,6 +62,10 @@ async def get_managed_sites(
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
     """
+    # Extract user context data
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     # Create the form object with all the filters
     filters = GetOrgSitesForm(
         org_id=active_org_id,
@@ -158,8 +156,7 @@ async def list_trials_from_site(form: ListTrialsFrom, db: DBSession):
 async def update_site_contact(
     site_id: int,
     contact_data: UpdateSiteContactForm,
-    user_id: UserID,
-    active_org_id: ActiveOrgId,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -187,6 +184,10 @@ async def update_site_contact(
     - All fields can be explicitly set to null by omitting them from the request
     - Organization must have access to the site to update contact information
     """
+    # Extract user context data
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
     # Set system fields
     contact_data.user_id = user_id
     contact_data.site_id = site_id
