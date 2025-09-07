@@ -1,9 +1,9 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, Request, Query
 from typing import Annotated, Optional, List
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id
+from common.auth.dependencies import CurrentUserContext, create_device_fingerprint_from_request
 
 # Import handlers
 from user.profile.handler_get_user_profile          import handler as get_profile_handler
@@ -22,22 +22,23 @@ logger = logging.getLogger(__name__)
 # Create router
 user_router = APIRouter()
 
-# Create a type alias for the user_id dependency
-UserID = Annotated[int, Depends(get_current_user_id)]
+# OLD type alias - REMOVED
+# UserID = Annotated[int, Depends(get_current_user_id)]
 
 # --------------------------------------
 # User Profile - Update and Get
 # --------------------------------------
 @user_router.put("/profile")
 async def update_profile(profile_data: UserProfileContactForm, 
-                         user_id: UserID, 
+                         user_context: CurrentUserContext, 
                          db: DBSession):
-
+    user_id = user_context["user_id"]
     profile_data.user_id = user_id
     return await put_profile_handler(profile_data, db)
 
 @user_router.get("/profile")
-async def get_profile(user_id: UserID, db: DBSession):
+async def get_profile(user_context: CurrentUserContext, db: DBSession):
+    user_id = user_context["user_id"]
     return await get_profile_handler(user_id, db)
  
 
@@ -46,16 +47,16 @@ async def get_profile(user_id: UserID, db: DBSession):
 # --------------------------------------
 @user_router.put("/saved-sites")
 async def update_saved_sites(site_data: SaveSiteForm, 
-                             user_id: UserID, 
+                             user_context: CurrentUserContext, 
                              db: DBSession):
-
+    user_id = user_context["user_id"]
     site_data.user_id = user_id
     return await put_saved_sites_handler(site_data, db)
 
 
 @user_router.get("/saved-sites")
 async def get_saved_sites(
-    user_id: UserID, 
+    user_context: CurrentUserContext, 
     db: DBSession,
     page: int = 0, 
     limit: int = 20,
@@ -91,6 +92,8 @@ async def get_saved_sites(
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
     """
+    user_id = user_context["user_id"]
+    
     # Build filters dictionary
     filters = {}
     if tags:
@@ -133,23 +136,31 @@ async def get_saved_sites(
 # Organizations - Active Organization
 # --------------------------------------
 @user_router.get("/org/get_active")
-async def get_active_organization(user_id: UserID, db: DBSession):
+async def get_active_organization(user_context: CurrentUserContext, db: DBSession):
     """Get the user's currently active organization"""
+    user_id = user_context["user_id"]
     return await get_active_org_handler(user_id, db)
 
 @user_router.put("/org/update_active")
 async def set_active_organization(
+    request: Request,
     org_data: SetActiveOrgForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
+    
     """Set the user's active organization"""
-    org_data.user_id = user_id
+    user_id                     = user_context["user_id"]
+    device_fingerprint          = create_device_fingerprint_from_request(request)
+
+    org_data.user_id            = user_id
+    org_data.device_fingerprint = device_fingerprint
+
     return await set_active_org_handler(org_data, db)
 
 @user_router.get("/orgs")
 async def get_user_organizations(
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession,
     name: Optional[str] = None,
     org_type: Optional[str] = None
@@ -161,6 +172,8 @@ async def get_user_organizations(
     - **name**: Filter by name (partial match)
     - **org_type**: Filter by organization type
     """
+    user_id = user_context["user_id"]
+    
     # Create the form object from query parameters
     form = GetUserOrgsForm(
         user_id=user_id,
@@ -177,6 +190,7 @@ async def get_user_organizations(
 
 # Request data deletion endpoint
 @user_router.post("/data-deletion")
-async def request_data_deletion(deletion_data: UserDataDeletionForm, user_id: UserID, db: DBSession):
+async def request_data_deletion(deletion_data: UserDataDeletionForm, user_context: CurrentUserContext, db: DBSession):
     """Request user data deletion - requires authentication"""
+    user_id = user_context["user_id"]
     return await data_deletion_handler(deletion_data, user_id, db)

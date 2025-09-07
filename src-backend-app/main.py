@@ -94,13 +94,23 @@ app.add_middleware(
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
-# Add CORS middleware
+# Add CORS middleware with environment-specific origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins
-    allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_origins=settings.CORS_ORIGINS,  # Environment-specific allowed origins
+    allow_credentials=True,               # Required for cookie-based auth
+    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_headers=[
+        "Authorization", 
+        "Content-Type", 
+        "Accept", 
+        "Origin", 
+        "User-Agent",
+        "X-Requested-With",
+        "X-CSRF-Token"
+    ],
+    expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
+    max_age=600,                         # Cache preflight requests for 10 minutes
 )
 
 # ------------------------------------

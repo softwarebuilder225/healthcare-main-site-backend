@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from typing import Dict, Any, List, Optional, Annotated
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_optional_user_id
+from common.auth.dependencies import OptionalUserContext
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.cache.redis_dependencies import RedisSession
 
@@ -16,13 +16,11 @@ from trial_finder.smart_search.handler_trial_finder_smart_search import handler 
 # Create router with prefix and tag
 trial_finder_router = APIRouter()
 
-UserID = Annotated[int, Depends(get_optional_user_id)]
-
 
 # Trial Finder Dashboard Route
 @trial_finder_router.get("/dashboard", summary="Get Trial Finder Dashboard")
 async def get_trial_finder_dashboard(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     all_keywords: Optional[str] = Query(None, description="Keywords to search across conditions, interventions, keywords, and NCT ID"),
     gender: Optional[List[str]] = Query(None, description="List of genders to filter by (male, female, all)"),
@@ -51,6 +49,9 @@ async def get_trial_finder_dashboard(
     if older_adult is not None:
         age_range["older_adult"] = older_adult
     
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     # Create the request form
     form = TrialFinderDashboardForm(
         user_id=user_id,
@@ -68,7 +69,7 @@ async def get_trial_finder_dashboard(
 # Trial Finder Statistics Route
 @trial_finder_router.get("/statistics", summary="Get Trial Finder Statistics")
 async def get_trial_finder_statistics(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     all_keywords: Optional[str] = Query(None, description="Keywords to search across conditions, interventions, keywords, and NCT ID"),
     gender: Optional[List[str]] = Query(None, description="List of genders to filter by (male, female, all)"),
@@ -100,6 +101,9 @@ async def get_trial_finder_statistics(
     if older_adult is not None:
         age_range["older_adult"] = older_adult
     
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     # Create the request form
     form = TrialFinderStatisticsForm(
         user_id=user_id,
@@ -115,7 +119,7 @@ async def get_trial_finder_statistics(
 # Trial Finder Smart Search Route
 @trial_finder_router.get("/smart_search", summary="Smart Search Clinical Trials")
 async def smart_search_trials(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     query: str = Query(..., description="Natural language search query"),
     all_keywords: Optional[List[str]] = Query(None, description="Additional keywords to search", alias="all_keywords[]"),
@@ -165,6 +169,9 @@ async def smart_search_trials(
     if latitude is not None and longitude is not None:
         user_coordinates = UserCoordinates(latitude=latitude, longitude=longitude)
     
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     # Create the request form
     form = TrialFinderSmartSearchForm(
         user_id=user_id,
@@ -188,7 +195,7 @@ async def smart_search_trials(
 # Trial Detail Route
 @trial_finder_router.get("/detail/{nct_id}", summary="Get Trial Details")
 async def get_trial_detail(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     nct_id: str = Path(..., description="NCT ID of the trial to retrieve details for")
 ):
@@ -206,5 +213,8 @@ async def get_trial_detail(
     
     - **nct_id**: The NCT ID of the trial to retrieve detailed information for
     """
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     request = TrialFinderDetailRequest(nct_id=nct_id, user_id=user_id)
     return await handler_trial_finder_detail(request, db)

@@ -5,7 +5,7 @@ import json
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import get_optional_user_id
+from common.auth.dependencies   import OptionalUserContext
 from common.cache.redis_dependencies import RedisSession
 
 
@@ -20,13 +20,11 @@ from sites.featured_sites.handler_featured_sites    import handler as handler_fe
 # Create router with prefix and tag
 sites_router = APIRouter()
 
-UserID = Annotated[int, Depends(get_optional_user_id)]
-
 
 # Site List Tile Route - GET with path parameters
 @sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
 async def get_site_list_mvt(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     redis: RedisSession,
     z: int = Path(..., ge=0, le=22), 
@@ -80,6 +78,9 @@ async def get_site_list_mvt(
         filters["nct_id"] = nct_id
     if limit and limit != 10000:
         filters["limit"] = limit
+    
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
     return await handler_map_site_list(form, db, redis)
@@ -87,7 +88,7 @@ async def get_site_list_mvt(
 # New GeoJSON Route
 @sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
 async def get_site_list_geojson(
-    user_id: UserID,
+    user_context: OptionalUserContext,
     db: DBSession,
     redis: RedisSession,
     z: int = Path(..., ge=0, le=22), 
@@ -141,6 +142,9 @@ async def get_site_list_geojson(
         filters["nct_id"] = nct_id
     if limit and limit != 10000:
         filters["limit"] = limit
+    
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
     return await handler_map_site_list(form, db, redis)
@@ -148,7 +152,7 @@ async def get_site_list_geojson(
 
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
 async def get_site_list_table(
-    user_id                 : UserID,
+    user_context            : OptionalUserContext,
     db                      : DBSession,
     nlq                     : Optional[str] = Query(None, description="Natural language query for filtering sites"),
     conditions              : Optional[List[str]] = Query(None, description="List of medical conditions to filter by"),
@@ -211,6 +215,9 @@ async def get_site_list_table(
     if all(coord is not None for coord in [west, south, east, north]):
         bounds = (west, south, east, north)
     
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     # Create the request form
     form = SiteListForm(
         user_id=user_id,
@@ -231,7 +238,7 @@ async def get_site_list_table(
 # Featured Sites Route
 @sites_router.get("/featured_sites", summary="Get Featured Sites")
 async def get_featured_sites(
-    user_id         : UserID,
+    user_context    : OptionalUserContext,
     db              : DBSession,
     feature_type    : Optional[str] = Query(None, description="Type of featured site (standard, spotlight, partner, etc.)"),
     is_active       : Optional[bool] = Query(True, description="Whether to return only active featured sites"),
@@ -248,6 +255,9 @@ async def get_featured_sites(
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls (defaults to display_order ascending)
     """
+    # Extract user ID from context (may be None for unauthenticated users)
+    user_id = user_context["user_id"] if user_context else None
+    
     # Create the request form
     form = FeaturedSitesForm(
         user_id=user_id,

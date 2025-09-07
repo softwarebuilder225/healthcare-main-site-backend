@@ -6,7 +6,7 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_access_token
+from common.auth.jwt_utils import create_token_pair
 from common.auth.auth_service import (
     link_oauth_account,
     create_session
@@ -24,6 +24,7 @@ class OAuthLinkAccountRequest(BaseModel):
     access_token: str
     expires_at: Optional[int] = None
     token_type: Optional[str] = None
+    device_fingerprint: Optional[str] = None
     user_id: int  # Existing user to link to
 
 async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
@@ -31,6 +32,9 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
     Link OAuth account to existing user
     """
     try:
+
+        device_fingerprint = account_data.device_fingerprint
+
         # Link OAuth account to user
         account = await link_oauth_account(
             db=db,
@@ -44,10 +48,17 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
             token_type=account_data.token_type
         )
         
-        # Create access token
-        access_token, expires = await create_access_token(
-            data={"sub": str(account_data.user_id), "verified": True},
-            db=db
+        # Create access and refresh tokens
+        token_data = {
+            "sub": str(account_data.user_id),
+            # Note: User data will be fetched automatically by create_token_pair
+        }
+        
+        
+        access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
+            data=token_data,
+            db=db,
+            device_fingerprint=device_fingerprint
         )
         
         # Create session
@@ -56,7 +67,7 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
             db=db,
             user_id=account_data.user_id,
             session_token=session_token,
-            expires=expires
+            expires=access_expires
         )
         
         return StandardResponse(
@@ -64,10 +75,13 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
             message="OAuth account linked successfully",
             data={
                 "access_token": access_token,
+                "refresh_token": refresh_token,
                 "token_type": "bearer",
-                "expires_at": int(expires.timestamp()),
+                "expires_at": int(access_expires.timestamp()),
+                "refresh_expires_at": int(refresh_expires.timestamp()),
                 "session_token": session_token,
-                "provider": account_data.provider
+                "provider": account_data.provider,
+                "device_fingerprint": device_fingerprint
             }
         )
         

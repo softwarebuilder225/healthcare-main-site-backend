@@ -8,7 +8,7 @@ from typing             import Optional
 from common.db.dependencies                 import DBSession
 
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.auth.jwt_utils                  import create_access_token
+from common.auth.jwt_utils                  import create_token_pair
 from common.auth.auth_service               import validate_password, verify_email_create_user, create_session
 
 # Set up logging
@@ -21,7 +21,8 @@ class VerifyEmailRequest(BaseModel):
     email   : EmailStr
     token   : str
     password: Optional[str] = None
-    
+    device_fingerprint: Optional[str] = None
+
     @field_validator('password')
     @classmethod
     def validate_password_field(cls, v: str | None) -> str | None:
@@ -38,6 +39,9 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
     Verify user's email with token
     """
     try:
+
+        device_fingerprint = verification_data.device_fingerprint
+
         if verification_data.password:
             hashed_password = pwd_context.hash(verification_data.password)
             user = await verify_email_create_user(
@@ -59,9 +63,19 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
                 detail="Invalid or expired verification token"
             )
             
-        # Create access token
-        access_token, expires = await create_access_token(
-            data={"sub": str(user.id), "verified": True}
+        # Create access and refresh tokens
+        token_data = {
+            "sub": str(user.id),
+            "email": user.email,
+            "active_org_id": user.active_org_id,
+            "role": user.role,
+            "org_type": user.org_type
+        }
+        
+        access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
+            data=token_data,
+            db=db,
+            device_fingerprint=device_fingerprint
         )
         
         # Create session
@@ -70,7 +84,7 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
             db=db,
             user_id=user.id,
             session_token=session_token,
-            expires=expires
+            expires=access_expires
         )
 
         logger.info(f"Email verified for user: {user.id}")
@@ -80,15 +94,18 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
             message="Email verified successfully",
             data={
                 "access_token": access_token,
+                "refresh_token": refresh_token,
                 "token_type": "bearer",
-                "expires_at": int(expires.timestamp()),
+                "expires_at": int(access_expires.timestamp()),
+                "refresh_expires_at": int(refresh_expires.timestamp()),
                 "user": {
                     "id": user.id,
                     "email": user.email,
                     "name": user.name,
                     "is_email_verified": True
                 },
-                "session_token": session_token
+                "session_token": session_token,
+                "device_fingerprint": device_fingerprint
             }
         )
         

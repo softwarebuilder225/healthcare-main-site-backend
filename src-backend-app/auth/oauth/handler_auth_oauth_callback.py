@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_access_token
+from common.auth.jwt_utils import create_token_pair
 from common.auth.oauth_config import get_oauth_config, SUPPORTED_PROVIDERS
 from common.auth.auth_service import (
     get_user_by_email,
@@ -27,6 +27,7 @@ class OAuthCallbackRequest(BaseModel):
     provider: str
     code: str
     state: str
+    device_fingerprint: Optional[str] = None
     base_url: Optional[str] = "http://localhost:8000"  # For creating request object
 
 async def handler(request_data: OAuthCallbackRequest, db: DBSession):
@@ -37,6 +38,7 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         provider = request_data.provider
         code = request_data.code
         state = request_data.state
+        device_fingerprint = request_data.device_fingerprint
         
         # Parse the base URL to get scheme and netloc
         if request_data.base_url:
@@ -158,10 +160,19 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         # Check if user has password set for direct login
         has_password = user.password is not None
         
-        # Create JWT access token
-        access_token, expires = await create_access_token(
-            data={"sub": str(user.id), "verified": user.is_email_verified},
-            db=db
+        # Create JWT access and refresh tokens
+        token_data = {
+            "sub": str(user.id),
+            "email": user.email,
+            "active_org_id": user.active_org_id,
+            "role": user.role,
+            "org_type": user.org_type
+        }
+        
+        access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
+            data=token_data,
+            db=db,
+            device_fingerprint=device_fingerprint
         )
         
         # Create session
@@ -170,7 +181,7 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             db=db,
             user_id=user.id,
             session_token=session_token,
-            expires=expires
+            expires=access_expires
         )
         
         return StandardResponse(
@@ -178,8 +189,10 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             message=f"Successfully authenticated with {provider}",
             data={
                 "access_token": access_token,
+                "refresh_token": refresh_token,
                 "token_type": "bearer",
-                "expires_at": int(expires.timestamp()),
+                "expires_at": int(access_expires.timestamp()),
+                "refresh_expires_at": int(refresh_expires.timestamp()),
                 "user": {
                     "id": user.id,
                     "email": user.email,
@@ -191,7 +204,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                 "is_new_user": is_new_user,
                 "provider": provider,
                 "redirect_uri": redirect_uri,
-                "has_password": has_password
+                "has_password": has_password,
+                "device_fingerprint": device_fingerprint
             }
         )
         
