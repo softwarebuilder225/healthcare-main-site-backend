@@ -9,7 +9,7 @@ from common.db.dependencies                 import DBSession
 
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.auth.jwt_utils                  import create_token_pair
-from common.auth.auth_service               import validate_password, verify_email_create_user, create_session
+from common.auth.auth_service               import validate_password, verify_email_create_user, create_session, get_user_active_org_data
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -63,13 +63,16 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
                 detail="Invalid or expired verification token"
             )
             
+        # Get user's active organization data for JWT token
+        org_data = await get_user_active_org_data(db, user.id)
+            
         # Create access and refresh tokens
         token_data = {
             "sub": str(user.id),
             "email": user.email,
-            "active_org_id": user.active_org_id,
-            "role": user.role,
-            "org_type": user.org_type
+            "active_org_id": org_data["active_org_id"],
+            "role": org_data["role"],
+            "org_type": org_data["org_type"]
         }
         
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(

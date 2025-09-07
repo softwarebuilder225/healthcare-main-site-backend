@@ -17,7 +17,8 @@ from common.auth.auth_service import (
     link_oauth_account,
     get_oauth_state,
     delete_oauth_state,
-    get_account_by_provider_id
+    get_account_by_provider_id,
+    get_user_active_org_data
 )
 
 # Set up logging
@@ -160,13 +161,16 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         # Check if user has password set for direct login
         has_password = user.password is not None
         
+        # Get user's active organization data for JWT token
+        org_data = await get_user_active_org_data(db, user.id)
+        
         # Create JWT access and refresh tokens
         token_data = {
             "sub": str(user.id),
             "email": user.email,
-            "active_org_id": user.active_org_id,
-            "role": user.role,
-            "org_type": user.org_type
+            "active_org_id": org_data["active_org_id"],
+            "role": org_data["role"],
+            "org_type": org_data["org_type"]
         }
         
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
@@ -224,8 +228,8 @@ if __name__ == "__main__":
     
     request = OAuthCallbackRequest(
         provider="google",
-        code="test_code",
-        state="test_state"
+        code="4/0AVMBsJhTkLEyCNUnvc0w9hFU223g1bJBw3dPz4Rx1JfDtBQvhp8_7qe0LRz-7o5W8obI6g&state=oHigjt0GLp4s5a9cNFzrKMc8dVCwbfo77wclN_gIF0U",
+        state="IzvkNtbnsFaIMFrQl2XFZODlzYmU-Wn8kH-Px2ieYd4"
     )
     
     # This won't work in testing as it requires real OAuth codes
