@@ -12,24 +12,23 @@ from common.auth.auth_service import (
 # Set up logging
 logger = logging.getLogger(__name__)
 
-# Define request model
-class LogoutRequest(BaseModel):
-    session_token: str
 
-async def handler(logout_data: LogoutRequest, db: DBSession):
+async def handler(user_id: int, db: DBSession):
     """
     Log out user by revoking session
     """
     try:
-        # Revoke session
-        success = await revoke_session(
-            db=db,
-            session_token=logout_data.session_token
-        )
+        # NOTE: Do we still need to Revoke session?
+        # success = await revoke_session(
+        #     db=db,
+        #     session_token=logout_data.session_token
+        # )
         
-        if not success:
-            # Don't expose that session wasn't found - just return success
-            pass
+        # if not success:
+        #     # Don't expose that session wasn't found - just return success
+        #     pass
+
+        # TODO: We may need to do something with the user_id
             
         response = JSONResponse({"success": True, "message": "Logged out successfully"})
         response.delete_cookie(
