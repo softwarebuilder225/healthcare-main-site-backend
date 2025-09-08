@@ -68,8 +68,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 await db.execute(deactivate_query)
 
             try:
-
-                # Issue new JWT token without active org info
+                # Issue new JWT token pair without active org info
+                # Note: We use create_token_pair here (not just refresh_access_token) because
+                # the user's organization context is changing, which affects their permissions.
+                # This is a legitimate case for full token pair regeneration.
                 token_data = {
                     "sub": str(user_id),
                     "email": user.email,
@@ -158,7 +160,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.execute(set_active_query)
         await db.commit()
         
-        # Issue new JWT token with updated org info
+        # Issue new JWT token pair with updated org info
+        # Note: We use create_token_pair here (not just refresh_access_token) because
+        # the user's organization context is changing, which affects their permissions.
+        # This is a legitimate case for full token pair regeneration.
         token_data = {
             "sub": str(user_id),
             "email": user.email,

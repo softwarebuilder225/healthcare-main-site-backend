@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.auth.jwt_utils import create_token_pair
 from common.auth.auth_service import (
     link_oauth_account,
-    create_session
+    get_user_by_id
 )
 
 # Set up logging
@@ -61,15 +61,6 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
             device_fingerprint=device_fingerprint
         )
         
-        # Create session
-        session_token = secrets.token_urlsafe(32)
-        session = await create_session(
-            db=db,
-            user_id=account_data.user_id,
-            session_token=session_token,
-            expires=access_expires
-        )
-        
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="OAuth account linked successfully",
@@ -79,7 +70,6 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
                 "token_type": "bearer",
                 "expires_at": int(access_expires.timestamp()),
                 "refresh_expires_at": int(refresh_expires.timestamp()),
-                "session_token": session_token,
                 "provider": account_data.provider,
                 "device_fingerprint": device_fingerprint
             }

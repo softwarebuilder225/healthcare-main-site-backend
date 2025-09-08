@@ -8,6 +8,7 @@ sshtunnel
 boto3
 pydantic
 pydantic[email]
+pydantic-settings
 gunicorn
 httpx
 python-jose[cryptography]

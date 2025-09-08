@@ -11,7 +11,6 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.auth.jwt_utils import create_token_pair, ACCESS_TOKEN_EXPIRE_MINUTES
 from common.auth.auth_service import (
     authenticate_user,
-    create_session,
     get_user_active_org_data
 )
 from common.utils.config_settings import get_settings
@@ -76,15 +75,6 @@ async def handler(login_data: LoginRequest, db: DBSession):
             device_fingerprint=device_fingerprint
         )
         
-        # Create session
-        session_token = secrets.token_urlsafe(32)
-        session = await create_session(
-            db=db,
-            user_id=user.id,
-            session_token=session_token,
-            expires=access_expires
-        )
-        
         response = JSONResponse(
             {
                 "access_token": access_token,
@@ -98,7 +88,6 @@ async def handler(login_data: LoginRequest, db: DBSession):
                     "name": user.name,
                     "is_email_verified": user.is_email_verified
                 },
-                "session_token": session_token,
                 "device_fingerprint": device_fingerprint
             }
         )

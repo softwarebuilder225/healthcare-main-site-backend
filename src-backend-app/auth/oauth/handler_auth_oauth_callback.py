@@ -1,25 +1,26 @@
 import logging
 import secrets
 from fastapi import HTTPException, status, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 from urllib.parse import urlparse
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_token_pair
+from common.auth.jwt_utils import create_token_pair, ACCESS_TOKEN_EXPIRE_MINUTES
 from common.auth.oauth_config import get_oauth_config, SUPPORTED_PROVIDERS
 from common.auth.auth_service import (
     get_user_by_email,
     get_user_by_id,
     create_user,
-    create_session,
     link_oauth_account,
     get_oauth_state,
     delete_oauth_state,
     get_account_by_provider_id,
     get_user_active_org_data
 )
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -179,19 +180,11 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             device_fingerprint=device_fingerprint
         )
         
-        # Create session
-        session_token = secrets.token_urlsafe(32)
-        session = await create_session(
-            db=db,
-            user_id=user.id,
-            session_token=session_token,
-            expires=access_expires
-        )
-        
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message=f"Successfully authenticated with {provider}",
-            data={
+        # Create response with cookies
+        response_data = {
+            "status": "success",
+            "message": f"Successfully authenticated with {provider}",
+            "data": {
                 "access_token": access_token,
                 "refresh_token": refresh_token,
                 "token_type": "bearer",
@@ -204,14 +197,40 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                     "image": user.image,
                     "is_email_verified": user.is_email_verified,
                 },
-                "session_token": session_token,
                 "is_new_user": is_new_user,
                 "provider": provider,
                 "redirect_uri": redirect_uri,
                 "has_password": has_password,
                 "device_fingerprint": device_fingerprint
             }
+        }
+        
+        response = JSONResponse(response_data)
+        settings = get_settings()
+        
+        # Set access token cookie
+        response.set_cookie(
+            key="kitsa_access_token",
+            value=access_token,
+            httponly=True,
+            secure=False if settings.RUN_LOCAL else True,
+            samesite="lax",
+            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # 15 minutes in seconds
+            path="/"
         )
+        
+        # Set refresh token cookie
+        response.set_cookie(
+            key="kitsa_refresh_token",
+            value=refresh_token,
+            httponly=True,
+            secure=False if settings.RUN_LOCAL else True,
+            samesite="lax", 
+            max_age=7 * 24 * 60 * 60,  # 7 days in seconds
+            path="/"
+        )
+        
+        return response
         
     except Exception as e:
         if isinstance(e, HTTPException):

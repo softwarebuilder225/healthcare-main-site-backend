@@ -17,7 +17,7 @@ from auth.pre_register.handler_auth_pre_register        import handler as pre_re
 from auth.verify_email.handler_auth_verify_email        import handler as verify_email_handler          , VerifyEmailRequest
 from auth.login.handler_auth_login                      import handler as login_handler                 , LoginRequest
 from auth.logout.handler_auth_logout                    import handler as logout_handler                , LogoutRequest
-from auth.session.handler_auth_session                  import handler as verify_session_handler        , VerifySessionRequest
+from auth.refresh.handler_auth_refresh                  import handler as refresh_handler               , RefreshTokenRequest
 from auth.oauth.handler_auth_oauth_init                 import handler as oauth_init_handler            , OAuthInitRequest
 from auth.oauth.handler_auth_oauth_callback             import handler as oauth_callback_handler        , OAuthCallbackRequest
 from auth.oauth.handler_auth_oauth_link_account         import handler as oauth_link_account_handler    , OAuthLinkAccountRequest
@@ -26,6 +26,7 @@ from auth.change_password.handler_auth_change_password  import handler as change
 from auth.set_password.handler_auth_set_password        import handler as set_password_handler          , SetPasswordRequest
 from auth.forgot_password.handler_auth_forgot_password  import handler as forgot_password_handler       , ForgotPasswordRequest
 from auth.forgot_password.handler_auth_reset_password   import handler as reset_password_handler        , ResetPasswordRequest
+from auth.token_status.handler_token_status             import router as token_status_router
 
 logger = logging.getLogger(__name__)
 
@@ -75,17 +76,22 @@ async def verify_email(
 async def logout(logout_data: LogoutRequest, db: DBSession):
     return await logout_handler(logout_data, db)
 
+# Refresh access token
+@auth_router.post("/refresh")
+async def refresh_token(
+    request: Request,
+    refresh_data: RefreshTokenRequest,
+    db: DBSession
+):
+    """Refresh access token using refresh token. By default only generates new access token."""
+    return await refresh_handler(request, refresh_data, db)
+
 
 # Get current user - UPDATED VERSION using context-based dependency
 @auth_router.get("/me")
 async def get_me(user_context: CurrentUserContext, db: DBSession):
     user_id = user_context["user_id"]
     return await me_handler(user_id, db)
-
-# Verify session
-@auth_router.post("/session/verify")
-async def verify_session_route(session_data: VerifySessionRequest, db: DBSession):
-    return await verify_session_handler(session_data, db)
 
 # OAuth authorization initialization - Called when the user clicks the Google/FB sign in; it creates the state token and returns the authorization URL
 @auth_router.get("/oauth/{provider}")
@@ -176,3 +182,6 @@ async def reset_password(
 ):
     """Reset user password using a valid reset token"""
     return await reset_password_handler(reset_data, db)
+
+# Include token status sub-router
+auth_router.include_router(token_status_router, prefix="/token", tags=["token-management"])
