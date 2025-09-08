@@ -4,19 +4,19 @@ from fastapi import HTTPException, status
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.auth.auth_service import (
-    get_user_by_email
+    get_user_by_id
 )
 
 # Set up logging
 logger = logging.getLogger(__name__)
 
-async def handler(email: int, db: DBSession):
+async def handler(user_id: int, db: DBSession):
     """
     Get user profile for authenticated user
     """
     try:
-        # Get user by email
-        user = await get_user_by_email(db=db, email=email)
+        # Get user by user_id
+        user = await get_user_by_id(db=db, user_id=user_id)
         
         if not user:
             raise HTTPException(
