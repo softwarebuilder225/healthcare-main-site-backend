@@ -1,15 +1,11 @@
-import jwt
 import logging
-from typing import Annotated
+from typing import Optional
 
-from fastapi            import APIRouter, Depends, status, HTTPException, Query, Request
-from fastapi.security   import OAuth2PasswordBearer
-from sqlalchemy.future  import select
+from fastapi            import APIRouter, status, Query, Request, Cookie
 from pydantic           import BaseModel, EmailStr
-from passlib.context    import CryptContext
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import CurrentUserId, CurrentUserContext, OptionalUserContext, create_device_fingerprint_from_request
+from common.auth.dependencies   import CurrentUserContext, create_device_fingerprint_from_request
 
 
 # Import handlers
@@ -29,16 +25,6 @@ from auth.forgot_password.handler_auth_reset_password   import handler as reset_
 from auth.token_status.handler_token_status             import router as token_status_router
 
 logger = logging.getLogger(__name__)
-
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
-# OAuth2 password bearer token for traditional login
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
-
-class EmailVerificationRequest(BaseModel):
-    email: EmailStr
-    token: str
 
 # Create router (only define it once)
 auth_router = APIRouter()
@@ -73,8 +59,9 @@ async def verify_email(
 
 # Logout
 @auth_router.post("/logout")
-async def logout(logout_data: LogoutRequest, db: DBSession):
-    return await logout_handler(logout_data, db)
+async def logout(request: Request, logout_data: LogoutRequest, db: DBSession, kitsa_access_token: Optional[str] = Cookie(None),):
+    logout_data.access_token = kitsa_access_token
+    return await logout_handler(request, logout_data, db)
 
 # Refresh access token
 @auth_router.post("/refresh")
