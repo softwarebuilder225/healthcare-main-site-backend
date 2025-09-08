@@ -16,7 +16,7 @@ from common.auth.dependencies   import CurrentUserId, CurrentUserContext, Option
 from auth.pre_register.handler_auth_pre_register        import handler as pre_register_handler          , PreRegisterRequest
 from auth.verify_email.handler_auth_verify_email        import handler as verify_email_handler          , VerifyEmailRequest
 from auth.login.handler_auth_login                      import handler as login_handler                 , LoginRequest
-from auth.logout.handler_auth_logout                    import handler as logout_handler                , LogoutRequest
+from auth.logout.handler_auth_logout                    import handler as logout_handler
 from auth.session.handler_auth_session                  import handler as verify_session_handler        , VerifySessionRequest
 from auth.oauth.handler_auth_oauth_init                 import handler as oauth_init_handler            , OAuthInitRequest
 from auth.oauth.handler_auth_oauth_callback             import handler as oauth_callback_handler        , OAuthCallbackRequest
@@ -72,8 +72,8 @@ async def verify_email(
 
 # Logout
 @auth_router.post("/logout")
-async def logout(logout_data: LogoutRequest, db: DBSession):
-    return await logout_handler(logout_data, db)
+async def logout(user_context: CurrentUserContext, db: DBSession):
+    return await logout_handler(user_context['user_id'], db)
 
 
 # Get current user - UPDATED VERSION using context-based dependency
