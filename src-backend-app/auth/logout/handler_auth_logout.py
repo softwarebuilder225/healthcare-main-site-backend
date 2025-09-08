@@ -24,8 +24,7 @@ from common.utils.config_settings import get_settings
 logger = logging.getLogger(__name__)
 
 class LogoutRequest(BaseModel):
-    session_token: str
-    logout_all_devices: bool = False  # New option for security
+    logout_all_devices: Optional[bool] = False  # New option for security
     access_token: Optional[str] = None  # For JWT blacklisting
 
 async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
@@ -216,7 +215,6 @@ if __name__ == "__main__":
 
     # Test single device logout
     single_logout_request = LogoutRequest(
-        session_token="session_token_to_revoke",
         logout_all_devices=False,
         access_token="jwt_access_token_here"
     )
@@ -226,7 +224,6 @@ if __name__ == "__main__":
     
     # Test all devices logout
     all_devices_logout_request = LogoutRequest(
-        session_token="session_token_to_revoke",
         logout_all_devices=True
     )
     

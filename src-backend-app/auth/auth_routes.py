@@ -1,8 +1,8 @@
 import jwt
 import logging
-from typing import Annotated
+from typing import Optional
 
-from fastapi            import APIRouter, Depends, status, HTTPException, Query, Request
+from fastapi            import APIRouter, Depends, status, HTTPException, Query, Request, Cookie
 from fastapi.security   import OAuth2PasswordBearer
 from sqlalchemy.future  import select
 from pydantic           import BaseModel, EmailStr
@@ -73,8 +73,9 @@ async def verify_email(
 
 # Logout
 @auth_router.post("/logout")
-async def logout(logout_data: LogoutRequest, db: DBSession):
-    return await logout_handler(logout_data, db)
+async def logout(request: Request, logout_data: LogoutRequest, db: DBSession, kitsa_access_token: Optional[str] = Cookie(None),):
+    logout_data.access_token = kitsa_access_token
+    return await logout_handler(request, logout_data, db)
 
 # Refresh access token
 @auth_router.post("/refresh")
