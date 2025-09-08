@@ -47,17 +47,43 @@ async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
                 user_context = await get_current_user_context(request)
                 user_id = user_context["user_id"]
                 
+                # REVOKE ALL ACTIVE SESSIONS FIRST
+                sessions_revoked = 0
+                try:
+                    from common.sqlalchemy_models.user.auth_tokens import TokenSession
+                    from sqlalchemy import update
+                    
+                    # Mark all active sessions as inactive
+                    session_update = update(TokenSession).where(
+                        TokenSession.user_id == user_id,
+                        TokenSession.is_active == "active"
+                    ).values(
+                        is_active="inactive",
+                        revoked_at=datetime.now(timezone.utc),
+                        revoked_reason="logout_all_devices",
+                        updated_at=datetime.now(timezone.utc)
+                    )
+                    
+                    result = await db.execute(session_update)
+                    sessions_revoked = result.rowcount
+                    
+                    logger.info(f"Revoked {sessions_revoked} active sessions for user {user_id}")
+                    
+                except Exception as session_error:
+                    logger.error(f"Failed to revoke sessions for user {user_id}: {str(session_error)}")
+                
                 # Blacklist all tokens for this user
                 tokens_blacklisted = await blacklist_all_user_tokens(db, user_id, "logout_all_devices")
                 
                 response_data.update({
                     "user_id": user_id,
                     "all_tokens_invalidated": True,
+                    "sessions_revoked": sessions_revoked,
                     "tokens_blacklisted": tokens_blacklisted,
                     "message": "Logged out from all devices successfully"
                 })
                 
-                logger.info(f"User {user_id} logged out from all devices")
+                logger.info(f"User {user_id} logged out from all devices - {sessions_revoked} sessions revoked, {tokens_blacklisted} tokens blacklisted")
                 
             except Exception as e:
                 logger.warning(f"Could not get user context for all-device logout: {str(e)}")
@@ -68,7 +94,7 @@ async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
                 })
         
         else:
-            # Single device logout - just blacklist current token
+            # Single device logout - blacklist current token AND revoke session
             if logout_data.access_token:
                 try:
                     # Decode token to get JTI and user info
@@ -76,27 +102,76 @@ async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
                     jti = payload.get("jti")
                     user_id = int(payload.get("sub", 0))
                     exp_timestamp = payload.get("exp")
+                    refresh_jti = payload.get("refresh_jti")  # Get linked refresh token JTI
                     
                     if jti and exp_timestamp:
                         exp_time = datetime.fromtimestamp(exp_timestamp, tz=timezone.utc)
                         
-                        # Blacklist the current token
+                        # Revoke the Active Session
+                        session_revoked = False
+                        try:
+                            from common.sqlalchemy_models.user.auth_tokens import TokenSession
+                            from sqlalchemy import select, update
+                            
+                            # Mark the session as inactive
+                            session_update = update(TokenSession).where(
+                                TokenSession.access_jti == jti,
+                                TokenSession.is_active == "active"
+                            ).values(
+                                is_active="inactive",
+                                revoked_at=datetime.now(timezone.utc),
+                                revoked_reason="single_logout",
+                                updated_at=datetime.now(timezone.utc)
+                            )
+                            
+                            result = await db.execute(session_update)
+                            session_revoked = result.rowcount > 0
+                            
+                            if session_revoked:
+                                logger.info(f"Session revoked for access_jti: {jti}")
+                            else:
+                                logger.warning(f"No active session found for access_jti: {jti}")
+                                
+                        except Exception as session_error:
+                            logger.error(f"Failed to revoke session for jti {jti}: {str(session_error)}")
+                        
+                        # Blacklist the current access token
                         token_blacklisted = await blacklist_token(
                             db, jti, user_id, exp_time, "single_logout"
                         )
                         
+                        # Also blacklist the refresh token if we have it
+                        refresh_blacklisted = False
+                        if refresh_jti:
+                            try:
+                                # Calculate refresh token expiry (typically longer than access token)
+                                from datetime import timedelta
+                                refresh_exp_time = exp_time + timedelta(days=7)  # Assuming 7-day refresh token
+                                
+                                refresh_blacklisted = await blacklist_token(
+                                    db, refresh_jti, user_id, refresh_exp_time, "single_logout", token_type="refresh"
+                                )
+                                
+                                logger.info(f"Refresh token {refresh_jti} blacklisted for user {user_id}")
+                                
+                            except Exception as refresh_error:
+                                logger.warning(f"Could not blacklist refresh token: {str(refresh_error)}")
+                        
                         response_data.update({
                             "token_blacklisted": token_blacklisted,
+                            "refresh_token_blacklisted": refresh_blacklisted,
+                            "session_revoked": session_revoked,
                             "jti": jti,
                             "message": "Logged out successfully"
                         })
                         
-                        logger.info(f"Token {jti} blacklisted for user {user_id} (single logout)")
+                        logger.info(f"Token {jti} blacklisted and session revoked for user {user_id} (single logout)")
                     
                 except Exception as e:
                     logger.warning(f"Could not blacklist token during logout: {str(e)}")
                     response_data.update({
                         "token_blacklisted": False,
+                        "session_revoked": False,
                         "message": "Session logged out successfully"
                     })
             else:
@@ -161,10 +236,35 @@ async def emergency_logout_all_handler(request: Request, logout_data: EmergencyL
         user_context = await get_current_user_context(request)
         user_id = user_context["user_id"]
         
+        # REVOKE ALL ACTIVE SESSIONS FIRST
+        sessions_revoked = 0
+        try:
+            from common.sqlalchemy_models.user.auth_tokens import TokenSession
+            from sqlalchemy import update
+            
+            # Mark all active sessions as inactive
+            session_update = update(TokenSession).where(
+                TokenSession.user_id == user_id,
+                TokenSession.is_active == "active"
+            ).values(
+                is_active="inactive",
+                revoked_at=datetime.now(timezone.utc),
+                revoked_reason=f"emergency_{logout_data.reason}",
+                updated_at=datetime.now(timezone.utc)
+            )
+            
+            result = await db.execute(session_update)
+            sessions_revoked = result.rowcount
+            
+            logger.info(f"Emergency revoked {sessions_revoked} active sessions for user {user_id}")
+            
+        except Exception as session_error:
+            logger.error(f"Failed to revoke sessions during emergency logout for user {user_id}: {str(session_error)}")
+        
         # Blacklist all tokens
         tokens_blacklisted = await blacklist_all_user_tokens(db, user_id, f"emergency_{logout_data.reason}")
         
-        logger.warning(f"Emergency logout for user {user_id}, reason: {logout_data.reason}")
+        logger.warning(f"Emergency logout for user {user_id}, reason: {logout_data.reason} - {sessions_revoked} sessions revoked, {tokens_blacklisted} tokens blacklisted")
         
         # Create response and clear cookies
         response = JSONResponse(
@@ -174,6 +274,7 @@ async def emergency_logout_all_handler(request: Request, logout_data: EmergencyL
                 data={
                     "user_id": user_id,
                     "reason": logout_data.reason,
+                    "sessions_revoked": sessions_revoked,
                     "tokens_blacklisted": tokens_blacklisted,
                     "next_steps": [
                         "Change your password immediately",
