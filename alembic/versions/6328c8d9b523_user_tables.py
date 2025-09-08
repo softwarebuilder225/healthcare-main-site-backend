@@ -73,26 +73,6 @@ def upgrade() -> None:
         schema='users'
     )
     
-    # Create sessions table
-    create_table_safely('sessions',
-    [
-        sa.Column('id'              , sa.BigInteger()               , autoincrement=True, nullable=False),
-        sa.Column('user_id'         , sa.BigInteger()               , nullable=False),
-        sa.Column('expires'         , sa.DateTime(timezone=True)    , nullable=False),
-        sa.Column('session_token'   , sa.String(255)                , nullable=False),
-        sa.Column('created_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by'      , sa.BigInteger()               , nullable=True),
-        sa.Column('updated_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by'      , sa.BigInteger()               , nullable=True),
-    ],
-    [
-        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
-        sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('session_token', name='uq_users_sessions')
-    ],
-        schema='users'
-    )
-    
     # Create verification tokens table
     create_table_safely('verification_tokens',
     [
@@ -156,11 +136,91 @@ def upgrade() -> None:
         schema='users'
     )
     
+    # Create blacklisted_tokens table for JWT token management
+    create_table_safely('blacklisted_tokens',
+    [
+        sa.Column('id'              , sa.BigInteger()               , autoincrement=True, nullable=False),
+        sa.Column('jti'             , sa.String(255)                , nullable=False),
+        sa.Column('user_id'         , sa.BigInteger()               , nullable=False),
+        sa.Column('blacklisted_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('expires_at'      , sa.DateTime(timezone=True)    , nullable=False),
+        sa.Column('reason'          , sa.String(100)                , nullable=True),
+        sa.Column('token_type'      , sa.String(20)                 , nullable=True, server_default='access'),
+        sa.Column('device_info'     , sa.Text()                     , nullable=True),
+        sa.Column('created_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'      , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'      , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'      , sa.BigInteger()               , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('jti', name='uq_users_blacklisted_tokens_jti')
+    ],
+        schema='users'
+    )
+    
+    # Create token_sessions table for enhanced session management
+    create_table_safely('token_sessions',
+    [
+        sa.Column('id'                  , sa.BigInteger()               , autoincrement=True, nullable=False),
+        sa.Column('user_id'             , sa.BigInteger()               , nullable=False),
+        sa.Column('access_jti'          , sa.String(255)                , nullable=False),
+        sa.Column('refresh_jti'         , sa.String(255)                , nullable=False),
+        sa.Column('expires_at'          , sa.DateTime(timezone=True)    , nullable=False),
+        sa.Column('refresh_expires_at'  , sa.DateTime(timezone=True)    , nullable=False),
+        sa.Column('device_fingerprint'  , sa.String(64)                 , nullable=True),
+        sa.Column('ip_address'          , sa.String(45)                 , nullable=True),
+        sa.Column('user_agent'          , sa.Text()                     , nullable=True),
+        sa.Column('is_active'           , sa.String(20)                 , nullable=False, server_default='active'),
+        sa.Column('revoked_at'          , sa.DateTime(timezone=True)    , nullable=True),
+        sa.Column('revoked_reason'      , sa.String(100)                , nullable=True),
+        sa.Column('created_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'          , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'          , sa.BigInteger()               , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('access_jti', name='uq_users_token_sessions_access_jti'),
+        sa.UniqueConstraint('refresh_jti', name='uq_users_token_sessions_refresh_jti')
+    ],
+        schema='users'
+    )
+    
+    # Create security_events table for auditing and security monitoring
+    create_table_safely('security_events',
+    [
+        sa.Column('id'                  , sa.BigInteger()               , autoincrement=True, nullable=False),
+        sa.Column('user_id'             , sa.BigInteger()               , nullable=False),
+        sa.Column('event_type'          , sa.String(50)                 , nullable=False),
+        sa.Column('event_timestamp'     , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('description'         , sa.Text()                     , nullable=True),
+        sa.Column('ip_address'          , sa.String(45)                 , nullable=True),
+        sa.Column('user_agent'          , sa.Text()                     , nullable=True),
+        sa.Column('event_info'          , sa.Text()                     , nullable=True),
+        sa.Column('actions_taken'       , sa.Text()                     , nullable=True),
+        sa.Column('severity'            , sa.String(20)                 , nullable=False, server_default='medium'),
+        sa.Column('created_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'          , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'          , sa.BigInteger()               , nullable=True),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id')
+    ],
+        schema='users'
+    )
+    
 
 def downgrade():
+    op.drop_table('security_events', schema='users')
+    op.drop_table('token_sessions', schema='users')
+    op.drop_table('blacklisted_tokens', schema='users')
     op.drop_table('password_reset_tokens', schema='users')
     op.drop_table('oauth_state', schema='users')
     op.drop_table('verification_tokens', schema='users')
-    op.drop_table('sessions', schema='users')
     op.drop_table('accounts', schema='users')
     op.drop_table('users', schema='users')

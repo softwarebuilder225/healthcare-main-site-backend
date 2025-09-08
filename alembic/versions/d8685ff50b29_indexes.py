@@ -38,10 +38,6 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'accounts'                       , 'users')
     create_index_if_not_exists('idx_users_accounts_user_id', 'accounts', ['user_id'], 'users')
 
-    create_indexes_for_unique_constraints(list_uq_idx, 'sessions'                       , 'users')
-    create_index_if_not_exists('idx_users_sessions_user_id', 'sessions', ['user_id'], 'users')
-    create_index_if_not_exists('idx_users_sessions_expires', 'sessions', ['expires'], 'users')
-
     create_indexes_for_unique_constraints(list_uq_idx, 'verification_tokens'            , 'users')
     create_index_if_not_exists('idx_users_verification_tokens_expires', 'verification_tokens', ['expires'], 'users')
     create_index_if_not_exists('idx_users_verification_tokens_user_id', 'verification_tokens', ['user_id'], 'users')
@@ -50,6 +46,21 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_users_oauth_state_expires', 'oauth_state', ['expires'], 'users')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'password_reset_tokens'          , 'users')
+
+    # Auth token management table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'blacklisted_tokens'             , 'users')
+    create_index_if_not_exists('idx_users_blacklisted_tokens_user_id', 'blacklisted_tokens', ['user_id'], 'users')
+    create_index_if_not_exists('idx_users_blacklisted_tokens_expires_at', 'blacklisted_tokens', ['expires_at'], 'users')
+    create_index_if_not_exists('idx_users_blacklisted_tokens_user_expires', 'blacklisted_tokens', ['user_id', 'expires_at'], 'users')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'token_sessions'                 , 'users')
+    create_index_if_not_exists('idx_users_token_sessions_user_id', 'token_sessions', ['user_id'], 'users')
+    create_index_if_not_exists('idx_users_token_sessions_expires_at', 'token_sessions', ['expires_at'], 'users')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'security_events'                , 'users')
+    create_index_if_not_exists('idx_users_security_events_user_id', 'security_events', ['user_id'], 'users')
+    create_index_if_not_exists('idx_users_security_events_event_type', 'security_events', ['event_type'], 'users')
+    create_index_if_not_exists('idx_users_security_events_timestamp', 'security_events', ['event_timestamp'], 'users')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'user_profile'                   , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'user_contact'                   , 'users')

@@ -22,6 +22,7 @@ from common.models.api_models           import StandardResponse, ErrorResponse
 from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
 from common.utils.config_settings       import get_settings
+from common.auth.config                 import get_auto_refresh_config, is_auto_refresh_enabled
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -93,6 +94,20 @@ app.add_middleware(
     GZipMiddleware,
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
+
+# Add Auto Token Refresh Middleware - should be added early in the middleware stack
+# Only add if auto refresh is enabled
+if is_auto_refresh_enabled():
+    from common.auth.middleware import AutoTokenRefreshMiddleware
+    auto_refresh_config = get_auto_refresh_config(environment=settings.STAGE)
+    app.add_middleware(
+        AutoTokenRefreshMiddleware,
+        refresh_window_seconds=auto_refresh_config["refresh_window_seconds"],
+        excluded_paths=auto_refresh_config["excluded_paths"]
+    )
+    logger.info(f"Auto token refresh middleware enabled for {settings.STAGE} environment")
+else:
+    logger.info("Auto token refresh middleware disabled")
 
 # Add CORS middleware with environment-specific origins
 app.add_middleware(
