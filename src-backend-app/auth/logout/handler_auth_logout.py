@@ -1,5 +1,6 @@
 import logging
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from common.db.dependencies import DBSession
@@ -30,12 +31,19 @@ async def handler(logout_data: LogoutRequest, db: DBSession):
             # Don't expose that session wasn't found - just return success
             pass
             
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Logged out successfully",
-            data=None
+        response = JSONResponse({"success": True, "message": "Logged out successfully"})
+        response.delete_cookie(
+            key="kitsa_access_token",
+            path="/",
+            samesite="lax"
         )
-        
+        response.delete_cookie(
+            key="kitsa_refresh_token", 
+            path="/",
+            samesite="lax"
+        )
+        return response
+
     except Exception as e:
         if isinstance(e, HTTPException):
             raise
