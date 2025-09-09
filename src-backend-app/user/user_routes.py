@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request, Query
 from typing import Annotated, Optional, List
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, create_device_fingerprint_from_request
+from common.auth.dependencies import CurrentUserContext, extract_session_info_from_request
 
 # Import handlers
 from user.profile.handler_get_user_profile          import handler as get_profile_handler
@@ -150,11 +150,14 @@ async def set_active_organization(
 ):
     
     """Set the user's active organization"""
-    user_id                     = user_context["user_id"]
-    device_fingerprint          = create_device_fingerprint_from_request(request)
-
+    user_id = user_context["user_id"]
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
+    
+    # Populate form with session info
     org_data.user_id            = user_id
     org_data.device_fingerprint = device_fingerprint
+    org_data.ip_address         = ip_address
+    org_data.user_agent         = user_agent
 
     return await set_active_org_handler(org_data, db)
 

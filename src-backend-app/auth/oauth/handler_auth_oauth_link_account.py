@@ -26,6 +26,8 @@ class OAuthLinkAccountRequest(BaseModel):
     token_type: Optional[str] = None
     device_fingerprint: Optional[str] = None
     user_id: int  # Existing user to link to
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
 
 async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
     """
@@ -58,7 +60,9 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
             db=db,
-            device_fingerprint=device_fingerprint
+            device_fingerprint=device_fingerprint,
+            ip_address=account_data.ip_address,
+            user_agent=account_data.user_agent
         )
         
         return StandardResponse(

@@ -16,15 +16,14 @@ from common.auth.jwt_utils import create_token_pair
 # Set up logging
 logger = logging.getLogger(__name__)
 
-# REMOVED: _invalidate_old_sessions function - no longer needed
-# Organization switching should NOT log out all user devices
-
 # Define request model
 class SetActiveOrgForm(BaseModel):
     """Set active organization request model"""
     user_id: Optional[int] = None
     org_id: Optional[int] = None
     device_fingerprint: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
 
 async def handler(data: SetActiveOrgForm, db: DBSession):
     """
@@ -33,9 +32,13 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
     User can only set active organization to one they are a member of.
     """
     try:
-        user_id             = data.user_id
-        org_id              = data.org_id
-        device_fingerprint  = data.device_fingerprint
+        # Extract session information from form data
+        device_fingerprint = data.device_fingerprint
+        ip_address = data.ip_address
+        user_agent = data.user_agent
+        
+        user_id = data.user_id
+        org_id = data.org_id
         
         # Check if user exists
         user_query = select(User).where(User.id == user_id)
@@ -71,13 +74,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 await db.execute(deactivate_query)
 
             try:
-                # REMOVED: No longer invalidating all sessions
-                # await _invalidate_old_sessions(db, user_id, "org_deactivation")
-                
                 # Issue new JWT token pair without active org info
-                # Note: We use create_token_pair here (not just refresh_access_token) because
-                # the user's organization context is changing, which affects their permissions.
-                # This is a legitimate case for full token pair regeneration.
                 token_data = {
                     "sub": str(user_id),
                     "email": user.email,
@@ -86,11 +83,12 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     "org_type": None  # No org type when no active org
                 }
                 
-                
                 new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
                     data=token_data,
                     db=db,
-                    device_fingerprint=device_fingerprint
+                    device_fingerprint=device_fingerprint,
+                    ip_address=ip_address,
+                    user_agent=user_agent
                 )
                 await db.commit() 
             except Exception as e:
@@ -166,11 +164,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.execute(set_active_query)
         await db.commit()
 
-        # IMPROVED: Only create new tokens, don't invalidate other sessions
-        # This allows users to switch orgs without logging out of other devices
-        # Note: We use create_token_pair here (not just refresh_access_token) because
-        # the user's organization context is changing, which affects their permissions.
-        # This is a legitimate case for full token pair regeneration.
+        # Create new tokens with updated org context
         token_data = {
             "sub": str(user_id),
             "email": user.email,
@@ -182,7 +176,9 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
             db=db,
-            device_fingerprint=device_fingerprint
+            device_fingerprint=device_fingerprint,
+            ip_address=ip_address,
+            user_agent=user_agent
         )
         
         # Get user's role in the organization for the response

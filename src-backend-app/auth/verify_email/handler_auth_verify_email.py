@@ -24,6 +24,8 @@ class VerifyEmailRequest(BaseModel):
     token   : str
     password: Optional[str] = None
     device_fingerprint: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
 
     @field_validator('password')
     @classmethod
@@ -80,7 +82,9 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
             db=db,
-            device_fingerprint=device_fingerprint
+            device_fingerprint=device_fingerprint,
+            ip_address=verification_data.ip_address,
+            user_agent=verification_data.user_agent
         )
 
         logger.info(f"Email verified for user: {user.id}")
