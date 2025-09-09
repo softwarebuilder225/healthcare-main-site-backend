@@ -103,6 +103,7 @@ def upgrade() -> None:
         sa.Column('provider'        , sa.String(50)                             , nullable=False),
         sa.Column('redirect_uri'    , sa.String(512)                            , nullable=False),
         sa.Column('expires'         , sa.DateTime(timezone=True)                , nullable=False),
+        sa.Column('nonce'           , sa.String(32)                             , nullable=True),  # For replay protection
         sa.Column('created_at'      , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'      , sa.BigInteger()                           , nullable=True),
         sa.Column('updated_at'      , sa.DateTime(timezone=True)                , server_default=sa.text('now()'), nullable=False),
