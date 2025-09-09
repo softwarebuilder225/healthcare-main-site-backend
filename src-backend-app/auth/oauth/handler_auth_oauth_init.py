@@ -45,20 +45,25 @@ async def handler(request_data: OAuthInitRequest, db: DBSession):
                 detail=f"OAuth configuration issue for {provider}"
             )
         
-        # Generate state token and store it
+        # Generate state token with nonce for replay protection
         state = secrets.token_urlsafe(32)
-        logger.info(f"Creating OAuth state: {state}")
+        nonce = secrets.token_hex(16)  # Additional nonce for replay protection
+        
+        # Combine state and nonce for enhanced security
+        enhanced_state = f"{state}:{nonce}"
+        logger.info(f"Creating OAuth state: {state} with nonce: {nonce}")
         
         try:
-            oauth_state = await create_oauth_state(db, state, provider, redirect_uri)
+            # Store the base state with nonce in database for validation
+            oauth_state = await create_oauth_state(db, state, provider, redirect_uri, nonce)
             logger.info(f"OAuth state created: {oauth_state.id if hasattr(oauth_state, 'id') else 'no id'}")
                         
         except Exception as e:
             logger.error(f"Error creating OAuth state: {str(e)}", exc_info=True)
             raise
         
-        # Build authorization URL
-        auth_url = oauth_config.get_authorization_url(state)
+        # Build authorization URL with enhanced state
+        auth_url = oauth_config.get_authorization_url(enhanced_state)
         
         # Return URL for redirection
         return StandardResponse(

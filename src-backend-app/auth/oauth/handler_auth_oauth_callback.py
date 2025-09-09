@@ -76,20 +76,69 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                 detail=f"Unsupported OAuth provider: {provider}"
             )
         
-        # Validate state token
-        state_data = await get_oauth_state(db, state)
+        # Parse state and nonce for replay protection
+        try:
+            if ':' in state:
+                base_state, received_nonce = state.split(':', 1)
+            else:
+                base_state = state
+                received_nonce = None
+        except ValueError:
+            logger.warning(f"Invalid state format: {state}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid authorization session format"
+            )
+        
+        # Validate state token with enhanced security checks
+        state_data = await get_oauth_state(db, base_state)
         if not state_data:
-            logger.warning(f"Invalid or expired OAuth state token: {state}")
+            logger.warning(f"Invalid or expired OAuth state token: {base_state}")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid or expired authorization session"
+            )
+        
+        # Validate nonce for replay protection
+        if received_nonce is None or len(received_nonce) != 32:  # 16 bytes = 32 hex chars
+            logger.warning(f"Invalid or missing nonce in state")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid authorization session - security check failed"
+            )
+        
+        # Validate nonce matches stored nonce (if available)
+        if hasattr(state_data, 'nonce') and state_data.nonce:
+            if state_data.nonce != received_nonce:
+                logger.warning(f"Nonce mismatch: expected {state_data.nonce}, got {received_nonce}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid authorization session - nonce mismatch"
+                )
+        
+        # Provider-specific validation
+        if state_data.provider != provider:
+            logger.warning(f"Provider mismatch: expected {state_data.provider}, got {provider}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Provider mismatch in OAuth callback"
+            )
+        
+        # Additional timestamp validation (beyond database expires check)
+        from datetime import datetime, timezone, timedelta
+        max_oauth_session_duration = timedelta(minutes=10)  # 10 minutes max
+        if (datetime.now(timezone.utc) - state_data.created_at) > max_oauth_session_duration:
+            logger.warning(f"OAuth session too old: {datetime.now(timezone.utc) - state_data.created_at}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OAuth session expired"
             )
             
         # Get redirect URI from state
         redirect_uri = state_data.redirect_uri
         
         # Clean up used state token
-        await delete_oauth_state(db, state)
+        await delete_oauth_state(db, base_state)
         
         # Get OAuth configuration and exchange code for tokens
         oauth_config = get_oauth_config(provider)

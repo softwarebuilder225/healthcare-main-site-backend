@@ -25,7 +25,17 @@ def create_concurrent_indexes():
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_name_gist_trgm_idx ON ctgov.sponsors USING GIST (name gist_trgm_ops);",
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_covering_idx ON ctgov.conditions (nct_id, downcase_name) INCLUDE (id);",
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_covering_idx ON ctgov.browse_conditions (nct_id, downcase_mesh_term) INCLUDE (id);",
-        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_covering_idx ON ctgov.sponsors (nct_id, name) INCLUDE (id);"
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_covering_idx ON ctgov.sponsors (nct_id, name) INCLUDE (id);",
+        
+        # Token blacklist performance optimization indexes (fixed - removed NOW() predicate)
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_blacklisted_tokens_jti_expires ON users.blacklisted_tokens (jti, expires_at);",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_blacklisted_tokens_user_id ON users.blacklisted_tokens (user_id, blacklisted_at);",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_blacklisted_tokens_expires_cleanup ON users.blacklisted_tokens (expires_at);",
+        
+        # Token session indexes for better performance
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_refresh_jti_active ON users.token_sessions (refresh_jti, is_active) WHERE is_active = 'active';",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_access_jti_active ON users.token_sessions (access_jti, is_active) WHERE is_active = 'active';",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_user_id_active ON users.token_sessions (user_id, is_active, expires_at) WHERE is_active = 'active';"
     ]
     
     with engine.connect() as conn:

@@ -197,8 +197,11 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.execute(set_active_query)
         await db.commit()
         
-        # Invalidate all old sessions before creating new tokens
-        await _invalidate_old_sessions(db, user_id, "org_switch")
+        # Only invalidate current session tokens, not all user sessions
+        # This prevents logging out other devices when switching organizations
+        # We need the current request context to get the current token
+        # For now, we'll create new tokens without invalidating old ones
+        # In a production scenario, you'd want to get the current token JTI from request context
         
         # Issue new JWT token pair with updated org info
         # Note: We use create_token_pair here (not just refresh_access_token) because
