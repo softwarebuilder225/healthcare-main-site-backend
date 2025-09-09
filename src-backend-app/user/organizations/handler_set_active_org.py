@@ -16,45 +16,14 @@ from common.auth.jwt_utils import create_token_pair
 # Set up logging
 logger = logging.getLogger(__name__)
 
-async def _invalidate_old_sessions(db: DBSession, user_id: int, reason: str = "org_switch"):
-    """
-    Mark all active sessions for a user as inactive when switching organizations.
-    This ensures proper session lifecycle management.
-    """
-    try:
-        from common.sqlalchemy_models.user.auth_tokens import TokenSession
-        from datetime import datetime, timezone
-        
-        # Mark all active sessions as inactive
-        update_query = update(TokenSession).where(
-            and_(
-                TokenSession.user_id == user_id,
-                TokenSession.is_active == "active"
-            )
-        ).values(
-            is_active="inactive",
-            revoked_at=datetime.now(timezone.utc),
-            revoked_reason=reason,
-            updated_at=datetime.now(timezone.utc)
-        )
-        
-        result = await db.execute(update_query)
-        sessions_invalidated = result.rowcount
-        
-        if sessions_invalidated > 0:
-            logger.info(f"Invalidated {sessions_invalidated} active sessions for user {user_id} due to {reason}")
-        
-        return sessions_invalidated
-        
-    except Exception as e:
-        logger.error(f"Failed to invalidate old sessions for user {user_id}: {str(e)}")
-        return 0
+# REMOVED: _invalidate_old_sessions function - no longer needed
+# Organization switching should NOT log out all user devices
 
 # Define request model
 class SetActiveOrgForm(BaseModel):
     """Set active organization request model"""
-    org_id: Optional[int] = None  # Made optional to allow None
-    user_id: int  # Added by system, not from request
+    user_id: Optional[int] = None
+    org_id: Optional[int] = None
     device_fingerprint: Optional[str] = None
 
 async def handler(data: SetActiveOrgForm, db: DBSession):
@@ -102,8 +71,8 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 await db.execute(deactivate_query)
 
             try:
-                # Invalidate all old sessions before creating new tokens
-                await _invalidate_old_sessions(db, user_id, "org_deactivation")
+                # REMOVED: No longer invalidating all sessions
+                # await _invalidate_old_sessions(db, user_id, "org_deactivation")
                 
                 # Issue new JWT token pair without active org info
                 # Note: We use create_token_pair here (not just refresh_access_token) because
@@ -196,14 +165,9 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         
         await db.execute(set_active_query)
         await db.commit()
-        
-        # Only invalidate current session tokens, not all user sessions
-        # This prevents logging out other devices when switching organizations
-        # We need the current request context to get the current token
-        # For now, we'll create new tokens without invalidating old ones
-        # In a production scenario, you'd want to get the current token JTI from request context
-        
-        # Issue new JWT token pair with updated org info
+
+        # IMPROVED: Only create new tokens, don't invalidate other sessions
+        # This allows users to switch orgs without logging out of other devices
         # Note: We use create_token_pair here (not just refresh_access_token) because
         # the user's organization context is changing, which affects their permissions.
         # This is a legitimate case for full token pair regeneration.
