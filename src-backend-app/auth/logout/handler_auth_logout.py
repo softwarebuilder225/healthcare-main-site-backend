@@ -196,7 +196,8 @@ async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
             max_age=0,  # Expire immediately
-            path="/"
+            path="/",
+            domain=None
         )
         
         response.set_cookie(
@@ -206,7 +207,8 @@ async def handler(request: Request, logout_data: LogoutRequest, db: DBSession):
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
             max_age=0,  # Expire immediately
-            path="/"
+            path="/",
+            domain=None
         )
         
         return response
@@ -296,7 +298,8 @@ async def emergency_logout_all_handler(request: Request, logout_data: EmergencyL
                 secure=False if settings.RUN_LOCAL else True,
                 samesite="lax",
                 max_age=0,
-                path="/"
+                path="/",
+                domain=None
             )
         
         return response

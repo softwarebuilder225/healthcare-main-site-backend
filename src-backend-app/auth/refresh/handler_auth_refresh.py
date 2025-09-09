@@ -86,7 +86,8 @@ async def handler(request: Request, refresh_data: RefreshTokenRequest, db: DBSes
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
             max_age=15 * 60,  # 15 minutes
-            path="/"
+            path="/",
+            domain=None
         )
         
         # Update refresh token cookie only if we generated a new one
@@ -98,7 +99,8 @@ async def handler(request: Request, refresh_data: RefreshTokenRequest, db: DBSes
                 secure=False if settings.RUN_LOCAL else True,
                 samesite="lax",
                 max_age=7 * 24 * 60 * 60,  # 7 days
-                path="/"
+                path="/",
+                domain=None
             )
         
         return response
