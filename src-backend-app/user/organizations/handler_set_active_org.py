@@ -106,7 +106,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 data={
                     "user_id": user_id,
                     "org_uq_id": "no-org",
-                    "org_id": None,
+                    "id": None,
                     "org_name": "No Organization",
                     "org_type": "no-org",
                     "role": "viewer", # Default role when no org is active
@@ -190,7 +190,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             data={
                 "user_id": user_id,
                 "org_uq_id": org.org_uq_id,
-                "org_id": org_id,
+                "id": org_id,
                 "name": org.name,
                 "org_type": org.org_type.value,
                 "description": org.description,
