@@ -128,7 +128,8 @@ app.add_middleware(
         "X-Real-IP", 
         "X-Client-IP",
         "X-Forwarded-Proto",
-        "X-Forwarded-Host"
+        "X-Forwarded-Host",
+        "X-User-Agent"
     ],
     expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
     max_age=600,                         # Cache preflight requests for 10 minutes
