@@ -122,7 +122,13 @@ app.add_middleware(
         "Origin", 
         "User-Agent",
         "X-Requested-With",
-        "X-CSRF-Token"
+        "X-CSRF-Token",
+        # Add headers for real client forwarding
+        "X-Forwarded-For",
+        "X-Real-IP", 
+        "X-Client-IP",
+        "X-Forwarded-Proto",
+        "X-Forwarded-Host"
     ],
     expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
     max_age=600,                         # Cache preflight requests for 10 minutes
