@@ -5,7 +5,7 @@ from fastapi            import APIRouter, status, Query, Request, Cookie
 from pydantic           import BaseModel, EmailStr
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import CurrentUserContext, create_device_fingerprint_from_request
+from common.auth.dependencies   import CurrentUserContext, extract_session_info_from_request
 
 
 # Import handlers
@@ -40,8 +40,10 @@ async def login(request: Request,
                 login_data: LoginRequest,
                 db: DBSession):
 
-    device_fingerprint            = create_device_fingerprint_from_request(request)
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
     login_data.device_fingerprint = device_fingerprint
+    login_data.ip_address = ip_address
+    login_data.user_agent = user_agent
 
     return await login_handler(login_data, db)
 
@@ -52,8 +54,10 @@ async def verify_email(
     verification_data: VerifyEmailRequest,
     db: DBSession):
 
-    device_fingerprint                   = create_device_fingerprint_from_request(request)
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
     verification_data.device_fingerprint = device_fingerprint
+    verification_data.ip_address = ip_address
+    verification_data.user_agent = user_agent
 
     return await verify_email_handler(verification_data, db)
 
@@ -95,7 +99,7 @@ async def oauth_authorize(
 # The frontend als passes the (authorization) code and state token returned from Google/FB in this callback
 @auth_router.get("/oauth/{provider}/callback")
 async def oauth_callback(
-    request: Request,  # Add the request parameter
+    request: Request,
     db: DBSession,
     provider: str,
     code: str = Query(...),
@@ -103,14 +107,16 @@ async def oauth_callback(
 ):
     """Process OAuth callback from provider - handles login and signup"""
     base_url = str(request.base_url)
-    device_fingerprint = create_device_fingerprint_from_request(request)
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
     
     callback_request = OAuthCallbackRequest(
         provider=provider,
         code=code,
         state=state,
         base_url=base_url, 
-        device_fingerprint=device_fingerprint
+        device_fingerprint=device_fingerprint,
+        ip_address=ip_address,
+        user_agent=user_agent
     )
     return await oauth_callback_handler(callback_request, db)
 
@@ -121,23 +127,25 @@ async def link_oauth_account(
     account_data: OAuthLinkAccountRequest, 
     db: DBSession):
 
-    device_fingerprint              = create_device_fingerprint_from_request(request)
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
     account_data.device_fingerprint = device_fingerprint
+    account_data.ip_address = ip_address
+    account_data.user_agent = user_agent
 
     return await oauth_link_account_handler(account_data, db)
 
 # Change Password
 @auth_router.post("/change-password")
 async def change_password(
+    request: Request,
     password_data: ChangePasswordRequest, 
     user_context: CurrentUserContext, 
     db: DBSession
 ):
     """Change user password - requires authentication"""
-    # User ID is obtained from the JWT token context
     user_id = user_context["user_id"]
     password_data.user_id = user_id
-    return await change_password_handler(password_data, db)
+    return await change_password_handler(request, password_data, db)
 
 # Set Password
 @auth_router.post("/set-password")

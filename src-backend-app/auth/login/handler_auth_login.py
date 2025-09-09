@@ -26,6 +26,8 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
     device_fingerprint: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
 
 async def handler(login_data: LoginRequest, db: DBSession):
     """
@@ -72,7 +74,9 @@ async def handler(login_data: LoginRequest, db: DBSession):
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
             db=db,
-            device_fingerprint=device_fingerprint
+            device_fingerprint=device_fingerprint,
+            ip_address=login_data.ip_address,
+            user_agent=login_data.user_agent
         )
         
         response = JSONResponse(

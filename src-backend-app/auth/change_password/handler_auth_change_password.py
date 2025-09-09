@@ -17,7 +17,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.auth.token_blacklist import blacklist_all_user_tokens
 from common.auth.jwt_utils import create_token_pair, decode_token
-from common.auth.dependencies import create_device_fingerprint_from_request
+from common.auth.dependencies import create_device_fingerprint_from_request, get_client_ip, get_user_agent
 
 logger = logging.getLogger(__name__)
 
@@ -124,10 +124,15 @@ async def handler(request: Request, password_data: ChangePasswordRequest, db: DB
                     "org_type": org_data["org_type"]
                 }
                 
+                ip_address = get_client_ip(request)
+                user_agent = get_user_agent(request)
+                
                 access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
                     data=token_data,
                     db=db,
-                    device_fingerprint=device_fingerprint
+                    device_fingerprint=device_fingerprint,
+                    ip_address=ip_address,
+                    user_agent=user_agent
                 )
                 
                 response_data.update({

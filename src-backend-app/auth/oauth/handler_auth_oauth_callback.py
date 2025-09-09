@@ -30,6 +30,8 @@ class OAuthCallbackRequest(BaseModel):
     code: str
     state: str
     device_fingerprint: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
     base_url: Optional[str] = "http://localhost:8000"  # For creating request object
 
 async def handler(request_data: OAuthCallbackRequest, db: DBSession):
@@ -212,7 +214,16 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         has_password = user.password is not None
         
         # Get user's active organization data for JWT token
-        org_data = await get_user_active_org_data(db, user.id)
+        try:
+            org_data = await get_user_active_org_data(db, user.id)
+        except Exception as org_error:
+            logger.error(f"Error getting user org data: {str(org_error)}")
+            # Fallback to no org
+            org_data = {
+                "active_org_id": None,
+                "role": None,
+                "org_type": None
+            }
         
         # Create JWT access and refresh tokens
         token_data = {
@@ -226,7 +237,9 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
             db=db,
-            device_fingerprint=device_fingerprint
+            device_fingerprint=device_fingerprint,
+            ip_address=request_data.ip_address,
+            user_agent=request_data.user_agent
         )
         
         # Create response with cookies
