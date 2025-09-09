@@ -127,7 +127,8 @@ async def manual_token_refresh(
             httponly=True,
             secure=True,
             samesite="strict",
-            path="/"
+            path="/",
+            domain=None
         )
         
         # Add refresh headers

@@ -216,7 +216,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
             max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # 15 minutes in seconds
-            path="/"
+            path="/",
+            domain=None
         )
         
         # Set refresh token cookie
@@ -227,7 +228,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax", 
             max_age=7 * 24 * 60 * 60,  # 7 days in seconds
-            path="/"
+            path="/",
+            domain=None
         )
         
         return response
