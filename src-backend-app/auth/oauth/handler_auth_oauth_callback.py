@@ -6,11 +6,12 @@ from pydantic import BaseModel
 from typing import Optional
 from urllib.parse import urlparse
 
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_token_pair, ACCESS_TOKEN_EXPIRE_MINUTES
-from common.auth.oauth_config import get_oauth_config, SUPPORTED_PROVIDERS
-from common.auth.auth_service import (
+from common.db.dependencies     import DBSession
+from common.models.api_models   import StandardResponse, ResponseStatus
+from common.auth.jwt_utils      import create_token_pair
+from common.auth.config         import TokenConstants
+from common.auth.oauth_config   import get_oauth_config, SUPPORTED_PROVIDERS
+from common.auth.auth_service   import (
     get_user_by_email,
     get_user_by_id,
     create_user,
@@ -277,7 +278,7 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             httponly=True,
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
-            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # 15 minutes in seconds
+            max_age=TokenConstants.ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # Now uses config
             path="/",
             domain=None
         )

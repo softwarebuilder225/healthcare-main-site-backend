@@ -6,10 +6,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr
 from passlib.context import CryptContext
 
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.auth.jwt_utils import create_token_pair, ACCESS_TOKEN_EXPIRE_MINUTES
-from common.auth.auth_service import (
+from common.db.dependencies     import DBSession
+from common.models.api_models   import StandardResponse, ResponseStatus
+from common.auth.jwt_utils      import create_token_pair
+from common.auth.config         import TokenConstants
+from common.auth.auth_service   import (
     authenticate_user,
     get_user_active_org_data
 )
@@ -104,7 +105,7 @@ async def handler(login_data: LoginRequest, db: DBSession):
             httponly=True,
             secure=False if settings.RUN_LOCAL else True,  # Set to False for local dev if not using HTTPS
             samesite="lax",
-            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # 15 minutes in seconds
+            max_age=TokenConstants.ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # Now uses config
             path="/",
             domain=None
         )
