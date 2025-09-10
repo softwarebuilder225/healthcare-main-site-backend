@@ -7,10 +7,11 @@ from fastapi import HTTPException, status
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
-from common.sqlalchemy_models.user        import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
+from common.sqlalchemy_models.user import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
-from common.sqlalchemy_models.sites.site  import KitsaSiteNameLocation  #
+from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.curation import SiteCurationMaster
+from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 
 
 logger = logging.getLogger(__name__)
@@ -18,6 +19,7 @@ logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
+
 
 class OrgInfo(BaseModel):
     """Organization information model"""
@@ -34,7 +36,7 @@ class GeneralFilterValuesForm(BaseModel):
     active_org_id       : Optional[int] = Field(None, description="Active organization ID")
     active_org_type     : Optional[str] = Field(None, description="Active organization type")
     kitsa_admin         : bool = Field(False, description="If True, return all organizations (requires Kitsa membership)")
-    text_filter         : Optional[str] = Field(None, description="Text filter for searching (minimum 3 characters)")  # Add this field
+    text_filter         : Optional[str] = Field(None, description="Text filter for searching (minimum 3 characters)")
 
     model_config = {
         "json_schema_extra": {
@@ -51,7 +53,6 @@ class GeneralFilterValuesForm(BaseModel):
     }
 
 
-
 async def handler(form: GeneralFilterValuesForm, db: DBSession):
     """FastAPI async handler for general filter values"""
     try:
@@ -59,10 +60,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         user_id = form.user_id
         kitsa_admin = form.kitsa_admin
         text_filter = form.text_filter
-        
+
         # Initialize output
         output = {}
-        
 
         if module == 'trial_finder_dashboard':
             # Get unique study phases
@@ -90,7 +90,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 func.min(Studies.start_date).label('min_date'),
                 func.max(Studies.start_date).label('max_date')
             ).where(Studies.start_date.isnot(None))
-            
+
             date_result = await db.execute(date_range_query)
             date_range = date_result.first()
 
@@ -104,7 +104,6 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     'max': date_range.max_date.isoformat() if date_range.max_date else None
                 }
             }
-
 
         elif module == 'user_management':
             if kitsa_admin:
@@ -123,7 +122,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             else:
                 # Standard users: only see organizations where they have admin/superadmin role
                 query = select(Organization).join(
-                    OrganizationMember, 
+                    OrganizationMember,
                     and_(
                         OrganizationMember.org_id == Organization.id,
                         OrganizationMember.user_id == user_id,
@@ -133,18 +132,19 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                         )
                     )
                 )
-            
+
             result = await db.execute(query)
             organizations = result.scalars().all()
-            
+
             # If kitsa_admin was requested but user is not a Kitsa member, organizations will be empty
             if kitsa_admin and not organizations:
-                logger.error(f"User {user_id} is not a member of Kitsa organization")
+                logger.error(
+                    f"User {user_id} is not a member of Kitsa organization")
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="User does not have permission to access all organizations"
                 )
-            
+
             orgs_data = []
             for org in organizations:
                 org_dict = {
@@ -156,10 +156,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 orgs_data.append(org_dict)
             output = {"organizations": orgs_data}
 
-
         elif module == 'all_org_list':
             query = select(Organization)
-            
+
             if text_filter and len(text_filter.strip()) >= 2:
                 search_text = f"%{text_filter.strip()}%"
                 query = query.where(
@@ -167,11 +166,11 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                         Organization.name.ilike(search_text),
                         Organization.org_uq_id.ilike(search_text)
                     )
-            )
+                )
             query = query.order_by(Organization.name)
             result = await db.execute(query)
             organizations = result.scalars().all()
-            
+
             orgs_data = []
             for org in organizations:
                 org_dict = {
@@ -181,13 +180,39 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     "org_type": org.org_type.value,
                 }
                 orgs_data.append(org_dict)
-            
+
             output = {
                 "organizations": orgs_data,
                 "total_found": len(orgs_data),
                 "search_term": text_filter.strip() if text_filter else None
             }
 
+        elif module == 'all_layer_group_list':
+            query = select(LayerGroupList)
+
+            if text_filter and len(text_filter.strip()) >= 2:
+                search_text = f"%{text_filter.strip()}%"
+                query = query.where(
+                    LayerGroupList.layer_group_name.ilike(search_text)
+                )
+
+            query = query.order_by(LayerGroupList.layer_group_name)
+            result = await db.execute(query)
+            layer_groups = result.scalars().all()
+
+            groups_data = []
+            for group in layer_groups:
+                group_dict = {
+                    "group_id": group.id,
+                    "name": group.layer_group_name,
+                }
+                groups_data.append(group_dict)
+
+            output = {
+                "groups": groups_data,
+                "total_found": len(groups_data),
+                "search_term": text_filter.strip() if text_filter else None
+            }
 
         elif module == 'site_locations':
             # Validate text filter
@@ -199,7 +224,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
 
             search_text = f"%{text_filter.strip()}%"
-            
+
             try:
                 query = select(
                     KitsaSiteNameLocation.site_id,
@@ -213,10 +238,10 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 ).order_by(
                     KitsaSiteNameLocation.name
                 ).limit(100)
-                
+
                 result = await db.execute(query)
                 sites_data = []
-                
+
                 for row in result.fetchall():
                     location_parts = []
                     if row.city:
@@ -227,10 +252,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                         location_parts.append(row.zip)
                     if row.country:
                         location_parts.append(row.country)
-                    
+
                     # Join all parts with appropriate separators
                     formatted_address = ", ".join(location_parts) if location_parts else None
-                    
 
                     site_dict = {
                         "site_id": row.site_id,
@@ -238,13 +262,13 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                         "formatted_address": formatted_address
                     }
                     sites_data.append(site_dict)
-                
+
                 output = {
                     "sites": sites_data,
                     "total_found": len(sites_data),
                     "search_term": text_filter.strip()
                 }
-                
+
             except Exception as e:
                 logger.error(f"Error querying site locations: {str(e)}")
                 output = {
@@ -253,19 +277,19 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     "search_term": text_filter.strip(),
                     "error": "Database query failed"
                 }
-                
+
         elif module == 'site_curation_dashboard':
             tags_query = select(
                 func.lower(func.unnest(func.string_to_array(
-                    func.array_to_string(SiteCurationMaster.tags, ','), 
+                    func.array_to_string(SiteCurationMaster.tags, ','),
                     ','
                 )))
             )
-            
+
             tags_result = await db.execute(tags_query)
             unique_tags = [tag[0] for tag in tags_result.fetchall()]
-            
-            output = { 'tags': unique_tags }
+
+            output = {'tags': unique_tags}
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -287,12 +311,12 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    
+
     request = GeneralFilterValuesForm(
         module="all_org_list",
         text_filter="tes",
         kitsa_admin=False
     )
-    
+
     result = test_handler(handler, request, stage='dev')
     print(result)
