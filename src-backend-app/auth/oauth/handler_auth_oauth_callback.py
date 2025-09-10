@@ -1,5 +1,4 @@
 import logging
-import secrets
 from fastapi import HTTPException, status, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -21,6 +20,7 @@ from common.auth.auth_service   import (
     get_account_by_provider_id,
     get_user_active_org_data
 )
+from common.auth.jwt_utils import set_auth_cookies
 from common.utils.config_settings import get_settings
 
 # Set up logging
@@ -269,32 +269,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         }
         
         response = JSONResponse(response_data)
-        settings = get_settings()
-        
-        # Set access token cookie
-        response.set_cookie(
-            key="kitsa_access_token",
-            value=access_token,
-            httponly=True,
-            secure=False if settings.RUN_LOCAL else True,
-            samesite="lax",
-            max_age=TokenConstants.ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # Now uses config
-            path="/",
-            domain=None
-        )
-        
-        # Set refresh token cookie
-        response.set_cookie(
-            key="kitsa_refresh_token",
-            value=refresh_token,
-            httponly=True,
-            secure=False if settings.RUN_LOCAL else True,
-            samesite="lax", 
-            max_age=7 * 24 * 60 * 60,  # 7 days in seconds
-            path="/",
-            domain=None
-        )
-        
+        set_auth_cookies(response, access_token, refresh_token, access_expires, refresh_expires)
+
         return response
         
     except Exception as e:
