@@ -184,8 +184,8 @@ async def reset_password(
 @auth_router.get("/auth-status")
 async def check_auth_and_refresh(
     request: Request,
-    force_refresh: bool = Query(False, description="Force token refresh even if not needed"),
-    db: DBSession
+    db: DBSession,
+    force_refresh: bool = Query(False, description="Force token refresh even if not needed")
 ):
     """
     Check authentication status and automatically refresh tokens if needed.
