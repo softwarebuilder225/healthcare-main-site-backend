@@ -16,6 +16,9 @@ from common.sqlalchemy_models.sites.site import (
 from common.sqlalchemy_models.sites.helpers import SiteConditions
 from common.sqlalchemy_models.user.org import Organization
 
+# Import the Excel utility
+from curation.list.excel_utils import create_sites_excel_response
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(
     level=logging.INFO,
@@ -45,6 +48,9 @@ class ListAllSitesForm(BaseModel):
     is_ehr_connected: Optional[bool] = Field(None, description="Filter by EHR connection status")
     is_parent: Optional[bool] = Field(None, description="Filter by parent site status")
     
+    # Add download option
+    download_results: bool = Field(False, description="If True, returns Excel file instead of JSON")
+    
     page: int = Field(0, ge=0, description="Page number (0-indexed)")
     limit: int = Field(20, ge=1, le=100, description="Number of results per page")
     
@@ -58,6 +64,7 @@ class ListAllSitesForm(BaseModel):
                 "state": "MN",
                 "city": "Rochester",
                 "conditions": ["breast cancer", "diabetes"],
+                "download_results": False,
                 "page": 0,
                 "limit": 20
             }
@@ -114,7 +121,7 @@ class CurationMasterResponse(BaseModel):
 
 
 async def handler(form: ListAllSitesForm, db: DBSession):
-    """List curation master records with filtering"""
+    """List curation master records with filtering - returns JSON or Excel file"""
     try:
         # Build base query with left joins and organization aggregation
         query = (
@@ -274,21 +281,24 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         if form.is_parent is not None:
             query = query.where(KitsaSite.is_parent == form.is_parent)
         
-        # Note: org_id filtering is handled above using EXISTS subquery to preserve all org aggregations
-        
-        # Get total count
-        count_query = select(func.count()).select_from(query.subquery())
-        total = await db.scalar(count_query)
-        
-        # Apply pagination
-        query = query.order_by(SiteCurationMaster.updated_at.desc())
-        query = query.offset(form.page * form.limit).limit(form.limit)
+        # For downloads, we don't want pagination - get ALL results
+        if form.download_results:
+            # Apply ordering but no pagination for downloads
+            query = query.order_by(SiteCurationMaster.updated_at.desc())
+        else:
+            # Get total count for pagination
+            count_query = select(func.count()).select_from(query.subquery())
+            total = await db.scalar(count_query)
+            
+            # Apply pagination for JSON response
+            query = query.order_by(SiteCurationMaster.updated_at.desc())
+            query = query.offset(form.page * form.limit).limit(form.limit)
         
         # Execute query
         result = await db.execute(query)
         rows = result.fetchall()
         
-        # Format response
+        # Format response data
         masters_data = []
         for row in rows:
             master = row[0]  # SiteCurationMaster object
@@ -345,21 +355,27 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             )
             masters_data.append(master_data.model_dump())
         
-        # Get pagination metadata
-        pagination = get_pagination_dict(
-            total_count=total,
-            page=form.page,
-            limit=form.limit
-        )
+        # Handle different response types
+        if form.download_results:
+            # Return Excel file using the utility function
+            return create_sites_excel_response(masters_data, "site_curation_data")
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Masters retrieved successfully",
-            data={
-                "masters": masters_data,
-                "pagination": pagination
-            }
-        )
+        else:
+            # Return JSON response as before
+            pagination = get_pagination_dict(
+                total_count=total,
+                page=form.page,
+                limit=form.limit
+            )
+            
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="Masters retrieved successfully",
+                data={
+                    "masters": masters_data,
+                    "pagination": pagination
+                }
+            )
         
     except Exception as e:
         logger.error(f"Error listing masters: {str(e)}")
@@ -371,17 +387,57 @@ async def handler(form: ListAllSitesForm, db: DBSession):
 
 
 if __name__ == "__main__":
-
     from common.utils.utils_test import test_handler    
+    
+    # Test JSON response first
     request = ListAllSitesForm(
-        # action_type=["MERGED"],
-        # conditions=["breast cancer", "diabetes"],  # Test conditions filter
-        # site_name="Mayo",
-        # state="MN",
         org_id=1,  # Test org_id filter
         page=0,
-        limit=2
+        limit=2  # Make it smaller for testing
     )
     
+    print("Testing JSON response...")
     result = test_handler(handler, request, stage='dev')
-    print(result)
+    print(f"Result status: {result.status}")
+    print(f"Result message: {result.message}")
+    
+    # Fix the comparison - use the enum value instead of string
+    if result.status == ResponseStatus.SUCCESS:
+        print(f"Found {len(result.data['masters'])} records")
+        print("Sample record keys:", list(result.data['masters'][0].keys()) if result.data['masters'] else "No records")
+        
+        print("\nTesting Excel creation...")
+        try:
+            from openpyxl import Workbook                        
+            print("\nTesting full Excel creation with real data...")
+            masters_data = result.data["masters"]
+            
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Site Curation Data"
+            
+            # Add a few key columns for testing
+            headers = ["ID", "Kitsa ID", "Site Name", "Action Type", "Is Verified"]
+            fields = ["id", "kitsa_id", "site_name", "action_type", "is_verified"]
+            
+            # Add headers
+            for col_idx, header in enumerate(headers, 1):
+                ws.cell(row=1, column=col_idx, value=header)
+            
+            # Add data
+            for row_idx, master in enumerate(masters_data, 2):
+                for col_idx, field in enumerate(fields, 1):
+                    value = master.get(field, "")
+                    ws.cell(row=row_idx, column=col_idx, value=str(value))
+            
+            full_file_path = "/Users/rohitbanga/Downloads/full_test_export.xlsx"
+            wb.save(full_file_path)
+            print(f"Full Excel test successful! File saved to: {full_file_path}")
+            
+        except Exception as e:
+            print(f"Excel creation failed: {e}")
+            import traceback
+            traceback.print_exc()
+        
+    else:
+        print(f"JSON test failed - Status: {result.status}, Message: {result.message}")

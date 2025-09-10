@@ -95,6 +95,9 @@ async def list_master_sites(
     is_ehr_connected: Optional[bool] = Query(None, description="Filter by EHR connection status"),
     is_parent: Optional[bool] = Query(None, description="Filter by parent site status"),
     
+    # Add download option
+    download_results: bool = Query(False, description="If True, returns Excel file instead of JSON"),
+    
     # Pagination
     page: int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit: int = Query(20, ge=1, le=100, description="Number of results per page")
@@ -122,6 +125,9 @@ async def list_master_sites(
     - **is_ehr_connected**: Filter by EHR connection status
     - **is_parent**: Filter by parent site status
     
+    **Download Options:**
+    - **download_results**: If True, returns Excel file instead of JSON (Default: False)
+    
     **Pagination:**
     - **page**: Page number (0-indexed) - Default: 0
     - **limit**: Number of results per page (1-100) - Default: 20
@@ -132,6 +138,7 @@ async def list_master_sites(
     GET /curation/list?tags=cardiology&tags=oncology&state=CA&is_verified=true
     GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY
     GET /curation/list?kitsa_id=KS-12345678
+    GET /curation/list?download_results=true&org_id=1  # Download Excel file
     ```
     """
     # Create the form object with the request parameters
@@ -152,6 +159,7 @@ async def list_master_sites(
         is_verified=is_verified,
         is_ehr_connected=is_ehr_connected,
         is_parent=is_parent,
+        download_results=download_results,
         page=page,
         limit=limit
     )
