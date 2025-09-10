@@ -1,6 +1,7 @@
 import secrets
 import logging
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,7 +12,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
-from common.auth.jwt_utils import create_token_pair
+from common.auth.jwt_utils import create_token_pair, set_auth_cookies
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -184,40 +185,45 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         # Get user's role in the organization for the response
         role = membership.role
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Active organization set successfully",
-            data={
-                "user_id": user_id,
-                "org_uq_id": org.org_uq_id,
-                "id": org_id,
-                "name": org.name,
-                "org_type": org.org_type.value,
-                "description": org.description,
-                "website": org.website,
-                "logo_url": org.logo_url,
-                "address": {
-                    "address1": org.address1,
-                    "address2": org.address2,
-                    "city": org.city,
-                    "state": org.state,
-                    "postal_code": org.postal_code,
-                    "country": org.country
-                },
-                "contact": {
-                    "phone": org.phone,
-                    "email": org.email
-                },
-                "role": role.value,
-                # Return new token so frontend can update it immediately
-                "access_token": new_access_token,
-                "refresh_token": refresh_token,
-                "expires_at": int(access_expires.timestamp()),
-                "refresh_expires_at": int(refresh_expires.timestamp()),
-                "device_fingerprint": device_fingerprint
-            }
+        response = JSONResponse(
+                content=StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="Active organization set successfully",
+                data={
+                    "user_id": user_id,
+                    "org_uq_id": org.org_uq_id,
+                    "id": org_id,
+                    "name": org.name,
+                    "org_type": org.org_type.value,
+                    "description": org.description,
+                    "website": org.website,
+                    "logo_url": org.logo_url,
+                    "address": {
+                        "address1": org.address1,
+                        "address2": org.address2,
+                        "city": org.city,
+                        "state": org.state,
+                        "postal_code": org.postal_code,
+                        "country": org.country
+                    },
+                    "contact": {
+                        "phone": org.phone,
+                        "email": org.email
+                    },
+                    "role": role.value,
+                    # Return new token so frontend can update it immediately
+                    "access_token": new_access_token,
+                    "refresh_token": refresh_token,
+                    "expires_at": int(access_expires.timestamp()),
+                    "refresh_expires_at": int(refresh_expires.timestamp()),
+                    "device_fingerprint": device_fingerprint
+                }
+            ).model_dump()
         )
-        
+        set_auth_cookies(response, new_access_token, refresh_token, access_expires, refresh_expires)
+
+        return response
+
     except SQLAlchemyError as dbe:
         await db.rollback()
         logger.error(f"Database error setting active organization: {str(dbe)}")
