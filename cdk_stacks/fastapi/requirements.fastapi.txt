@@ -27,3 +27,4 @@ redis
 geopy
 geoalchemy2
 pgvector
+openpyxl
