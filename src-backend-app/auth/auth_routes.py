@@ -22,7 +22,9 @@ from auth.change_password.handler_auth_change_password  import handler as change
 from auth.set_password.handler_auth_set_password        import handler as set_password_handler          , SetPasswordRequest
 from auth.forgot_password.handler_auth_forgot_password  import handler as forgot_password_handler       , ForgotPasswordRequest
 from auth.forgot_password.handler_auth_reset_password   import handler as reset_password_handler        , ResetPasswordRequest
-from auth.token_status.handler_token_status             import router as token_status_router
+
+# Import unified token status handler
+from auth.token_status.handler_auth_check_and_refresh   import handler as auth_check_handler            , AuthCheckRequest
 
 logger = logging.getLogger(__name__)
 
@@ -178,5 +180,35 @@ async def reset_password(
     """Reset user password using a valid reset token"""
     return await reset_password_handler(reset_data, db)
 
-# Include token status sub-router
-auth_router.include_router(token_status_router, prefix="/token", tags=["token-management"])
+# Unified Auth Check and Refresh - Single endpoint to handle all auth checking
+@auth_router.get("/auth-status")
+async def check_auth_and_refresh(
+    request: Request,
+    force_refresh: bool = Query(False, description="Force token refresh even if not needed"),
+    db: DBSession
+):
+    """
+    Check authentication status and automatically refresh tokens if needed.
+    
+    This single endpoint handles:
+    - Checking if user is authenticated
+    - Validating token expiry (without DB calls when possible)
+    - Automatically refreshing tokens when they're about to expire
+    - Returning comprehensive auth status
+    
+    Query Parameters:
+    - force_refresh: Set to true to force refresh even if token is still valid
+    
+    Response:
+    - authenticated: boolean indicating if user is authenticated
+    - needs_login: boolean indicating if user should be redirected to login
+    - user_context: user information (if authenticated)
+    - expires_in: seconds until token expires
+    - refresh_performed: boolean indicating if token was refreshed
+    - action: recommended action ("continue", "redirect_to_login")
+    """
+    auth_data = AuthCheckRequest(
+        request=request,
+        force_refresh=force_refresh
+    )
+    return await auth_check_handler(auth_data, db)

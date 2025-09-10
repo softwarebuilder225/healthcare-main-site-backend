@@ -9,7 +9,8 @@ from typing             import Optional
 from common.db.dependencies                 import DBSession
 
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.auth.jwt_utils                  import create_token_pair, ACCESS_TOKEN_EXPIRE_MINUTES
+from common.auth.jwt_utils                  import create_token_pair
+from common.auth.config                     import TokenConstants
 from common.auth.auth_service               import validate_password, verify_email_create_user, get_user_active_org_data
 from common.utils.config_settings           import get_settings
 
@@ -119,7 +120,7 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
             httponly=True,
             secure=False if settings.RUN_LOCAL else True,
             samesite="lax",
-            max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # 15 minutes in seconds
+            max_age=TokenConstants.ACCESS_TOKEN_EXPIRE_MINUTES * 60,  # Now uses config
             path="/",
             domain=None
         )
