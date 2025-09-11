@@ -22,7 +22,7 @@ class AdminUpdateLayerOrgAccess(BaseModel):
     """Layer organisation access update request model"""
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
     target_group_id: int = Field(..., description="Layer group id to add access to")
-    target_org_ids: List[int] = Field(..., description="List of organisation ids to add access to", min_items=1)
+    target_org_ids: List[int] = Field(..., description="List of organisation ids to add access to", min_length=0)
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -143,7 +143,7 @@ if __name__ == "__main__":
     request = AdminUpdateLayerOrgAccess(
         user_id=1,
         target_group_id=1,
-        target_org_ids=[1,4,3]                       # List of orgs that will get the access of the layer, missing org ids access will be deleted
+        target_org_ids=[]                       # List of orgs that will get the access of the layer, missing org ids access will be deleted
     )
     result = test_handler(handler, request, stage='dev')
     print(result)        
