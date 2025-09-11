@@ -22,7 +22,7 @@ class AdminUpdateOrgLayerAccess(BaseModel):
     """Organization layer access update request model"""
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
     target_org_id: int = Field(..., description="Organisation id to add access to")
-    target_group_ids: List[int] = Field(..., description="List of layer ids to add access to", min_items=1)
+    target_group_ids: List[int] = Field(..., description="List of layer ids to add access to", min_length=0)
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -82,6 +82,7 @@ async def handler(form: AdminUpdateOrgLayerAccess, db: DBSession):
         groups_to_create = list(target_group_ids - existing_access_group_ids)
         # Groups to delete: existing accesses not in target_group_ids
         groups_to_delete = list(existing_access_group_ids - target_group_ids)
+        print("These are groups to delete", groups_to_delete)
         # Groups that already had access and are in target list
         already_access_group_ids = list(existing_access_group_ids & target_group_ids)
 
