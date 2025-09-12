@@ -66,40 +66,31 @@ def _create_excel_file(masters_data: List[Dict[str, Any]]) -> bytes:
         ("child", "child"),           # Empty column for users to fill - which sites are children
         
         # EXISTING DATA COLUMNS
-        ("ID", "id"),
+        ("Last Updated", "updated_at"),
         ("Kitsa ID", "kitsa_id"), 
-        ("Profile ID", "profile_id"),
-        ("Site Name", "site_name"),
-        ("Current Name", "current_name"),
         ("Action Type", "action_type"),
-        ("Site ID", "site_id"),
-        ("Organization Type", "organization_type"),
-        ("Is Verified", "is_verified"),
-        ("Is Active", "is_active"),
-        ("Is EHR Connected", "is_ehr_connected"),
-        ("Is Parent", "is_parent"),
-        ("Profile Completion", "profile_completion"),
+        ("Site Name", "site_name"),
         ("Address", "address"),
         ("Address 2", "address2"),
         ("City", "city"),
         ("State", "state"),
         ("ZIP", "zip"),
         ("Country", "country"),
-        ("Latitude", "latitude"),
-        ("Longitude", "longitude"),
+        ("Is Verified", "is_verified"),
+        ("Is Parent", "is_parent"),
         ("Tags", "tags"),
         ("Notes", "notes"),
+        ("Site ID", "site_id"),        
+        ("Profile ID", "profile_id"),
+        ("Is EHR Connected", "is_ehr_connected"),
+        ("Latitude", "latitude"),
+        ("Longitude", "longitude"),
         ("Organizations", "organizations"),
-        ("Created At", "created_at"),
-        ("Updated At", "updated_at"),
         ("CTGov Name", "ctgov_name"),
         ("CTGov City", "ctgov_city"),
         ("CTGov State", "ctgov_state"),
         ("CTGov ZIP", "ctgov_zip"),
         ("CTGov Country", "ctgov_country"),
-        ("Alternate Name", "alternate_name"),
-        ("Is Primary", "is_primary"),
-        ("Google Place ID", "google_place_id"),
     ]
     
     # Add headers to first row
@@ -153,7 +144,7 @@ def _add_data_rows(ws, masters_data, headers):
             # Special styling for merge operation columns
             if field_key in ["merge", "group", "parent", "child"]:
                 cell.fill = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")  # Light yellow background
-                cell.font = Font(italic=True, color="856404")  # Dark yellow text
+                cell.font = Font(bold=True, color="856404")  # Dark yellow text
                 
             # Center align certain columns
             if field_key in ["id", "site_id", "is_verified", "is_active", "is_ehr_connected", "is_parent", "merge", "group", "parent", "child"]:
