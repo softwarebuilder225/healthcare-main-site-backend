@@ -280,14 +280,18 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
         elif module == 'site_curation_dashboard':
             tags_query = select(
-                func.lower(func.unnest(func.string_to_array(
+                func.unnest(func.string_to_array(
                     func.array_to_string(SiteCurationMaster.tags, ','),
                     ','
-                )))
+                ))
             )
 
             tags_result = await db.execute(tags_query)
-            unique_tags = [tag[0] for tag in tags_result.fetchall()]
+            all_tags = [tag[0] for tag in tags_result.fetchall() if tag[0] and tag[0].strip()]
+            
+            # Remove duplicates and convert to lowercase in Python
+            unique_tags = list(set(tag.lower().strip() for tag in all_tags if tag and tag.strip()))
+            unique_tags.sort()  # Sort alphabetically for consistent ordering
 
             output = {'tags': unique_tags}
 
@@ -313,7 +317,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="all_org_list",
+        module="site_curation_dashboard",
         text_filter="tes",
         kitsa_admin=False
     )

@@ -431,57 +431,89 @@ async def handler(form: ListAllSitesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler    
     
-    request = ListAllSitesForm(
+    # Test 1: JSON response first (to get the data)
+    print("=== Testing JSON response first ===")
+    json_request = ListAllSitesForm(
         tags=["standalone"],
         tags_not_flag=True,
-        last_updated_datetime_start="2025-09-11T12:07:27",  # Add Z for UTC
+        last_updated_datetime_start="2025-09-11T12:07:27",
         page=0,
         limit=5,
-        download_results=True
+        download_results=False  # Get JSON first
     )
     
-    print("Testing JSON response...")
-    result = test_handler(handler, request, stage='dev')
-    print(f"Result status: {result.status}")
-    print(f"Result message: {result.message}")
+    json_result = test_handler(handler, json_request, stage='dev')
+    print(f"JSON Result status: {json_result.status}")
+    print(f"JSON Result message: {json_result.message}")
     
-    # Fix the comparison - use the enum value instead of string
-    if result.status == ResponseStatus.SUCCESS:
-        print(f"Found {len(result.data['masters'])} records")
-        print("Sample record keys:", list(result.data['masters'][0].keys()) if result.data['masters'] else "No records")
+    # Check if we got data
+    if json_result.status == ResponseStatus.SUCCESS and json_result.data['masters']:
+        masters_data = json_result.data["masters"]
+        print(f"Found {len(masters_data)} records")
+        print("Sample record keys:", list(masters_data[0].keys()))
         
-        print("\nTesting Excel creation...")
+        # Test 2: Create Excel file directly using the data we already have
+        print("\n=== Creating test Excel file with all columns ===")
         try:
-            from openpyxl import Workbook                        
-            print("\nTesting full Excel creation with real data...")
-            masters_data = result.data["masters"]
+            from curation.list.excel_utils import _create_excel_file
             
-            wb = Workbook()
+            # Use the actual data from JSON response
+            excel_data = _create_excel_file(masters_data)
+            
+            # Save to test file
+            test_file_path = "/Users/rohitbanga/Downloads/test_all_columns_export.xlsx"
+            with open(test_file_path, 'wb') as f:
+                f.write(excel_data)
+            
+            print(f"Test Excel file created successfully: {test_file_path}")
+            
+            # Verify the file by reading it back
+            from openpyxl import load_workbook
+            wb = load_workbook(test_file_path)
             ws = wb.active
-            ws.title = "Site Curation Data"
             
-            # Add a few key columns for testing
-            headers = ["ID", "Kitsa ID", "Site Name", "Action Type", "Is Verified"]
-            fields = ["id", "kitsa_id", "site_name", "action_type", "is_verified"]
+            print(f"Excel file has {ws.max_row} rows and {ws.max_column} columns")
             
-            # Add headers
-            for col_idx, header in enumerate(headers, 1):
-                ws.cell(row=1, column=col_idx, value=header)
+            # Print all headers (first row)
+            headers = []
+            for col in range(1, ws.max_column + 1):
+                header_value = ws.cell(row=1, column=col).value
+                headers.append(header_value)
             
-            # Add data
-            for row_idx, master in enumerate(masters_data, 2):
-                for col_idx, field in enumerate(fields, 1):
-                    value = master.get(field, "")
-                    ws.cell(row=row_idx, column=col_idx, value=str(value))
+            print("\nAll Excel headers:")
+            for i, header in enumerate(headers, 1):
+                merge_indicator = " ⭐ [MERGE COLUMN]" if header in ["Merge", "Group", "Parent", "Child"] else ""
+                print(f"  {i:2d}. {header}{merge_indicator}")
             
-            full_file_path = "/Users/rohitbanga/Downloads/full_test_export.xlsx"
-            wb.save(full_file_path)
-            print(f"Full Excel test successful! File saved to: {full_file_path}")
+            # Print first data row as sample
+            if ws.max_row > 1:
+                print("\nSample data row (row 2):")
+                for col in range(1, min(ws.max_column + 1, 15)):  # First 15 columns
+                    header = ws.cell(row=1, column=col).value
+                    value = ws.cell(row=2, column=col).value
+                    
+                    # Special formatting for merge columns
+                    if header in ["Merge", "Group", "Parent", "Child"]:
+                        print(f"  {header}: {value} ⭐ [EMPTY - FOR USER INPUT]")
+                    else:
+                        print(f"  {header}: {value}")
+                
+                if ws.max_column > 15:
+                    print(f"  ... and {ws.max_column - 15} more columns")
+            
+            # Test the Excel response function too (without database call)
+            print("\n=== Testing Excel response creation ===")
+            from curation.list.excel_utils import create_sites_excel_response
+            
+            excel_response = create_sites_excel_response(masters_data, "test_site_curation_data")
+            print(f"Excel response created successfully!")
+            print(f"Media type: {excel_response.media_type}")
+            print(f"Headers: {dict(excel_response.headers)}")
             
         except Exception as e:
             print(f"Excel creation failed: {e}")
             import traceback
             traceback.print_exc()
-        
+            
     else:
-        print(f"JSON test failed - Status: {result.status}, Message: {result.message}")
+        print(f"JSON test failed - Status: {json_result.status}, Message: {json_result.message}")
