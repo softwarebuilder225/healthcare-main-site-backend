@@ -78,7 +78,12 @@ async def list_master_sites(
     
     # Site Curation Master filters
     tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)", alias="tags[]"),
+    tags_not_flag: bool = Query(False, description="If True, search for records where specified tags are NOT present"),
     notes: Optional[str] = Query(None, description="Filter by notes (ilike)"),
+    
+    # Date filters for last updated
+    last_updated_datetime_start: Optional[str] = Query(None, description="Filter records updated after this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ"),
+    last_updated_datetime_end: Optional[str] = Query(None, description="Filter records updated before this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ"),
     
     # Site-specific filters
     site_name: Optional[str] = Query(None, description="Filter by site name (ilike)"),
@@ -108,7 +113,12 @@ async def list_master_sites(
     **Curation Master Filters:**
     - **action_type**: Filter by action types (list of exact action type values: CREATED, UPDATED, DELETED, MERGED)
     - **tags**: Filter by tags (finds records containing any of these tags)
+    - **tags_not_flag**: If True, search for records where specified tags are NOT present (Default: False)
     - **notes**: Filter by notes (partial match, case-insensitive)
+    
+    **Date Filters:**
+    - **last_updated_datetime_start**: Filter records updated after this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ
+    - **last_updated_datetime_end**: Filter records updated before this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ
     
     **Site-specific Filters:**
     - **site_name**: Filter by site name (partial match, case-insensitive)
@@ -135,9 +145,11 @@ async def list_master_sites(
     Example requests:
     ```
     GET /curation/list?action_type=CREATED&action_type=UPDATED&site_name=Mayo&page=0&limit=20
-    GET /curation/list?tags=cardiology&tags=oncology&state=CA&is_verified=true
+    GET /curation/list?tags=cardiology&tags=oncology&tags_not_flag=false&state=CA&is_verified=true
+    GET /curation/list?tags=standalone&tags_not_flag=true&last_updated_datetime_start=2025-09-11T12:07:28Z
     GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY
     GET /curation/list?kitsa_id=KS-12345678
+    GET /curation/list?last_updated_datetime_start=2024-01-01T00:00:00Z&last_updated_datetime_end=2024-12-31T23:59:59Z
     GET /curation/list?download_results=true&org_id=1  # Download Excel file
     ```
     """
@@ -145,7 +157,10 @@ async def list_master_sites(
     form = ListAllSitesForm(
         action_type=action_type,
         tags=tags,
+        tags_not_flag=tags_not_flag,
         notes=notes,
+        last_updated_datetime_start=last_updated_datetime_start,
+        last_updated_datetime_end=last_updated_datetime_end,
         site_name=site_name,
         state=state,
         city=city,

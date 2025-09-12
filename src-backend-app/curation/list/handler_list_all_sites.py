@@ -1,6 +1,7 @@
 import logging
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any
+from datetime import datetime, timezone
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.orm import selectinload
 
@@ -31,7 +32,12 @@ class ListAllSitesForm(BaseModel):
     
     # Site Curation Master filters
     tags: Optional[List[str]] = Field(None, description="Filter by tags (finds records containing any of these tags)")
+    tags_not_flag: bool = Field(False, description="If True, search for records where specified tags are NOT present")
     notes: Optional[str] = Field(None, description="Filter by notes (ilike)")
+    
+    # Date filters for last updated - Accept strings, convert to datetime
+    last_updated_datetime_start: Optional[str] = Field(None, description="Filter records updated after this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ")
+    last_updated_datetime_end: Optional[str] = Field(None, description="Filter records updated before this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ")
     
     # Site-specific filters
     site_name: Optional[str] = Field(None, description="Filter by site name (ilike)")
@@ -54,12 +60,37 @@ class ListAllSitesForm(BaseModel):
     page: int = Field(0, ge=0, description="Page number (0-indexed)")
     limit: int = Field(20, ge=1, le=100, description="Number of results per page")
     
+    @field_validator('last_updated_datetime_start', 'last_updated_datetime_end')
+    @classmethod
+    def validate_datetime_strings(cls, v):
+        if v is None:
+            return None
+        
+        try:
+            # Handle Z suffix (UTC) first
+            if v.endswith('Z'):
+                return datetime.fromisoformat(v.replace('Z', '+00:00'))
+            
+            # Try to parse as-is (handles timezone-aware strings)
+            dt = datetime.fromisoformat(v)
+            
+            # If the datetime is naive (no timezone), assume UTC
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+                
+            return dt
+        except ValueError:
+            raise ValueError(f"Invalid datetime format. Use YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ")
+
     model_config = {
         "json_schema_extra": {
             "example": {
                 "action_type": ["CREATED", "UPDATED"],
                 "tags": ["cardiology", "primary-care"],
+                "tags_not_flag": False,
                 "notes": "primary site",
+                "last_updated_datetime_start": "2024-01-01T00:00:00Z",
+                "last_updated_datetime_end": "2024-12-31T23:59:59Z",
                 "site_name": "Mayo Clinic",
                 "state": "MN",
                 "city": "Rochester",
@@ -215,10 +246,17 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                     data=None
                 )
         
-        # Site Curation Master filters
+        # Date filter for last updated
+        if form.last_updated_datetime_start:
+            query = query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
+        
+        if form.last_updated_datetime_end:
+            query = query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
+        
+        # Site Curation Master filters - Tags with NOT flag support
         if form.tags:
             if isinstance(form.tags, list) and form.tags:
-                # Create OR conditions for each tag using array-to-string conversion
+                # Create tag conditions for each tag using array-to-string conversion
                 tag_conditions = []
                 for tag in form.tags:
                     # Convert array to delimited string and check for exact matches
@@ -227,9 +265,13 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                         func.array_to_string(SiteCurationMaster.tags, '§§§').ilike(f'%{tag}%')
                     )
                 
-                # Use OR to find records that match any of the specified tags
                 if tag_conditions:
-                    query = query.where(or_(*tag_conditions))
+                    if form.tags_not_flag:
+                        # Use NOT AND to find records that don't have ANY of the specified tags
+                        query = query.where(~and_(*tag_conditions))
+                    else:
+                        # Use OR to find records that match any of the specified tags (existing behavior)
+                        query = query.where(or_(*tag_conditions))
             
         if form.notes:
             notes_term = f"%{form.notes.lower()}%"
@@ -389,11 +431,13 @@ async def handler(form: ListAllSitesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler    
     
-    # Test JSON response first
     request = ListAllSitesForm(
-        org_id=1,  # Test org_id filter
+        tags=["standalone"],
+        tags_not_flag=True,
+        last_updated_datetime_start="2025-09-11T12:07:27",  # Add Z for UTC
         page=0,
-        limit=2  # Make it smaller for testing
+        limit=5,
+        download_results=True
     )
     
     print("Testing JSON response...")
