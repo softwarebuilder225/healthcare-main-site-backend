@@ -58,7 +58,14 @@ def _create_excel_file(masters_data: List[Dict[str, Any]]) -> bytes:
     ws.title = "Site Curation Data"
     
     # Define headers with user-friendly names
+    # MERGE OPERATION COLUMNS FIRST - for merge operations workflow
     headers = [
+        ("merge", "merge"),           # Empty column for users to fill - indicates sites to merge
+        ("group", "group"),           # Empty column for users to fill - group ID for merge
+        ("parent", "parent"),         # Empty column for users to fill - which site is the parent
+        ("child", "child"),           # Empty column for users to fill - which sites are children
+        
+        # EXISTING DATA COLUMNS
         ("ID", "id"),
         ("Kitsa ID", "kitsa_id"), 
         ("Profile ID", "profile_id"),
@@ -124,19 +131,33 @@ def _add_headers(ws, headers):
 
 def _add_data_rows(ws, masters_data, headers):
     """Add formatted data rows to the worksheet."""
-    for row_idx, master in enumerate(masters_data, 2):
+    for row_idx, master in enumerate(masters_data, 2):  # Start from row 2 (after headers)
         for col_idx, (_, field_key) in enumerate(headers, 1):
-            value = master.get(field_key, "")
+            # Handle the merge operation columns (they should be empty for user input)
+            if field_key in ["merge", "group", "parent", "child"]:
+                value = ""  # Leave empty for user to fill in
+            else:
+                # Get value from data
+                value = master.get(field_key, "")
             
-            # Handle special formatting for certain fields
+            # Format the value
             formatted_value = _format_cell_value(field_key, value)
             
+            # Add to worksheet
             cell = ws.cell(row=row_idx, column=col_idx, value=formatted_value)
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
             
-            # Alternate row coloring for readability
+            # Style alternating rows
             if row_idx % 2 == 0:
-                cell.fill = PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
+                cell.fill = PatternFill(start_color="F8F9FA", end_color="F8F9FA", fill_type="solid")
+                
+            # Special styling for merge operation columns
+            if field_key in ["merge", "group", "parent", "child"]:
+                cell.fill = PatternFill(start_color="FFF3CD", end_color="FFF3CD", fill_type="solid")  # Light yellow background
+                cell.font = Font(italic=True, color="856404")  # Dark yellow text
+                
+            # Center align certain columns
+            if field_key in ["id", "site_id", "is_verified", "is_active", "is_ehr_connected", "is_parent", "merge", "group", "parent", "child"]:
+                cell.alignment = Alignment(horizontal="center", vertical="center")
 
 
 def _format_cell_value(field_key: str, value: Any) -> str:
