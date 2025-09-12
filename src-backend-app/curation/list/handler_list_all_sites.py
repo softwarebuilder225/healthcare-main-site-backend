@@ -452,8 +452,70 @@ if __name__ == "__main__":
         print(f"Found {len(masters_data)} records")
         print("Sample record keys:", list(masters_data[0].keys()))
         
-        # Test 2: Create Excel file directly using the data we already have
-        print("\n=== Creating test Excel file with all columns ===")
+        # Test 2: Show Excel data processing (same as what Excel file will contain)
+        print("\n=== Simulating Excel Data Processing ===")
+        
+        # Import the Excel utilities to use the same processing logic
+        from curation.list.excel_utils import _format_cell_value
+        
+        # Define the same headers as in excel_utils.py
+        headers = [
+            ("merge", "merge"),           
+            ("group", "group"),           
+            ("parent", "parent"),         
+            ("child", "child"),           
+            ("Last Updated", "updated_at"),
+            ("Kitsa ID", "kitsa_id"), 
+            ("Action Type", "action_type"),
+            ("Site Name", "site_name"),
+            ("Address", "address"),
+            ("Address 2", "address2"),
+            ("City", "city"),
+            ("State", "state"),
+            ("ZIP", "zip"),
+            ("Country", "country"),
+            ("Is Verified", "is_verified"),
+            ("Is Parent", "is_parent"),
+            ("Tags", "tags"),
+            ("Notes", "notes"),
+            ("Site ID", "site_id"),        
+            ("Profile ID", "profile_id"),
+            ("Is EHR Connected", "is_ehr_connected"),
+            ("Latitude", "latitude"),
+            ("Longitude", "longitude"),
+            ("Organizations", "organizations"),
+            ("CTGov Name", "ctgov_name"),
+            ("CTGov City", "ctgov_city"),
+            ("CTGov State", "ctgov_state"),
+            ("CTGov ZIP", "ctgov_zip"),
+            ("CTGov Country", "ctgov_country"),
+        ]
+        
+        print("\nProcessed Excel Data (first 3 records):")
+        print("=" * 100)
+        
+        for record_idx, master in enumerate(masters_data[:3], 1):
+            print(f"\n--- Record {record_idx} ---")
+            
+            for header_name, field_key in headers:
+                # Handle the merge operation columns (they should be empty for user input)
+                if field_key in ["merge", "group", "parent", "child"]:
+                    value = ""  # Leave empty for user to fill in
+                else:
+                    # Get value from data
+                    value = master.get(field_key, "")
+                
+                # Format the value using the same logic as Excel (without coalescing)
+                formatted_value = _format_cell_value(field_key, value)
+                
+                # Show the value
+                if field_key in ["merge", "group", "parent", "child"]:
+                    print(f"  {header_name:20}: '{formatted_value}' ← EMPTY FOR USER INPUT")
+                else:
+                    print(f"  {header_name:20}: '{formatted_value}'")
+        
+        # Create Excel file
+        print("\n=== Creating Excel file ===")
         try:
             from curation.list.excel_utils import _create_excel_file
             
@@ -461,11 +523,11 @@ if __name__ == "__main__":
             excel_data = _create_excel_file(masters_data)
             
             # Save to test file
-            test_file_path = "/Users/rohitbanga/Downloads/test_all_columns_export.xlsx"
+            test_file_path = "/Users/rohitbanga/Downloads/test_site_export.xlsx"
             with open(test_file_path, 'wb') as f:
                 f.write(excel_data)
             
-            print(f"Test Excel file created successfully: {test_file_path}")
+            print(f"Excel file created successfully: {test_file_path}")
             
             # Verify the file by reading it back
             from openpyxl import load_workbook
@@ -474,46 +536,25 @@ if __name__ == "__main__":
             
             print(f"Excel file has {ws.max_row} rows and {ws.max_column} columns")
             
-            # Print all headers (first row)
-            headers = []
+            # Print headers
+            excel_headers = []
             for col in range(1, ws.max_column + 1):
                 header_value = ws.cell(row=1, column=col).value
-                headers.append(header_value)
+                excel_headers.append(header_value)
             
-            print("\nAll Excel headers:")
-            for i, header in enumerate(headers, 1):
-                merge_indicator = " ⭐ [MERGE COLUMN]" if header in ["Merge", "Group", "Parent", "Child"] else ""
+            print("\nExcel Headers:")
+            for i, header in enumerate(excel_headers, 1):
+                merge_indicator = " ⭐ [MERGE COLUMN]" if header in ["merge", "group", "parent", "child"] else ""
                 print(f"  {i:2d}. {header}{merge_indicator}")
             
-            # Print first data row as sample
-            if ws.max_row > 1:
-                print("\nSample data row (row 2):")
-                for col in range(1, min(ws.max_column + 1, 15)):  # First 15 columns
-                    header = ws.cell(row=1, column=col).value
-                    value = ws.cell(row=2, column=col).value
-                    
-                    # Special formatting for merge columns
-                    if header in ["Merge", "Group", "Parent", "Child"]:
-                        print(f"  {header}: {value} ⭐ [EMPTY - FOR USER INPUT]")
-                    else:
-                        print(f"  {header}: {value}")
-                
-                if ws.max_column > 15:
-                    print(f"  ... and {ws.max_column - 15} more columns")
             
-            # Test the Excel response function too (without database call)
-            print("\n=== Testing Excel response creation ===")
-            from curation.list.excel_utils import create_sites_excel_response
-            
-            excel_response = create_sites_excel_response(masters_data, "test_site_curation_data")
-            print(f"Excel response created successfully!")
-            print(f"Media type: {excel_response.media_type}")
-            print(f"Headers: {dict(excel_response.headers)}")
+            print(f"\n✅ Excel generation completed successfully!")
             
         except Exception as e:
-            print(f"Excel creation failed: {e}")
+            print(f"❌ Excel creation failed: {e}")
             import traceback
             traceback.print_exc()
+         
             
     else:
         print(f"JSON test failed - Status: {json_result.status}, Message: {json_result.message}")
