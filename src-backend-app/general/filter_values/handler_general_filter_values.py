@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, and_, or_
+from sqlalchemy import func, select, and_, or_, union_all, literal_column
 from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
@@ -279,6 +279,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 }
 
         elif module == 'site_curation_dashboard':
+            # Get unique tags from SiteCurationMaster
             tags_query = select(
                 func.unnest(func.string_to_array(
                     func.array_to_string(SiteCurationMaster.tags, ','),
@@ -293,7 +294,84 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             unique_tags = list(set(tag.lower().strip() for tag in all_tags if tag and tag.strip()))
             unique_tags.sort()  # Sort alphabetically for consistent ordering
 
-            output = {'tags': unique_tags}
+            # MOST EFFICIENT: Parallel queries leveraging your existing lowercase indexes
+            import asyncio
+            
+            async def get_unique_location_values():
+                # These queries will use your existing indexes:
+                # idx_site_locations_zip, idx_site_locations_state, etc.
+                queries = await asyncio.gather(
+                    # ZIP codes - uses idx_site_locations_zip index
+                    db.execute(
+                        select(func.lower(KitsaSiteNameLocation.zip).label('value'))
+                        .where(
+                            and_(
+                                KitsaSiteNameLocation.zip.isnot(None), 
+                                KitsaSiteNameLocation.zip != ''
+                            )
+                        )
+                        .distinct()
+                        .order_by('value')
+                    ),
+                    
+                    # States - uses idx_site_locations_state index  
+                    db.execute(
+                        select(func.lower(KitsaSiteNameLocation.state).label('value'))
+                        .where(
+                            and_(
+                                KitsaSiteNameLocation.state.isnot(None),
+                                KitsaSiteNameLocation.state != ''
+                            )
+                        )
+                        .distinct()
+                        .order_by('value')
+                    ),
+                    
+                    # Countries - uses idx_site_locations_country index
+                    db.execute(
+                        select(func.lower(KitsaSiteNameLocation.country).label('value'))
+                        .where(
+                            and_(
+                                KitsaSiteNameLocation.country.isnot(None),
+                                KitsaSiteNameLocation.country != ''
+                            )
+                        )
+                        .distinct()
+                        .order_by('value')
+                    ),
+                    
+                    # Cities - uses idx_site_locations_city index
+                    db.execute(
+                        select(func.lower(KitsaSiteNameLocation.city).label('value'))
+                        .where(
+                            and_(
+                                KitsaSiteNameLocation.city.isnot(None),
+                                KitsaSiteNameLocation.city != ''
+                            )
+                        )
+                        .distinct()
+                        .order_by('value')
+                    )
+                )
+                
+                return {
+                    'zips': [row.value for row in queries[0].fetchall()],
+                    'states': [row.value for row in queries[1].fetchall()],
+                    'countries': [row.value for row in queries[2].fetchall()],
+                    'cities': [row.value for row in queries[3].fetchall()]
+                }
+            
+            # Execute all location queries in parallel
+            location_values = await get_unique_location_values()
+
+            # Return lowercase values (most efficient, uses your indexes perfectly)
+            output = {
+                'tags': [tag.title() for tag in unique_tags],
+                'zips': [zip_code.title() for zip_code in location_values['zips']],
+                'states': [state.title() for state in location_values['states']],
+                'countries': [country.title() for country in location_values['countries']],
+                'cities': [city.title() for city in location_values['cities']]
+            }
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

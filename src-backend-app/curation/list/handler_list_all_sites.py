@@ -41,10 +41,10 @@ class ListAllSitesForm(BaseModel):
     
     # Site-specific filters
     site_name: Optional[str] = Field(None, description="Filter by site name (ilike)")
-    state: Optional[str] = Field(None, description="Filter by state")
-    city: Optional[str] = Field(None, description="Filter by city")
-    zip: Optional[str] = Field(None, description="Filter by zip code")
-    country: Optional[str] = Field(None, description="Filter by country")
+    state: Optional[List[str]] = Field(None, description="Filter by states (list of exact state values)")
+    city: Optional[List[str]] = Field(None, description="Filter by cities (list of exact city values)")
+    zip: Optional[List[str]] = Field(None, description="Filter by zip codes (list of exact zip code values)")
+    country: Optional[List[str]] = Field(None, description="Filter by countries (list of exact country values)")
     conditions: Optional[List[str]] = Field(None, description="Filter by conditions (finds sites with any of these conditions)")
     org_id: Optional[int] = Field(None, description="Filter by organization ID")
     site_id: Optional[int] = Field(None, description="Filter by specific site ID")
@@ -92,8 +92,8 @@ class ListAllSitesForm(BaseModel):
                 "last_updated_datetime_start": "2024-01-01T00:00:00Z",
                 "last_updated_datetime_end": "2024-12-31T23:59:59Z",
                 "site_name": "Mayo Clinic",
-                "state": "MN",
-                "city": "Rochester",
+                "state": ["MN", "CA"],
+                "city": ["Rochester", "New York"],
                 "conditions": ["breast cancer", "diabetes"],
                 "download_results": False,
                 "page": 0,
@@ -267,8 +267,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 
                 if tag_conditions:
                     if form.tags_not_flag:
-                        # Use NOT AND to find records that don't have ANY of the specified tags
-                        query = query.where(~and_(*tag_conditions))
+                        # Use NOT OR to find records that don't have ANY of the specified tags
+                        query = query.where(~or_(*tag_conditions))
                     else:
                         # Use OR to find records that match any of the specified tags (existing behavior)
                         query = query.where(or_(*tag_conditions))
@@ -283,16 +283,24 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             query = query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
             
         if form.state:
-            query = query.where(KitsaSiteNameLocation.state == form.state)
+            if isinstance(form.state, list):
+                state_values = [state.lower() for state in form.state]
+                query = query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
             
         if form.city:
-            query = query.where(KitsaSiteNameLocation.city == form.city)
+            if isinstance(form.city, list):
+                city_values = [city.lower() for city in form.city]
+                query = query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
             
         if form.zip:
-            query = query.where(KitsaSiteNameLocation.zip == form.zip)
+            if isinstance(form.zip, list):
+                zip_values = [zip_code.lower() for zip_code in form.zip]
+                query = query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
             
         if form.country:
-            query = query.where(KitsaSiteNameLocation.country == form.country)
+            if isinstance(form.country, list):
+                country_values = [country.lower() for country in form.country]
+                query = query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
             
         # Apply conditions filter using IN subquery with SiteConditions helper table
         if form.conditions:

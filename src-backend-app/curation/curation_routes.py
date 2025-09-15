@@ -87,10 +87,10 @@ async def list_master_sites(
     
     # Site-specific filters
     site_name: Optional[str] = Query(None, description="Filter by site name (ilike)"),
-    state: Optional[str] = Query(None, description="Filter by state"),
-    city: Optional[str] = Query(None, description="Filter by city"),
-    zip: Optional[str] = Query(None, description="Filter by zip code"),
-    country: Optional[str] = Query(None, description="Filter by country"),
+    state: Optional[List[str]] = Query(None, description="Filter by states (list of exact state values)", alias="state[]"),
+    city: Optional[List[str]] = Query(None, description="Filter by cities (list of exact city values)", alias="city[]"),
+    zip: Optional[List[str]] = Query(None, description="Filter by zip codes (list of exact zip code values)", alias="zip[]"),
+    country: Optional[List[str]] = Query(None, description="Filter by countries (list of exact country values)", alias="country[]"),
     conditions: Optional[List[str]] = Query(None, description="Filter by conditions (finds sites with any of these conditions)", alias="conditions[]"),
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     site_id: Optional[int] = Query(None, description="Filter by specific site ID"),
@@ -122,10 +122,10 @@ async def list_master_sites(
     
     **Site-specific Filters:**
     - **site_name**: Filter by site name (partial match, case-insensitive)
-    - **state**: Filter by state (exact match)
-    - **city**: Filter by city (exact match)
-    - **zip**: Filter by zip code (exact match)
-    - **country**: Filter by country (exact match)
+    - **state**: Filter by states (list of exact state values)
+    - **city**: Filter by cities (list of exact city values)
+    - **zip**: Filter by zip codes (list of exact zip code values)
+    - **country**: Filter by countries (list of exact country values)
     - **conditions**: Filter by conditions (finds sites with any of these conditions)
     - **org_id**: Filter by organization ID
     - **site_id**: Filter by specific site ID
@@ -147,7 +147,8 @@ async def list_master_sites(
     GET /curation/list?action_type=CREATED&action_type=UPDATED&site_name=Mayo&page=0&limit=20
     GET /curation/list?tags=cardiology&tags=oncology&tags_not_flag=false&state=CA&is_verified=true
     GET /curation/list?tags=standalone&tags_not_flag=true&last_updated_datetime_start=2025-09-11T12:07:28Z
-    GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY
+    GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY&state=CA
+    GET /curation/list?city=New%20York&city=Los%20Angeles&zip=10001&zip=90210
     GET /curation/list?kitsa_id=KS-12345678
     GET /curation/list?last_updated_datetime_start=2024-01-01T00:00:00Z&last_updated_datetime_end=2024-12-31T23:59:59Z
     GET /curation/list?download_results=true&org_id=1  # Download Excel file
