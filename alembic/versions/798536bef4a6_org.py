@@ -49,7 +49,11 @@ def upgrade() -> None:
         sa.Column('description' , sa.Text()                     , nullable=True),
         sa.Column('website'     , sa.String(512)                , nullable=True),
         sa.Column('logo_url'    , sa.String(512)                , nullable=True),
-        
+
+        sa.Column('profile_photo_original_url'  , sa.String(512)  , nullable=True),
+        sa.Column('profile_photo_thumbnail_url' , sa.String(512)  , nullable=True),
+        sa.Column('profile_photo_medium_url'    , sa.String(512)  , nullable=True),
+
         # Additional organization data
         sa.Column('address1'    , sa.String(255)                , nullable=True),
         sa.Column('address2'    , sa.String(255)                , nullable=True),
