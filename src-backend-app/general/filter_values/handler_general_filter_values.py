@@ -1,7 +1,7 @@
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, and_, or_
+from sqlalchemy import func, select, and_, or_, union_all, literal_column
 from fastapi import HTTPException, status
 
 from common.db.dependencies import DBSession
@@ -279,6 +279,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 }
 
         elif module == 'site_curation_dashboard':
+            # Get unique tags from SiteCurationMaster
             tags_query = select(
                 func.unnest(func.string_to_array(
                     func.array_to_string(SiteCurationMaster.tags, ','),
@@ -293,7 +294,67 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             unique_tags = list(set(tag.lower().strip() for tag in all_tags if tag and tag.strip()))
             unique_tags.sort()  # Sort alphabetically for consistent ordering
 
-            output = {'tags': unique_tags}
+            # Get unique location values from KitsaSiteNameLocation in one query
+            location_query = union_all(
+                select(
+                    KitsaSiteNameLocation.zip.label('value'),
+                    literal_column("'zip'").label('type')
+                ).where(
+                    KitsaSiteNameLocation.zip.isnot(None),
+                    KitsaSiteNameLocation.zip != ''
+                ).distinct(),
+                
+                select(
+                    KitsaSiteNameLocation.state.label('value'),
+                    literal_column("'state'").label('type')
+                ).where(
+                    KitsaSiteNameLocation.state.isnot(None),
+                    KitsaSiteNameLocation.state != ''
+                ).distinct(),
+                
+                select(
+                    KitsaSiteNameLocation.country.label('value'),
+                    literal_column("'country'").label('type')
+                ).where(
+                    KitsaSiteNameLocation.country.isnot(None),
+                    KitsaSiteNameLocation.country != ''
+                ).distinct(),
+                
+                select(
+                    KitsaSiteNameLocation.city.label('value'),
+                    literal_column("'city'").label('type')
+                ).where(
+                    KitsaSiteNameLocation.city.isnot(None),
+                    KitsaSiteNameLocation.city != ''
+                ).distinct()
+            ).order_by('type', 'value')
+            
+            location_result = await db.execute(location_query)
+            location_rows = location_result.fetchall()
+            
+            # Separate the results by type
+            unique_zips = []
+            unique_states = []
+            unique_countries = []
+            unique_cities = []
+            
+            for row in location_rows:
+                if row.type == 'zip':
+                    unique_zips.append(row.value)
+                elif row.type == 'state':
+                    unique_states.append(row.value)
+                elif row.type == 'country':
+                    unique_countries.append(row.value)
+                elif row.type == 'city':
+                    unique_cities.append(row.value)
+
+            output = {
+                'tags': unique_tags,
+                'zips': unique_zips,
+                'states': unique_states,
+                'countries': unique_countries,
+                'cities': unique_cities
+            }
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
