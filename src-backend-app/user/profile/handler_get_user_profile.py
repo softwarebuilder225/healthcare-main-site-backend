@@ -22,9 +22,10 @@ async def handler(user_id: int, db: DBSession):
         user = result.scalars().first()
         
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User with ID {user_id} not found"
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"User with ID {user_id} not found",
+                data={"user_id": user_id, "error": "USER_NOT_FOUND"}
             )
         
         # Fetch profile and contact data
@@ -39,8 +40,11 @@ async def handler(user_id: int, db: DBSession):
         
         # Build response data
         response_data = {
-            "user_id": user_id,
-            "name": user.name
+            "user_id"                       : user_id,
+            "name"                          : user.name,
+            "profile_photo_original_url"    : user.profile_photo_original_url,
+            "profile_photo_thumbnail_url"   : user.profile_photo_thumbnail_url,
+            "profile_photo_medium_url"      : user.profile_photo_medium_url,
         }
         
         if profile:
@@ -69,17 +73,17 @@ async def handler(user_id: int, db: DBSession):
     
     except SQLAlchemyError as dbe:
         logger.error(f"Database error fetching profile: {str(dbe)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error occurred while retrieving your profile"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="Database error occurred while retrieving your profile",
+            data={"user_id": user_id, "error": "DATABASE_ERROR", "details": str(dbe)}
         )
     except Exception as e:
-        if isinstance(e, HTTPException):
-            raise
         logger.error(f"Unexpected error fetching profile: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An error occurred retrieving your profile"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred retrieving your profile",
+            data={"user_id": user_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
         )
     
 if __name__ == "__main__":
