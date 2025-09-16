@@ -3,6 +3,7 @@ from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, and_, or_, union_all, literal_column
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -138,12 +139,8 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
             # If kitsa_admin was requested but user is not a Kitsa member, organizations will be empty
             if kitsa_admin and not organizations:
-                logger.error(
-                    f"User {user_id} is not a member of Kitsa organization")
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="User does not have permission to access all organizations"
-                )
+                logger.error(f"User {user_id} is not a member of Kitsa organization")
+                return JSONResponse("User does not have permission to access all organizations", status_code=status.HTTP_403_FORBIDDEN)
 
             orgs_data = []
             for org in organizations:
