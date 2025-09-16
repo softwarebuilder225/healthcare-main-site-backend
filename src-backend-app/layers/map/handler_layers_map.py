@@ -4,6 +4,7 @@ import os
 import base64
 import gzip
 import asyncio
+import numpy as np
 from shapely import wkb
 from fastapi import HTTPException, Response
 from typing import List, Dict, Any, Optional, Tuple, Union
@@ -65,6 +66,116 @@ class LayerMapRequest(BaseModel):
     }
 
 ##############################################################################
+# Choropleth Generation
+##############################################################################
+
+def generate_choropleth_metadata(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Generate choropleth metadata from the records data - using raw values"""
+    
+    # Default choropleth metadata for when no suitable property is found
+    default_metadata = {
+        "enabled": False,
+        "property_name": None,
+        "colors": [],
+        "breaks": [],
+        "message": "No suitable numeric property found for choropleth mapping"
+    }
+    
+    if not records:
+        return default_metadata
+    
+    # Define numeric properties to consider for choropleth (in order of preference)
+    choropleth_candidates = [
+        'claims', 'patients', 'count', 'total', 'rate', 'percentage', 'pct',
+        'value', 'amount', 'score', 'tot_pop', 'tot_male', 'tot_female',
+        'population', 'cases', 'incidents', 'occurrences'
+    ]
+    
+    # Find the best numeric property for choropleth
+    best_property = None
+    property_values = []
+    
+    for candidate in choropleth_candidates:
+        # Check if this property exists and has numeric values
+        values = []
+        for record in records:
+            if candidate in record and record[candidate] is not None:
+                try:
+                    val = float(record[candidate])
+                    if not np.isnan(val) and not np.isinf(val):
+                        values.append(val)
+                except (ValueError, TypeError):
+                    continue
+        
+        # Need at least 3 unique values for meaningful choropleth
+        if len(values) >= 3 and len(set(values)) >= 3:
+            best_property = candidate
+            property_values = values
+            break
+    
+    if not best_property or not property_values:
+        return default_metadata
+    
+    # Calculate statistics
+    property_values = np.array(property_values)
+    min_val = np.min(property_values)
+    max_val = np.max(property_values)
+    
+    # Create 5 breaks using quantiles for better distribution
+    # These breaks will be used directly with raw values
+    try:
+        breaks = np.percentile(property_values, [20, 35, 50, 65, 80]).tolist()
+        # Ensure breaks are unique and properly ordered
+        breaks = sorted(list(set(breaks)))
+        
+        # If we don't have enough unique breaks, use linear spacing
+        if len(breaks) < 4:
+            breaks = np.linspace(min_val, max_val, 6)[1:-1].tolist()
+        
+        # Ensure we have exactly 5 breaks
+        while len(breaks) < 5:
+            # Add intermediate values if needed
+            if len(breaks) == 4:
+                # Add one more break
+                mid_point = (max_val + breaks[-1]) / 2
+                breaks.append(mid_point)
+            elif len(breaks) < 4:
+                # Use linear spacing as fallback
+                breaks = np.linspace(min_val, max_val, 6)[1:-1].tolist()
+                break
+        
+        # Take only first 5 breaks and round them
+        breaks = [round(b, 2) for b in sorted(breaks)[:5]]
+            
+    except Exception as e:
+        logger.warning(f"Error calculating breaks: {e}")
+        # Fallback to linear spacing
+        breaks = np.linspace(min_val, max_val, 6)[1:-1].tolist()
+        breaks = [round(b, 2) for b in breaks]
+    
+    # Define a color scheme (6 colors for 5 breaks)
+    colors = [
+        "#7289dc",  # Light blue
+        "#48e9ed",  # Cyan
+        "#3ef436",  # Green
+        "#e1e931",  # Yellow
+        "#fd8015",  # Orange
+        "#ff0300"   # Red
+    ]
+    
+    logger.info(f"Generated choropleth for {best_property}: breaks={breaks}, min={min_val}, max={max_val}")
+    
+    return {
+        "enabled": True,
+        "property_name": best_property,
+        "colors": colors,
+        "breaks": breaks,
+        "min_value": float(min_val),
+        "max_value": float(max_val),
+        "message": f"Choropleth mapping enabled for {best_property}"
+    }
+
+##############################################################################
 # Type conversion utility
 ##############################################################################
 
@@ -117,200 +228,98 @@ def convert_value_to_appropriate_type(value: Union[str, int, float], column_name
         return str(value)
 
 ##############################################################################
-# Safe Database Field Access - UPDATED for new schema
+# Feature Enhancement
 ##############################################################################
 
-def safe_get_display_config(layer_list: LayerList) -> Dict[str, Any]:
-    """Safely get display configuration from layer - now returns fallback since config columns removed"""
-    try:
-        # Since popup_config, legend_config, detail_config, styling_config are removed,
-        # return basic fallback structure that will be enhanced later
-        return {
-            "popup": {},
-            "legend": {"type": "categorical", "title": layer_list.name},
-            "detail": {},
-            "styling": {"fill_color": "#3B82F6", "fill_opacity": 0.6}
-        }
-    except Exception as e:
-        logger.warning(f"Error accessing display config: {e}")
-        return {
-            "popup": {},
-            "legend": {"type": "categorical", "title": layer_list.name},
-            "detail": {},
-            "styling": {"fill_color": "#3B82F6", "fill_opacity": 0.6}
-        }
-
-##############################################################################
-# Enhanced Detail Info Extraction - NEW
-##############################################################################
-
-def extract_detail_info_from_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Extract and merge detail_info from records if available"""
-    detail_info_merged = {}
+def create_popup_info(properties: Dict[str, Any]) -> Dict[str, Any]:
+    """Create popup info with key-value pairs"""
+    popup_info = {}
     
-    for record in records:
-        detail_info = record.get('detail_info')
-        if detail_info and isinstance(detail_info, dict):
-            # Merge detail_info, preserving existing structure
-            for key, value in detail_info.items():
-                if key not in detail_info_merged:
-                    detail_info_merged[key] = value
-                elif isinstance(value, dict) and isinstance(detail_info_merged[key], dict):
-                    detail_info_merged[key].update(value)
+    # Define title fields in order of preference
+    title_fields = ['name', 'county_name_short', 'ctyname', 'state_abbr', 'stname']
     
-    return detail_info_merged
-
-##############################################################################
-# Enhanced Fallback Configuration with Detail Info - UPDATED
-##############################################################################
-
-def generate_enhanced_display_config(layer_list: LayerList, sample_feature: Dict[str, Any], detail_info: Dict[str, Any] = None) -> Dict[str, Any]:
-    """Generate enhanced display configuration using sample feature and detail_info"""
+    # Find the best title
+    title = None
+    for field in title_fields:
+        if field in properties and properties[field]:
+            title = str(properties[field])
+            break
     
-    # Analyze properties to determine types (excluding unwanted fields)
-    property_info = {}
-    for key, value in sample_feature.items():
-        if key == 'geometry' or key in EXCLUDED_FIELDS:
+    if not title:
+        title = "Feature"
+    
+    popup_info['title'] = title
+    
+    # Add key properties for popup display
+    display_fields = {}
+    
+    # Fields to exclude from popup (in addition to EXCLUDED_FIELDS)
+    popup_excluded_fields = {
+        'claim_year', 'county_name_short', 'patients', 'icd10_code'
+    }
+    
+    for key, value in properties.items():
+        if key == 'geometry' or key in EXCLUDED_FIELDS or key in popup_excluded_fields or value is None:
             continue
             
-        prop_type = "text"
+        # Create display label
+        display_key = key.replace('_', ' ').replace('-', ' ').title()
+        
+        # Format value
         if isinstance(value, (int, float)):
-            prop_type = "number"
-        elif isinstance(value, str):
-            if any(pattern in key.lower() for pattern in ['rate', 'percentage', 'pct']):
-                prop_type = "percentage"
-            elif any(pattern in key.lower() for pattern in ['cost', 'price', 'amount', 'revenue']):
-                prop_type = "currency"
-            elif any(pattern in key.lower() for pattern in ['date', 'time', 'year']):
-                prop_type = "date"
+            if key.lower() in ['claims', 'tot_pop', 'tot_male', 'tot_female']:
+                display_value = f"{value:,}"  # Add commas for large numbers
+            else:
+                display_value = str(value)
+        else:
+            display_value = str(value)
         
-        property_info[key] = {
-            'type': prop_type,
-            'label': key.replace('_', ' ').replace('-', ' ').title(),
+        display_fields[display_key] = display_value
+    
+    popup_info['fields'] = display_fields
+    
+    return popup_info
+
+def create_detail_info(properties: Dict[str, Any], detail_info: Dict[str, Any] = None) -> Dict[str, Any]:
+    """Create detail info with enhanced descriptions"""
+    detail = {}
+    
+    for key, value in properties.items():
+        if key == 'geometry' or key in EXCLUDED_FIELDS or value is None:
+            continue
+        
+        # Default display information
+        display_key = key.replace('_', ' ').replace('-', ' ').title()
+        description = None
+        
+        # Try to get enhanced info from detail_info
+        if detail_info and 'fields' in detail_info:
+            field_detail = detail_info['fields'].get(key, {})
+            if isinstance(field_detail, dict):
+                display_key = field_detail.get('display_name', display_key)
+                description = field_detail.get('description')
+        
+        detail[key] = {
+            'label': display_key,
+            'value': value,
+            'description': description
         }
-
-    # Generate popup fields with enhanced labels from detail_info
-    popup_fields = []
-    title_fields = ['name', 'title', 'county', 'county_name_short', 'ctyname', 'state', 'state_abbr', 'stname']
     
-    for i, (key, info) in enumerate(property_info.items()):
-        # Check if detail_info has enhanced information for this field
-        enhanced_label = info['label']
-        enhanced_description = None
-        
-        if detail_info:
-            field_detail = detail_info.get('fields', {}).get(key, {})
-            if isinstance(field_detail, dict):
-                enhanced_label = field_detail.get('display_name', enhanced_label)
-                enhanced_description = field_detail.get('description')
-        
-        popup_fields.append({
-            "key": key,
-            "label": enhanced_label,
-            "type": info['type'],
-            "order": i,
-            "show_in_title": key.lower() in title_fields,
-            "description": enhanced_description
-        })
-    
-    # Generate detail fields with smart grouping and detail_info enhancement
-    detail_fields = []
-    for i, (key, info) in enumerate(property_info.items()):
-        # Smart grouping
-        group = "general"
-        if any(term in key.lower() for term in ['pop', 'age', 'male', 'female', 'demographic']):
-            group = "demographics"
-        elif any(term in key.lower() for term in ['claim', 'patient', 'icd', 'disease', 'medical', 'cancer']):
-            group = "medical"
-        elif any(term in key.lower() for term in ['county', 'state', 'city', 'location', 'fips']):
-            group = "location"
-        
-        # Enhanced field info from detail_info
-        enhanced_label = info['label']
-        enhanced_description = None
-        
-        if detail_info:
-            field_detail = detail_info.get('fields', {}).get(key, {})
-            if isinstance(field_detail, dict):
-                enhanced_label = field_detail.get('display_name', enhanced_label)
-                enhanced_description = field_detail.get('description')
-        
-        detail_fields.append({
-            "key": key,
-            "label": enhanced_label,
-            "type": info['type'],
-            "group": group,
-            "order": i,
-            "show_chart": info['type'] == "number",
-            "description": enhanced_description
-        })
-
-    # Enhanced legend with detail_info
-    legend_config = {
-        "type": "categorical",
-        "title": layer_list.name,
-        "items": [{"color": "#3B82F6", "label": layer_list.name}],
-        "position": "bottom-right",
-        "show_null_values": True
-    }
-    
-    # Check if detail_info has choropleth configuration
-    if detail_info and 'choropleth' in detail_info:
-        choropleth_info = detail_info['choropleth']
-        if isinstance(choropleth_info, dict):
-            legend_config.update({
-                "type": "choropleth",
-                "field": choropleth_info.get('field'),
-                "color_scheme": choropleth_info.get('color_scheme', 'Blues'),
-                "breaks": choropleth_info.get('breaks', [])
-            })
-
-    # Enhanced styling with detail_info
-    styling_config = {
-        "fill_color": "#3B82F6",
-        "fill_opacity": 0.6,
-        "stroke_color": "#FFFFFF",
-        "stroke_width": 1.5,
-        "stroke_opacity": 0.9
-    }
-    
-    if detail_info and 'styling' in detail_info:
-        styling_info = detail_info['styling']
-        if isinstance(styling_info, dict):
-            styling_config.update(styling_info)
-
-    return {
-        "popup": {
-            "title_fields": title_fields,
-            "fields": popup_fields,
-            "max_width": 300,
-            "show_coordinates": False
-        },
-        "legend": legend_config,
-        "detail": {
-            "fields": detail_fields,
-            "groups": {
-                "general": "General Information",
-                "location": "Location Information", 
-                "demographics": "Demographics",
-                "medical": "Medical Information"
-            },
-            "show_raw_data": True,
-            "external_links": detail_info.get('external_links', []) if detail_info else []
-        },
-        "styling": styling_config
-    }
+    return detail
 
 ##############################################################################
-# GeoJSON Creation Utility - UPDATED to exclude specified fields
+# GeoJSON Creation
 ##############################################################################
 
-async def _generate_layer_geojson(layer_id: int, records: List[dict]) -> dict:
-    """Generate GeoJSON from layer data using shared thread pool for CPU-bound processing"""
+async def _generate_layer_geojson(layer_id: int, records: List[dict], merged_detail_info: Dict[str, Any] = None) -> dict:
+    """Generate GeoJSON with popup and detail info in each feature"""
 
     def process_record(record):
         properties = record.copy()
         geometry = properties.pop('geometry', None)
+        
+        # Remove detail_info from properties to avoid duplication
+        properties.pop('detail_info', None)
         
         if not geometry:
             return None
@@ -322,12 +331,16 @@ async def _generate_layer_geojson(layer_id: int, records: List[dict]) -> dict:
                 wkb_data = geometry
                 
             shapely_geom = wkb.loads(wkb_data)
-            
+
             # Filter out None values and excluded fields from properties
             filtered_properties = {
                 k: v for k, v in properties.items() 
                 if v is not None and k not in EXCLUDED_FIELDS
             }
+            
+            # Add popup and detail info to properties
+            filtered_properties['popup'] = create_popup_info(filtered_properties)
+            filtered_properties['detail'] = create_detail_info(filtered_properties, merged_detail_info)
             
             return {
                 "type": "Feature",
@@ -353,6 +366,26 @@ async def _generate_layer_geojson(layer_id: int, records: List[dict]) -> dict:
     return geojson
 
 ##############################################################################
+# Extract Detail Info from Records
+##############################################################################
+
+def extract_detail_info_from_records(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Extract and merge detail_info from records if available"""
+    detail_info_merged = {}
+    
+    for record in records:
+        detail_info = record.get('detail_info')
+        if detail_info and isinstance(detail_info, dict):
+            # Merge detail_info, preserving existing structure
+            for key, value in detail_info.items():
+                if key not in detail_info_merged:
+                    detail_info_merged[key] = value
+                elif isinstance(value, dict) and isinstance(detail_info_merged[key], dict):
+                    detail_info_merged[key].update(value)
+    
+    return detail_info_merged
+
+##############################################################################
 # Cache Key Generation
 ##############################################################################
 
@@ -360,8 +393,8 @@ def _generate_cache_key(layer_identifier: str, filters: Optional[Dict[str, Any]]
     """Generate a unique cache key based on layer identifier and filters"""
     # Convert filters to a consistent string representation
     filters_str = json.dumps(filters, sort_keys=True) if filters else ""
-    # Use enhanced prefix for the new response format
-    key_data = f"enhanced_layer_geojson_v2:{layer_identifier}:{filters_str}"
+    # Use prefix for the new response format
+    key_data = f"_layer_geojson_v1:{layer_identifier}:{filters_str}"
     return key_data
 
 ##############################################################################
@@ -385,7 +418,7 @@ async def validate_layer_access(request: LayerMapRequest, db: DBSession) -> Opti
         return None
 
 ##############################################################################
-# Dynamic Layer Data Fetcher with Detail Info - UPDATED to exclude specified fields
+# Dynamic Layer Data Fetcher
 ##############################################################################
 
 async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Dict[str, Any]]:
@@ -425,7 +458,6 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
                 'county_name_short', 'state_abbr', 'ctyname', 'stname', 'claim_year', 'year',
                 'icd10_code', 'icd10_description', 'cancer_type', 'claims', 'patients',
                 'tot_pop', 'tot_male', 'tot_female', 'name'
-                # Removed 'fips_id' and 'id' from this list
             ]
             
             for field in additional_fields:
@@ -483,11 +515,11 @@ async def fetch_layer_data(session: DBSession, layer_list: LayerList) -> List[Di
         raise HTTPException(status_code=500, detail=f"Error fetching layer data: {str(e)}")
 
 ##############################################################################
-# Main Enhanced Cache Handler - UPDATED
+# Cache Handler
 ##############################################################################
 
-async def _get_cached_enhanced_layer_geojson(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[dict, bool]:
-    """Get enhanced layer GeoJSON from Redis cache or generate it if not cached"""
+async def _get_cached_layer_geojson(layer_list: LayerList, db: DBSession, redis: RedisSession) -> Tuple[dict, bool]:
+    """Get layer GeoJSON from Redis cache or generate it if not cached"""
 
     # Convert request to filters dict for caching
     filters = {
@@ -501,14 +533,14 @@ async def _get_cached_enhanced_layer_geojson(layer_list: LayerList, db: DBSessio
         }.items() if v is not None
     }
 
-    logger.info(f"Getting enhanced layer GeoJSON for {layer_list.id}")
+    logger.info(f"Getting layer GeoJSON for {layer_list.id}")
     
     # Generate cache key using layer_id
     cache_key = _generate_cache_key(str(layer_list.id), filters)
     
-    # Check if the enhanced data is in Redis cache
+    # Check if the data is in Redis cache
     is_cache_hit = False
-    enhanced_geojson_data = None
+    geojson_data = None
 
     # Try to get from cache first
     try:
@@ -517,99 +549,79 @@ async def _get_cached_enhanced_layer_geojson(layer_list: LayerList, db: DBSessio
             try:
                 # Check if data is compressed (gzip magic number: 0x1f, 0x8b)
                 if isinstance(cached_data, bytes) and len(cached_data) >= 2 and cached_data[:2] == b'\x1f\x8b':
-                    enhanced_geojson_data = decompress_json_data(cached_data)
+                    geojson_data = decompress_json_data(cached_data)
                 elif isinstance(cached_data, bytes):
-                    enhanced_geojson_data = json.loads(cached_data.decode('utf-8'))
+                    geojson_data = json.loads(cached_data.decode('utf-8'))
                 else:
-                    enhanced_geojson_data = json.loads(cached_data)
+                    geojson_data = json.loads(cached_data)
                 
-                logger.info(f"Enhanced cache hit for layer {layer_list.id}")
+                logger.info(f"Cache hit for layer {layer_list.id}")
                 is_cache_hit = True
             except Exception as e:
                 logger.warning(f"Failed to parse cached data for layer {layer_list.id}: {e}")
         else:
-            logger.info(f"Enhanced cache miss for layer {layer_list.id}")
+            logger.info(f"Cache miss for layer {layer_list.id}")
     except asyncio.TimeoutError:
         logger.warning(f"Redis cache read timeout for layer {layer_list.id}")
     except Exception as e:
         logger.warning(f"Redis cache error: {str(e)}")
     
-    # If not in cache, generate the enhanced data
+    # If not in cache, generate the data
     if not is_cache_hit:
         try:
-            # Fetch the layer data (now includes detail_info if available)
+            # Fetch the layer data (includes detail_info if available)
             records = await fetch_layer_data(db, layer_list)
             
             if not records:
                 logger.warning(f"No data found for layer {layer_list.id}")
                 return None, False
 
+            # Generate choropleth metadata using raw values
+            choropleth_metadata = generate_choropleth_metadata(records)
+
             # Extract and merge detail_info from records
             merged_detail_info = extract_detail_info_from_records(records)
 
-            # Generate the GeoJSON (removing detail_info from individual features to avoid duplication)
-            cleaned_records = []
-            for record in records:
-                cleaned_record = {k: v for k, v in record.items() if k != 'detail_info'}
-                cleaned_records.append(cleaned_record)
-            
-            geojson_data = await _generate_layer_geojson(layer_list.id, cleaned_records)
+            # Generate the GeoJSON with popup/detail in each feature
+            geojson_result = await _generate_layer_geojson(layer_list.id, records, merged_detail_info)
 
-            # Generate enhanced display configuration using merged detail_info
-            if geojson_data['features']:
-                sample_feature = geojson_data['features'][0].get('properties', {})
-                display_config = generate_enhanced_display_config(layer_list, sample_feature, merged_detail_info)
-                logger.info(f"Generated enhanced display config for layer {layer_list.id} with detail_info")
-            else:
-                display_config = safe_get_display_config(layer_list)
-                logger.info(f"Using basic display config for layer {layer_list.id}")
-
-            # Create enhanced response structure
-            enhanced_geojson_data = {
-                "type": geojson_data["type"],
-                "features": geojson_data["features"],
+            # Create response structure with choropleth metadata
+            geojson_data = {
+                "type": geojson_result["type"],
+                "features": geojson_result["features"],
                 "metadata": {
                     "layer_id": layer_list.id,
                     "layer_name": layer_list.name,
-                    "table_name": layer_list.layer_table_name,
+                    "feature_count": len(geojson_result["features"]),
                     "cache_hit": is_cache_hit,
-                    "properties": [prop for prop in layer_list.map_properties if prop not in EXCLUDED_FIELDS],
-                    "filters": {
-                        k: v for k, v in {
-                            "l1": f"{layer_list.l1_name}: {layer_list.l1_v_label}" if layer_list.l1_v_value else None,
-                            "l2": f"{layer_list.l2_name}: {layer_list.l2_v_label}" if layer_list.l2_v_value else None,
-                            "l3": f"{layer_list.l3_name}: {layer_list.l3_v_label}" if layer_list.l3_v_value else None,
-                        }.items() if v
-                    }
-                },
-                "display": display_config,
+                    "choropleth": choropleth_metadata
+                }
             }
 
             # Store in Redis cache with compression
             try:
-                compressed_data = compress_json_data(enhanced_geojson_data)
+                compressed_data = compress_json_data(geojson_data)
                 await asyncio.wait_for(
                     redis.setex(cache_key, CACHE_TTL, compressed_data),
                     timeout=CACHE_TIMEOUT
                 )
-                logger.info(f"Cached enhanced layer data for {layer_list.id}")
+                logger.info(f"Cached layer data for {layer_list.id}")
             except Exception as e:
-                logger.warning(f"Could not cache enhanced layer data: {str(e)}")
+                logger.warning(f"Could not cache layer data: {str(e)}")
 
         except Exception as e:
-            logger.error(f"Error generating enhanced layer GeoJSON: {str(e)}", exc_info=True)
+            logger.error(f"Error generating layer GeoJSON: {str(e)}", exc_info=True)
             raise
 
-    return enhanced_geojson_data, is_cache_hit
+    return geojson_data, is_cache_hit
 
 ##############################################################################
-# Enhanced Main Handler - ROBUST ERROR HANDLING
+# Main Handler
 ##############################################################################
 
 async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSession):
     """
-    Enhanced handler for layer map data - returns GeoJSON with display configuration
-    REPLACES your existing handler function with robust error handling
+    handler for layer map data - returns GeoJSON with popup/detail in features
     """
     try:
         # Validate layer access and get the LayerList object
@@ -621,10 +633,10 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
                 detail=f"Layer '{request.layer_id}' not found or not active"
             )
 
-        # Get the enhanced GeoJSON data from cache or generate it
-        enhanced_geojson_data, is_cache_hit = await _get_cached_enhanced_layer_geojson(layer_list, session, redis)
+        # Get the GeoJSON data from cache or generate it
+        geojson_data, is_cache_hit = await _get_cached_layer_geojson(layer_list, session, redis)
 
-        if not enhanced_geojson_data:
+        if not geojson_data:
             logger.error(f"No data generated for layer {request.layer_id}")
             raise HTTPException(
                 status_code=404,
@@ -632,24 +644,22 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
             )
 
         # Update cache hit status in metadata
-        enhanced_geojson_data["metadata"]["cache_hit"] = is_cache_hit
+        geojson_data["metadata"]["cache_hit"] = is_cache_hit
 
         # Set response headers for JSON
         response_headers = {
             "Content-Type": "application/json",
             "Cache-Control": "public, max-age=3600",
             "X-Cache": "HIT" if is_cache_hit else "MISS",
-            "X-Layer-Id": str(layer_list.id),
-            "X-Enhanced": "true",  # Indicate this is enhanced response
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, OPTIONS",
             "Access-Control-Allow-Headers": "Authorization, Content-Type"
         }
 
-        # Return the enhanced GeoJSON data as JSON response
-        logger.info(f"Successfully returning enhanced data for layer {request.layer_id}")
+        # Return the GeoJSON data as JSON response
+        logger.info(f"Successfully returning data for layer {request.layer_id}")
         return Response(
-            content=json.dumps(enhanced_geojson_data, default=str),  # default=str handles datetime
+            content=json.dumps(geojson_data, default=str),
             media_type="application/json",
             headers=response_headers
         )
@@ -688,7 +698,7 @@ async def handler(request: LayerMapRequest, session: DBSession, redis: RedisSess
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    # Test enhanced functionality
-    test_request = LayerMapRequest(layer_id=889)
+    # Test functionality
+    test_request = LayerMapRequest(layer_id=891)
     result = test_handler(handler, test_request, stage='dev')
-    print("Enhanced result:", result)
+    print("result:", result)
