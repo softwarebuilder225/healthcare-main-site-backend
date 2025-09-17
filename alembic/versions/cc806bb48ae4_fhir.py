@@ -34,7 +34,6 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('mrn', sa.String(), nullable=True),
@@ -51,13 +50,15 @@ def upgrade() -> None:
         sa.Column('communication', postgresql.JSONB, nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_patient'),
+        sa.UniqueConstraint('org_id', 'ehr', 'source_id', name='uq_fhir_patient'),
         ],
         schema='fhir'
     )
@@ -69,7 +70,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('period_start', sa.DateTime(timezone=True), nullable=True),
@@ -80,13 +81,16 @@ def upgrade() -> None:
         sa.Column('iso_country_code', sa.String()),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_patient_address'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_patient_address'),
         ],
         schema='fhir'
     )
@@ -97,7 +101,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('created', sa.DateTime(timezone=True), nullable=True),
@@ -110,13 +114,16 @@ def upgrade() -> None:
         sa.Column('status', sa.String(), nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_care_plan'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_care_plan'),
         ],
         schema='fhir'
     )
@@ -128,7 +135,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('code_coding', postgresql.JSONB, nullable=True),
@@ -142,13 +149,16 @@ def upgrade() -> None:
         sa.Column('onset_date_time', sa.DateTime(timezone=True), nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_condition'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_condition'),
         ],
         schema='fhir'
     )
@@ -159,7 +169,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('result', postgresql.JSONB, nullable=True),
@@ -173,14 +183,16 @@ def upgrade() -> None:
         sa.Column('status', sa.String(), nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_diagnostic_report'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_diagnostic_report'),
         ],
         schema='fhir'
     )
@@ -191,7 +203,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('date', sa.DateTime(timezone=True), nullable=True),
@@ -208,14 +220,16 @@ def upgrade() -> None:
         sa.Column('category', postgresql.JSONB, nullable=True),
         sa.Column('status', sa.String(), nullable=True),
 
-        sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
-        ],
+        sa.Column('other_info', postgresql.JSONB, nullable=True),     
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),   ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_document_reference'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_document_reference'),
         ],
         schema='fhir'
     )
@@ -226,19 +240,21 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('code_coding', postgresql.JSONB, nullable=True),
 
-        sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
-        ],
+        sa.Column('other_info', postgresql.JSONB, nullable=True),      
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),  ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_medication'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_medication'),
         ],
         schema='fhir'
     )
@@ -249,7 +265,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('requester_reference', sa.String(), nullable=True),
@@ -263,14 +279,16 @@ def upgrade() -> None:
         sa.Column('intent', sa.String(), nullable=True),
         sa.Column('status', sa.String(), nullable=True),
 
-        sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
-        ],
+        sa.Column('other_info', postgresql.JSONB, nullable=True),      
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),  ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_medication_request'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_medication_request'),
         ],
         schema='fhir'
     )
@@ -281,7 +299,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('medication', sa.String(), nullable=True),
@@ -290,13 +308,16 @@ def upgrade() -> None:
         sa.Column('occurrence_date_time', sa.DateTime(timezone=True), nullable=True),
 
         sa.Column('other_info', JSONB(), nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_medication_administration'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_medication_administration'),
         ],
         schema='fhir'
     )    
@@ -307,7 +328,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('component', postgresql.JSONB, nullable=True),
@@ -325,13 +346,16 @@ def upgrade() -> None:
         sa.Column('value_codeable_concept_coding', postgresql.JSONB, nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_observation_vs'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_observation_vs'),
         ],
         schema='fhir'
     )
@@ -342,7 +366,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('component', postgresql.JSONB, nullable=True),
@@ -361,13 +385,16 @@ def upgrade() -> None:
         sa.Column('value_codeable_concept_coding', postgresql.JSONB, nullable=True),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_observation_lb'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_observation_lb'),
         ],
         schema='fhir'
     )    
@@ -379,7 +406,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger()),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger()),
+        sa.Column('fhir_patient_id', sa.BigInteger()),
         sa.Column('internal_id', sa.Integer(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=True),
 
@@ -389,13 +416,16 @@ def upgrade() -> None:
         sa.Column('clinical_notes_text_hash', sa.String()),
 
         sa.Column('other_info', postgresql.JSONB, nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'internal_id', name='uq_fhir_patient_notes'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'internal_id', name='uq_fhir_patient_notes'),
         ],
         schema='fhir'
     )
@@ -407,7 +437,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('status', sa.String(), nullable=True),
@@ -419,13 +449,16 @@ def upgrade() -> None:
         sa.Column('based_on', JSONB(), nullable=False, server_default='{}'),
 
         sa.Column('other_info', JSONB(), nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=func.now(), nullable=True),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_patient_procedure'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_patient_procedure'),
         ],
         schema='fhir'
     )
@@ -436,7 +469,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('ehr', sa.String(), nullable=False),
-        sa.Column('volunteer_id', sa.BigInteger(), nullable=False),
+        sa.Column('fhir_patient_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id', sa.String(), nullable=False),
 
         sa.Column('clinical_status_coding', postgresql.JSONB(), nullable=True),
@@ -452,14 +485,17 @@ def upgrade() -> None:
         sa.Column('onset_date_time', sa.DateTime(timezone=True), nullable=True),
         sa.Column('last_occurrence_date', sa.DateTime(timezone=True), nullable=True),
 
-        sa.Column('other_info', postgresql.JSONB(), nullable=True),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.text('now()'), nullable=True),
+        sa.Column('other_info', postgresql.JSONB(), nullable=True),    
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
         ],
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'ehr', 'volunteer_id', 'source_id', name='uq_fhir_allergy_intolerance'),
+        sa.ForeignKeyConstraint(['fhir_patient_id'], ['fhir.fhir_patient.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('org_id', 'ehr', 'fhir_patient_id', 'source_id', name='uq_fhir_allergy_intolerance'),
         ],
         schema='fhir'
     )
