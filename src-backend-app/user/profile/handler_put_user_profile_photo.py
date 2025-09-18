@@ -4,6 +4,7 @@ import io
 from datetime import datetime
 from typing import Optional, List
 from fastapi import HTTPException, status, UploadFile
+from pydantic import BaseModel, Field
 from PIL import Image, ImageOps
 import boto3
 from botocore.exceptions import ClientError
@@ -21,6 +22,12 @@ logger = logging.getLogger(__name__)
 
 # Get application settings
 settings = get_settings()
+
+# Define request model
+class UserProfilePhotoForm(BaseModel):
+    """User profile photo upload request model"""
+    user_id: Optional[int] = Field(None, description="User ID - Added by system from authentication context")
+    file: UploadFile
 
 # Initialize S3 client
 s3_client = boto3.client('s3')
@@ -103,7 +110,7 @@ def list_user_profile_objects(user_id: int) -> List[str]:
     """List all existing profile photo objects for a user"""
     try:
         bucket = settings.DATASTORE_BUCKET
-        prefix = f"authenticated/user_profile/{user_id}/"
+        prefix = settings.get_authenticated_s3_key(f"user_profile/{user_id}/")
         
         logger.info(f"Listing objects in bucket={bucket}, prefix={prefix}")
         
@@ -164,11 +171,14 @@ def delete_s3_objects(object_keys: List[str]) -> None:
     except Exception as e:
         logger.error(f"Unexpected error deleting S3 objects: {str(e)}")
 
-async def handler(user_id: int, file: UploadFile, db: DBSession):
+async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
     """
     Upload and process user profile photo
     """
     try:
+        user_id = photo_data.user_id
+        file = photo_data.file
+        
         # Validate user exists
         user_query = select(User).where(User.id == user_id)
         result = await db.execute(user_query)
@@ -186,60 +196,45 @@ async def handler(user_id: int, file: UploadFile, db: DBSession):
         # Read file data
         file_data = await file.read()
         
-        # List existing profile photos for cleanup later
+        # Clear ALL existing profile photos for this user before uploading new ones
         existing_objects = list_user_profile_objects(user_id)
+        if existing_objects:
+            logger.info(f"Clearing {len(existing_objects)} existing profile photos for user {user_id}")
+            delete_s3_objects(existing_objects)
         
         # Generate unique filename base
         random_key = str(uuid.uuid4())
-        base_key = f"authenticated/user_profile/{user_id}/{random_key}"
         
-        # Process and upload images
+        # Process and upload images using loop to avoid repetition
         uploaded_urls = {}
         
-        # Process original (high-res but limited)
-        original_data = process_image(file_data, settings.PROFILE_ORIGINAL_MAX_SIZE, quality=90)
-        original_key = f"{base_key}/profile_original.webp"
+        # Define image variants to process
+        image_variants = [
+            ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
+            ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
+            ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
+        ]
         
-        if upload_to_s3(original_data, original_key):
-            uploaded_urls["original"] = f"{settings.DATASTORE_CLOUDFRONT}/{original_key}"
-            logger.info(f"Uploaded original image: {uploaded_urls['original']}")
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to upload original image"
-            )
-        
-        # Process thumbnail (use small size for thumbnail)
-        thumbnail_data = process_image(file_data, settings.PROFILE_THUMBNAIL_SIZES["small"], quality=80)
-        thumbnail_key = f"{base_key}/profile_thumbnail.webp"
-        
-        if upload_to_s3(thumbnail_data, thumbnail_key):
-            uploaded_urls["thumbnail"] = f"{settings.DATASTORE_CLOUDFRONT}/{thumbnail_key}"
-            logger.info(f"Uploaded thumbnail image: {uploaded_urls['thumbnail']}")
-        else:
-            # Clean up uploaded original
-            delete_s3_objects([original_key])
+        for variant_name, size, quality in image_variants:
+            # Process image
+            processed_data = process_image(file_data, size, quality=quality)
             
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to upload thumbnail image"
-            )
-        
-        # Process medium size
-        medium_data = process_image(file_data, settings.PROFILE_THUMBNAIL_SIZES["medium"], quality=80)
-        medium_key = f"{base_key}/profile_medium.webp"
-        
-        if upload_to_s3(medium_data, medium_key):
-            uploaded_urls["medium"] = f"{settings.DATASTORE_CLOUDFRONT}/{medium_key}"
-            logger.info(f"Uploaded medium image: {uploaded_urls['medium']}")
-        else:
-            # Clean up uploaded files
-            delete_s3_objects([original_key, thumbnail_key])
+            # Generate S3 key and CloudFront path
+            cloudfront_path = f"user_profile/{user_id}/{random_key}/profile_{variant_name}.webp"
+            s3_key = settings.get_authenticated_s3_key(cloudfront_path)
             
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to upload medium image"
-            )
+            # Upload to S3
+            if not upload_to_s3(processed_data, s3_key):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Failed to upload {variant_name} image"
+                )
+            
+            # Generate CloudFront URL
+            uploaded_urls[variant_name] = settings.get_authenticated_datastore_url(cloudfront_path)
+            logger.info(f"Uploaded {variant_name} image: {uploaded_urls[variant_name]}")
+        
+        logger.info(f"Successfully uploaded all profile images for user {user_id}")
         
         # Update User table with photo URLs
         photo_data = {
@@ -258,13 +253,6 @@ async def handler(user_id: int, file: UploadFile, db: DBSession):
         
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
-        
-        # Clean up old photos after successful database update
-        if existing_objects:
-            logger.info(f"Cleaning up {len(existing_objects)} old profile photos")
-            delete_s3_objects(existing_objects)
-        else:
-            logger.info("No old profile photos to clean up")
         
         # Return success response
         return StandardResponse(
@@ -296,53 +284,46 @@ async def handler(user_id: int, file: UploadFile, db: DBSession):
         )
 
 if __name__ == "__main__":
-    import asyncio
-    import sys
-    from io import BytesIO
     from common.utils.utils_test import test_handler
     
-    # Mock UploadFile class for testing
-    class MockUploadFile:
-        def __init__(self, file_path: str):
-            with open(file_path, 'rb') as f:
-                self.file_content = f.read()
-            self.filename = file_path.split('/')[-1]
-            self.file = BytesIO(self.file_content)
-            self.content_type = "image/jpeg"
-        
-        async def read(self):
-            return self.file_content
+    # Create a simple mock file that inherits from UploadFile
+    from fastapi import UploadFile as FastAPIUploadFile
+    from io import BytesIO
+    from PIL import Image
     
-    # Test function
-    async def test_upload():
-        from common.utils.utils_test import get_test_db
+    class MockUploadFile(FastAPIUploadFile):
+        def __init__(self, filename: str = "test.jpg"):
+            # Create a valid test image programmatically
+            test_image = Image.new('RGB', (100, 100), color='red')
+            
+            # Save to BytesIO as JPEG
+            image_buffer = BytesIO()
+            test_image.save(image_buffer, format='JPEG', quality=90)
+            image_bytes = image_buffer.getvalue()
+            
+            # Reset buffer position
+            image_buffer.seek(0)
+            
+            # Initialize with proper parameters
+            super().__init__(
+                file=image_buffer,
+                filename=filename,
+                headers={"content-type": "image/jpeg"}
+            )
+            self._content = image_bytes
         
-        # You need to provide a path to an image file on your Mac
-        image_path = input("Enter the path to an image file (e.g., /Users/yourusername/Desktop/photo.jpg): ")
-        
-        try:
-            # Create mock UploadFile
-            mock_file = MockUploadFile(image_path)
-            
-            # Test user ID (you can change this to test with different users)
-            test_user_id = int(input("Enter user ID to test (e.g., 1): ") or "1")
-            
-            print(f"Testing upload for user_id: {test_user_id}")
-            print(f"File: {mock_file.filename}")
-            print(f"File size: {len(mock_file.file_content)} bytes")
-            
-            # Get test database session
-            async with get_test_db() as db:
-                result = await handler(test_user_id, mock_file, db)
-                print("\n✅ Upload successful!")
-                print(f"Result: {result}")
-                
-        except FileNotFoundError:
-            print(f"❌ File not found: {image_path}")
-        except Exception as e:
-            print(f"❌ Error: {str(e)}")
+        async def read(self) -> bytes:
+            return self._content
     
-    # Run test
+    # Create test form data
+    mock_file = MockUploadFile("test.jpg")
+    
+    photo_form = UserProfilePhotoForm(
+        user_id=1,  # Test user ID
+        file=mock_file
+    )
+    
     print("🧪 Testing User Profile Photo Upload Handler")
     print("=" * 50)
-    asyncio.run(test_upload())
+    result = test_handler(handler, photo_form, stage='dev')
+    print(result)
