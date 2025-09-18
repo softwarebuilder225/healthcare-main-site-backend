@@ -206,7 +206,7 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         random_key = str(uuid.uuid4())
         
         # Process and upload images using loop to avoid repetition
-        uploaded_urls = {}
+        uploaded_keys = {}
         
         # Define image variants to process
         image_variants = [
@@ -230,20 +230,20 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
                     detail=f"Failed to upload {variant_name} image"
                 )
             
-            # Generate CloudFront URL
-            uploaded_urls[variant_name] = settings.get_authenticated_datastore_url(cloudfront_path)
-            logger.info(f"Uploaded {variant_name} image: {uploaded_urls[variant_name]}")
+            # Store S3 key (without the authenticated/ prefix for storage)
+            uploaded_keys[variant_name] = cloudfront_path
+            logger.info(f"Uploaded {variant_name} image with key: {cloudfront_path}")
         
         logger.info(f"Successfully uploaded all profile images for user {user_id}")
         
-        # Update User table with photo URLs
+        # Update User table with S3 keys (stored in existing URL columns)
         photo_data = {
-            "profile_photo_original_url": uploaded_urls["original"],
-            "profile_photo_thumbnail_url": uploaded_urls["thumbnail"],
-            "profile_photo_medium_url": uploaded_urls["medium"],
+            "profile_photo_original_url": uploaded_keys["original"],
+            "profile_photo_thumbnail_url": uploaded_keys["thumbnail"],
+            "profile_photo_medium_url": uploaded_keys["medium"],
         }
         
-        logger.info(f"Updating user {user_id} with new photo URLs: {photo_data}")
+        logger.info(f"Updating user {user_id} with new photo keys: {photo_data}")
         
         await db.execute(
             update(User)
@@ -254,15 +254,15 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
         
-        # Return success response
+        # Return success response with dynamically generated URLs
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Profile photo uploaded successfully",
             data={
                 "user_id": user_id,
-                "profile_photo_original_url": uploaded_urls["original"],
-                "profile_photo_thumbnail_url": uploaded_urls["thumbnail"],
-                "profile_photo_medium_url": uploaded_urls["medium"],
+                "profile_photo_original_url": settings.s3_key_to_datastore_url(uploaded_keys["original"]),
+                "profile_photo_thumbnail_url": settings.s3_key_to_datastore_url(uploaded_keys["thumbnail"]),
+                "profile_photo_medium_url": settings.s3_key_to_datastore_url(uploaded_keys["medium"]),
             }
         )
         
