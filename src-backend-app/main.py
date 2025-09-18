@@ -25,7 +25,7 @@ from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
 from common.utils.config_settings       import get_settings
 from common.auth.config                 import get_auto_refresh_config, is_auto_refresh_enabled
-from common.security                    import SecurityHeadersMiddleware, SecurityHeadersConfig, add_clear_site_data_header
+from common.security                    import SecurityHeadersMiddleware, SecurityHeadersConfig, get_security_headers_for_cors
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -135,6 +135,9 @@ else:
     cors_max_age = 7200   # 2 hours for tighter security
     cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
 
+# Get security headers that should be exposed based on current environment
+security_headers_for_cors = get_security_headers_for_cors(environment=settings.STAGE)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,  # Environment-specific allowed origins
@@ -170,6 +173,7 @@ app.add_middleware(
         "X-Frame-Options"
     ],
     expose_headers=[
+        # Application-specific headers
         "Set-Cookie",
         "X-Token-Refreshed",     # Allow frontend to detect token refresh
         "X-Token-Expires-In",    # Token expiration info
@@ -182,15 +186,13 @@ app.add_middleware(
         "ETag",
         "Last-Modified",
         "Cache-Control",
-        "Expires",
-        # Security headers for debugging
-        "X-Content-Type-Options",
-        "X-Frame-Options",
-        "X-XSS-Protection"
-    ],
+        "Expires"
+        # Security headers are automatically added below
+    ] + security_headers_for_cors,  # Dynamically include enabled security headers
     max_age=cors_max_age,                # Environment-specific cache duration
 )
 logger.info(f"CORS middleware configured for {settings.STAGE} environment with {len(settings.CORS_ORIGINS)} allowed origins")
+logger.info(f"Security headers exposed via CORS: {', '.join(security_headers_for_cors)}")
 
 # ------------------------------------
 # INCLUDE ALL ROUTERS HERE
