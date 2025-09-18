@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, Request, Query
+from fastapi import APIRouter, Depends, Request, Query, UploadFile, File
 from typing import Annotated, Optional, List
 
 from common.db.dependencies import DBSession
@@ -8,6 +8,8 @@ from common.auth.dependencies import CurrentUserContext, extract_session_info_fr
 # Import handlers
 from user.profile.handler_get_user_profile          import handler as get_profile_handler
 from user.profile.handler_put_user_profile          import handler as put_profile_handler, UserProfileContactForm
+from user.profile.handler_put_user_profile_photo    import handler as put_profile_photo_handler, UserProfilePhotoForm
+from user.profile.handler_delete_user_profile_photo import handler as delete_profile_photo_handler
 from user.save_sites.handler_get_saved_sites        import handler as get_saved_sites_handler, GetSavedSiteForm
 from user.save_sites.handler_put_saved_sites        import handler as put_saved_sites_handler, SaveSiteForm
 from user.data_deletion.handler_user_data_deletion  import handler as data_deletion_handler, UserDataDeletionForm
@@ -21,9 +23,6 @@ logger = logging.getLogger(__name__)
 
 # Create router
 user_router = APIRouter()
-
-# OLD type alias - REMOVED
-# UserID = Annotated[int, Depends(get_current_user_id)]
 
 # --------------------------------------
 # User Profile - Update and Get
@@ -40,7 +39,35 @@ async def update_profile(profile_data: UserProfileContactForm,
 async def get_profile(user_context: CurrentUserContext, db: DBSession):
     user_id = user_context["user_id"]
     return await get_profile_handler(user_id, db)
- 
+
+# --------------------------------------
+# User Profile Photos - Upload, Delete
+# --------------------------------------
+@user_router.put("/profile/photo")
+async def upload_profile_photo(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    file: UploadFile = File(...)
+):
+    """Upload user profile photo"""
+    user_id = user_context["user_id"]
+    
+    # Create form data following the consistent pattern
+    photo_data = UserProfilePhotoForm(
+        user_id=user_id,
+        file=file
+    )
+    
+    return await put_profile_photo_handler(photo_data, db)
+
+@user_router.delete("/profile/photo")
+async def delete_profile_photo(
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """Delete user profile photo"""
+    user_id = user_context["user_id"]
+    return await delete_profile_photo_handler(user_id, db)
 
 # --------------------------------------
 # Saved Sites - Update and Get
@@ -52,7 +79,6 @@ async def update_saved_sites(site_data: SaveSiteForm,
     user_id = user_context["user_id"]
     site_data.user_id = user_id
     return await put_saved_sites_handler(site_data, db)
-
 
 @user_router.get("/saved-sites")
 async def get_saved_sites(
@@ -131,7 +157,6 @@ async def get_saved_sites(
     
     return await get_saved_sites_handler(form, db)
 
-
 # --------------------------------------
 # Organizations - Active Organization
 # --------------------------------------
@@ -185,7 +210,6 @@ async def get_user_organizations(
     )
     
     return await get_user_orgs_handler(form, db)
-
 
 # --------------------------------------
 # Data Deletion - Request

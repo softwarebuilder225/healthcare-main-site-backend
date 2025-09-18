@@ -1,8 +1,9 @@
 import logging
 from contextlib                 import asynccontextmanager
-from fastapi                    import FastAPI
+from fastapi                    import FastAPI, Request, Response
 from fastapi.middleware.cors    import CORSMiddleware
 from fastapi.middleware.gzip    import GZipMiddleware
+from starlette.middleware.base  import BaseHTTPMiddleware
 
 # Import routers
 from auth.auth_routes                   import auth_router
@@ -16,6 +17,7 @@ from pipelines.pipeline_routes          import pipelines_router
 from layers.layer_routes                import layer_router
 from manage.manage_routes               import manage_router
 from manage_sites.manage_sites_routes   import manage_sites_router
+from media.authenticated_media_routes   import authenticated_media_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -23,10 +25,13 @@ from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
 from common.utils.config_settings       import get_settings
 from common.auth.config                 import get_auto_refresh_config, is_auto_refresh_enabled
+from common.security                    import SecurityHeadersMiddleware, SecurityHeadersConfig, add_clear_site_data_header
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
 
 # Get application settings
 settings = get_settings()
@@ -95,6 +100,16 @@ app.add_middleware(
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
 
+# Add Security Headers middleware for comprehensive security protection
+# Get environment-specific configuration
+if settings.STAGE == "dev":
+    security_config = SecurityHeadersConfig.get_development_config()
+else:  # Both stg and prd use the same strict configuration to avoid production surprises
+    security_config = SecurityHeadersConfig.get_strict_config()
+
+app.add_middleware(SecurityHeadersMiddleware, **security_config)
+logger.info(f"Comprehensive security headers middleware enabled for {settings.STAGE} environment")
+
 # Add Auto Token Refresh Middleware - should be added early in the middleware stack
 # Only add if auto refresh is enabled
 if is_auto_refresh_enabled():
@@ -109,13 +124,24 @@ if is_auto_refresh_enabled():
 else:
     logger.info("Auto token refresh middleware disabled")
 
-# Add CORS middleware with environment-specific origins
+# Add CORS middleware with enhanced security configuration
+# CORS configuration varies by environment for security
+if settings.STAGE == "dev":
+    # Development: More permissive for local development
+    cors_max_age = 86400  # 24 hours for dev convenience
+    cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"]
+else:
+    # Staging/Production: More restrictive
+    cors_max_age = 7200   # 2 hours for tighter security
+    cors_methods = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,  # Environment-specific allowed origins
     allow_credentials=True,               # Required for cookie-based auth
-    allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+    allow_methods=cors_methods,
     allow_headers=[
+        # Core authentication and content headers
         "Authorization", 
         "Content-Type", 
         "Accept", 
@@ -123,32 +149,64 @@ app.add_middleware(
         "User-Agent",
         "X-Requested-With",
         "X-CSRF-Token",
-        # Add headers for real client forwarding
+        # Security headers for VAPT compliance
         "X-Forwarded-For",
         "X-Real-IP", 
         "X-Client-IP",
         "X-Forwarded-Proto",
         "X-Forwarded-Host",
-        "X-User-Agent"
+        "X-User-Agent",
+        # Custom context headers for media access (CloudFront compatible)
+        "X-Org-Context",
+        "X-User-Context",
+        # Cache validation and control headers
+        "If-None-Match",
+        "If-Modified-Since",
+        "Cache-Control",
+        "Pragma",
+        # Additional security headers
+        "DNT",
+        "X-Content-Type-Options",
+        "X-Frame-Options"
     ],
-    expose_headers=["Set-Cookie"],        # Allow frontend to see cookies
-    max_age=600,                         # Cache preflight requests for 10 minutes
+    expose_headers=[
+        "Set-Cookie",
+        "X-Token-Refreshed",     # Allow frontend to detect token refresh
+        "X-Token-Expires-In",    # Token expiration info
+        "X-RateLimit-Remaining", # Rate limiting info (if implemented)
+        "X-RateLimit-Reset",     # Rate limiting reset time
+        # Custom context headers for debugging/monitoring
+        "X-Org-Context",
+        "X-User-Context",
+        # Cache-related headers
+        "ETag",
+        "Last-Modified",
+        "Cache-Control",
+        "Expires",
+        # Security headers for debugging
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "X-XSS-Protection"
+    ],
+    max_age=cors_max_age,                # Environment-specific cache duration
 )
+logger.info(f"CORS middleware configured for {settings.STAGE} environment with {len(settings.CORS_ORIGINS)} allowed origins")
 
 # ------------------------------------
 # INCLUDE ALL ROUTERS HERE
 # ------------------------------------
-app.include_router(auth_router          , prefix="/auth"            , tags=["authentication"])
-app.include_router(user_router          , prefix="/user"            , tags=["user"])
-app.include_router(sites_router         , prefix="/site"            , tags=["site"])
-app.include_router(general_router       , prefix="/general"         , tags=["general"])
-app.include_router(org_router           , prefix="/organization"    , tags=["organization"])
-app.include_router(curation_router      , prefix="/curation"        , tags=["curation"])
-app.include_router(trial_finder_router  , prefix="/trial_finder"    , tags=["trial_finder"])
-app.include_router(pipelines_router    , prefix="/pipelines"       , tags=["pipeline", "stage"])
-app.include_router(layer_router         , prefix="/layers"          , tags=["layers"])
-app.include_router(manage_router        , prefix="/manage"          , tags=["manage"])
-app.include_router(manage_sites_router  , prefix="/manage-sites"    , tags=["manage", "site"])
+app.include_router(auth_router                  , prefix="/auth"            , tags=["authentication"])
+app.include_router(user_router                  , prefix="/user"            , tags=["user"])
+app.include_router(sites_router                 , prefix="/site"            , tags=["site"])
+app.include_router(general_router               , prefix="/general"         , tags=["general"])
+app.include_router(org_router                   , prefix="/organization"    , tags=["organization"])
+app.include_router(curation_router              , prefix="/curation"        , tags=["curation"])
+app.include_router(trial_finder_router          , prefix="/trial_finder"    , tags=["trial_finder"])
+app.include_router(pipelines_router             , prefix="/pipelines"       , tags=["pipeline", "stage"])
+app.include_router(layer_router                 , prefix="/layers"          , tags=["layers"])
+app.include_router(manage_router                , prefix="/manage"          , tags=["manage"])
+app.include_router(manage_sites_router          , prefix="/manage-sites"    , tags=["manage", "site"])
+app.include_router(authenticated_media_router   , prefix="/media"           , tags=["authenticated-media"])
 
 # Root endpoint
 @app.get("/")
