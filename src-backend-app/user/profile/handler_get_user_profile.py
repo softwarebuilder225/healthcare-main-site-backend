@@ -6,9 +6,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+# Get application settings
+settings = get_settings()
 
 
 async def handler(user_id: int, db: DBSession):
@@ -38,13 +42,23 @@ async def handler(user_id: int, db: DBSession):
         profile = profile_result.scalars().first()
         contact = contact_result.scalars().first()
         
-        # Build response data
+        # Build response data with dynamically generated URLs from stored S3 keys
         response_data = {
-            "user_id"                       : user_id,
-            "name"                          : user.name,
-            "profile_photo_original_url"    : user.profile_photo_original_url,
-            "profile_photo_thumbnail_url"   : user.profile_photo_thumbnail_url,
-            "profile_photo_medium_url"      : user.profile_photo_medium_url,
+            "user_id": user_id,
+            "name": user.name,
+            # Generate URLs dynamically from stored S3 keys (in URL columns)
+            "profile_photo_original_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_original_url) 
+                if user.profile_photo_original_url else None
+            ),
+            "profile_photo_thumbnail_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                if user.profile_photo_thumbnail_url else None
+            ),
+            "profile_photo_medium_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
+                if user.profile_photo_medium_url else None
+            ),
         }
         
         if profile:

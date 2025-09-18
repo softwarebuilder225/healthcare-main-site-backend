@@ -25,7 +25,7 @@ def list_user_profile_objects(user_id: int) -> List[str]:
     """List all existing profile photo objects for a user"""
     try:
         bucket = settings.DATASTORE_BUCKET
-        prefix = f"authenticated/user_profile/{user_id}/"
+        prefix = settings.get_authenticated_s3_key(f"user_profile/{user_id}/")
         
         logger.info(f"Listing objects in bucket={bucket}, prefix={prefix}")
         
@@ -103,7 +103,7 @@ async def handler(user_id: int, db: DBSession):
                 data={"user_id": user_id, "error": "USER_NOT_FOUND"}
             )
         
-        # Check if user currently has any photos in database
+        # Check if user currently has any photos in database (now storing S3 keys)
         has_photos = any([
             user.profile_photo_original_url,
             user.profile_photo_thumbnail_url,
@@ -121,7 +121,7 @@ async def handler(user_id: int, db: DBSession):
                 data={"user_id": user_id, "deleted_objects_count": 0}
             )
         
-        # Update database first to clear photo URLs
+        # Update database first to clear photo keys (stored in URL columns)
         photo_data = {
             "profile_photo_original_url": None,
             "profile_photo_thumbnail_url": None,
@@ -135,7 +135,7 @@ async def handler(user_id: int, db: DBSession):
         )
         
         await db.commit()
-        logger.info(f"Successfully cleared photo URLs from database for user {user_id}")
+        logger.info(f"Successfully cleared photo keys from database for user {user_id}")
         
         # Delete all profile photo objects from S3
         if existing_objects:
