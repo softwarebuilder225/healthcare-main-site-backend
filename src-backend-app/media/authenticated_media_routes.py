@@ -9,18 +9,18 @@ Features:
 - JWT-based authentication and authorization  
 - Path validation and security checks
 - Consistent error handling
-- Cache headers optimized for CloudFront
+- Cache headers optimized for CloudFront with efficient sharing
 - Support for authenticated, org, and private access levels
 
-Access Levels:
-- /media/authenticated/* - Any logged-in user can access any authenticated content (2h cache)
-- /media/org/* - Organization members only (1h cache) 
-- /media/private/* - Owner-only access with strict validation (15min cache)
+Access Levels & Cache Sharing:
+- /media/authenticated/* - Any logged-in user can access; cache shared among all authenticated users (2h cache)
+- /media/org/* - Organization members only; cache shared within same org (1h cache) 
+- /media/private/* - Owner-only access; separate cache per user (15min cache)
 
-CloudFront Routing:
-- Authenticated content: Open to all logged-in users (including all user profile photos)
-- Org content: Restricted to organization members
-- Private content: Restricted to resource owner only
+CloudFront Caching Strategy:
+- Authenticated content: Shared cache for all authenticated users (high efficiency)
+- Org content: Shared cache per organization (org-level efficiency)
+- Private content: User-specific cache (maximum security)
 """
 
 import logging
@@ -157,7 +157,7 @@ def create_cache_headers(access_level: str = "authenticated") -> dict:
         "Cache-Control": cache_control,
         "Expires": expires.strftime("%a, %d %b %Y %H:%M:%S GMT"),
         "ETag": f'"{access_level}-{int(datetime.now(timezone.utc).timestamp())}"',
-        "Vary": "Authorization, Cookie, X-User-Context, X-Org-Context"
+        "Vary": "Cookie, X-User-Context, X-Org-Context"  # Updated for cookie-based auth
     }
 
 @authenticated_media_router.get("/authenticated/{file_path:path}")
@@ -206,6 +206,7 @@ async def get_authenticated_media(
             headers = create_cache_headers(access_level="authenticated")
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
+            # No X-User-Context header - allows cache sharing among all authenticated users
             
             logger.info(f"Successfully served authenticated file: {file_path} ({len(file_content)} bytes)")
             
@@ -288,7 +289,7 @@ async def get_org_media(
             headers = create_cache_headers(access_level="org")
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
-            headers["X-Org-Context"] = str(active_org_id)  # Help CloudFront with caching
+            headers["X-Org-Context"] = str(active_org_id)  # Enables cache sharing within same org
             
             logger.info(f"Successfully served org file: {file_path} ({len(file_content)} bytes) for org {active_org_id}")
             
@@ -362,7 +363,7 @@ async def get_private_media(
             headers = create_cache_headers(access_level="private")
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
-            headers["X-User-Context"] = str(user_id)  # Help CloudFront with caching
+            headers["X-User-Context"] = str(user_id)  # Ensures user-specific cache isolation
             
             logger.info(f"Successfully served private file: {file_path} ({len(file_content)} bytes) for user {user_id}")
             

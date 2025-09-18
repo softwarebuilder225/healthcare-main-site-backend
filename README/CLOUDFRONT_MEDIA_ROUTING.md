@@ -97,9 +97,10 @@ CachePolicy(
     default_ttl=Duration.hours(2),
     max_ttl=Duration.hours(2), 
     min_ttl=Duration.seconds(0),
-    cache_key_parameters=CacheKeyAndForwardedValues(
-        headers=["Authorization", "X-Org-Context", "X-User-Context"]
-    )
+    # NO user-specific headers in cache key - all authenticated users share cache
+    header_behavior=CacheHeaderBehavior.none(),  # Only URL in cache key
+    cookie_behavior=CacheCookieBehavior.none(),  # No cookies in cache key
+    query_string_behavior=CacheQueryStringBehavior.none()
 )
 ```
 
@@ -109,9 +110,10 @@ CachePolicy(
     name="org-media-cache",
     default_ttl=Duration.hours(1),
     max_ttl=Duration.hours(1),
-    cache_key_parameters=CacheKeyAndForwardedValues(
-        headers=["Authorization", "X-Org-Context"]
-    )
+    # Only org context in cache key - users in same org share cache
+    header_behavior=CacheHeaderBehavior.allow_list(["X-Org-Context"]),
+    cookie_behavior=CacheCookieBehavior.none(),  # No user-specific cookies
+    query_string_behavior=CacheQueryStringBehavior.none()
 )
 ```
 
@@ -121,9 +123,10 @@ CachePolicy(
     name="private-media-cache",
     default_ttl=Duration.minutes(15),
     max_ttl=Duration.minutes(15),
-    cache_key_parameters=CacheKeyAndForwardedValues(
-        headers=["Authorization", "X-User-Context"]
-    )
+    # User-specific cache key for private content
+    header_behavior=CacheHeaderBehavior.allow_list(["X-User-Context"]),
+    cookie_behavior=CacheCookieBehavior.none(),
+    query_string_behavior=CacheQueryStringBehavior.none()
 )
 ```
 
@@ -202,37 +205,45 @@ Frontend: GET https://cloudfront.com/authenticated/user_profile/123/photo.webp
          Headers: Authorization: Bearer jwt-token
     ↓
 CloudFront: Matches "authenticated/*" behavior  
-    ↓ (ALL_VIEWER policy forwards all headers)
+    ↓ (Cache Key = URL only, ignores user-specific headers)
+Cache Status: HIT (if any authenticated user accessed this before)
+    OR
+Cache Status: MISS → Forward to FastAPI
+    ↓ (ALL_VIEWER policy forwards all headers for authentication)
 FastAPI: /media/authenticated/user_profile/123/photo.webp
-    ↓ (JWT validation + user ownership check)
+    ↓ (JWT validation - any authenticated user allowed)
 S3: Stream from s3://bucket/authenticated/user_profile/123/photo.webp
-    ↓ (2h cache with auth context)
+    ↓ (2h cache shared by all authenticated users)
 Response: Image with auth CORS headers + context headers
 ```
 
 ### **3. Organization Media Request**
 ```
 Frontend: GET https://cloudfront.com/org/org_content/456/document.pdf
-         Headers: Authorization: Bearer jwt-token
+         Headers: Authorization: Bearer jwt-token, X-Org-Context: 456
     ↓
 CloudFront: Matches "org/*" behavior
-    ↓ (ALL_VIEWER policy)
+    ↓ (Cache Key = URL + X-Org-Context, ignores user-specific token)
+Cache Status: HIT (if any user from org 456 accessed this before)
+    OR
+Cache Status: MISS → Forward to FastAPI
+    ↓ (ALL_VIEWER policy forwards all headers)
 FastAPI: /media/org/org_content/456/document.pdf  
     ↓ (JWT validation + org membership check)
 S3: Stream from s3://bucket/org/org_content/456/document.pdf
-    ↓ (1h cache with org context)
+    ↓ (1h cache shared by all users in org 456)
 Response: PDF with auth CORS headers + org context
 ```
 
 ## 📊 **Performance Optimization**
 
 ### **1. Cache Strategy**
-| Access Level | TTL | Cache Key | Purpose |
-|-------------|-----|-----------|---------|
-| Public | 24h | URL only | Maximum performance for static content |
-| Authenticated | 2h | URL + Authorization + User-Context | Balance security and performance |
-| Org | 1h | URL + Authorization + Org-Context | Shared content with org isolation |
-| Private | 15min | URL + Authorization + User-Context | Strict security for sensitive data |
+| Access Level | TTL | Cache Key | Sharing Behavior |
+|-------------|-----|-----------|------------------|
+| Public | 24h | URL only | All users share same cache (maximum efficiency) |
+| Authenticated | 2h | URL only | All authenticated users share same cache |
+| Org | 1h | URL + Org-Context | Users in same org share cache |
+| Private | 15min | URL + User-Context | Each user gets separate cache (secure) |
 
 ### **2. Compression**
 - ✅ **Gzip**: Enabled for all content types
