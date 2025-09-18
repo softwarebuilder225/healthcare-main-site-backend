@@ -67,8 +67,10 @@ def upgrade():
         sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
         sa.Column('additional_info', JSONB(), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -96,8 +98,10 @@ def upgrade():
         sa.Column('location_id', sa.String()),
         sa.Column('latitude', sa.Float()),
         sa.Column('longitude', sa.Float()),
-        
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now())
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -130,9 +134,10 @@ def upgrade():
         sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
         
         sa.Column('additional_info', JSONB(), nullable=False, server_default='{}'),
-        
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [        
         sa.PrimaryKeyConstraint('id'),
@@ -157,8 +162,10 @@ def upgrade():
         sa.Column('notes', sa.String()),
         sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [       
         sa.PrimaryKeyConstraint('id'),
@@ -192,9 +199,10 @@ def upgrade():
         sa.Column('init_stage_status', sa.Boolean()),
         sa.Column('exit_stage_status', sa.Boolean()),
         sa.Column('current_stage', sa.Boolean()),
-        
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -224,8 +232,10 @@ def upgrade():
         sa.Column('care_plan_intent', sa.String()),
         
         sa.Column('care_plan_other_info', JSONB(), nullable=False, server_default='{}'),
-        
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -259,7 +269,10 @@ def upgrade():
         
         sa.Column('condition_other_info', JSONB(), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -298,7 +311,10 @@ def upgrade():
         
         sa.Column('report_other_info', JSONB(), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -338,7 +354,10 @@ def upgrade():
         
         sa.Column('doc_other_info', JSONB(), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -380,7 +399,10 @@ def upgrade():
         sa.Column('med_reference', sa.String()),
 
         sa.Column('med_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -422,7 +444,10 @@ def upgrade():
         sa.Column('vs_severity', sa.String()),
         
         sa.Column('vs_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -462,7 +487,10 @@ def upgrade():
         sa.Column('lb_severity', sa.String()),
         
         sa.Column('lb_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -491,7 +519,10 @@ def upgrade():
         sa.Column('clinical_notes_category', sa.String()),
         sa.Column('clinical_notes_text_hash', sa.String()),
         
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -521,8 +552,10 @@ def upgrade():
         sa.Column('chunk_token_count', sa.Integer()),
         sa.Column('chunk_embeddings_1024', Vector(1024)),
         sa.Column('embedding_model_length', sa.Integer()),
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.text('NOW()')),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -557,7 +590,10 @@ def upgrade():
         sa.Column('proc_severity', sa.String()),
         
         sa.Column('proc_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -590,7 +626,10 @@ def upgrade():
         sa.Column('mh_severity', sa.String()),
         
         sa.Column('mh_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -624,7 +663,10 @@ def upgrade():
         sa.Column('alrgint_severity', sa.String()),
         
         sa.Column('alrgint_other_info', JSONB(), nullable=False, server_default='{}'),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -647,9 +689,10 @@ def upgrade():
         sa.Column('notes', sa.String()),
         sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
         sa.Column('additional_info', JSONB(), nullable=False, server_default='{}'),
-        
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now())
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -684,8 +727,10 @@ def upgrade():
         sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
         sa.Column('additional_info', JSONB(), nullable=False, server_default='{}'),
         
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.func.now()),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
@@ -712,8 +757,10 @@ def upgrade():
         sa.Column('chunk_embeddings_1024', Vector(1024)),
         sa.Column('chunk_token_count', sa.Integer()),
 
-        sa.Column('last_updated_user_id', sa.String()),
-        sa.Column('last_updated_timestamp', sa.DateTime(), server_default=sa.text('NOW()')),
+        sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+        sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by'  , sa.BigInteger()               , nullable=True),
         ],
         [
         sa.PrimaryKeyConstraint('id'),
