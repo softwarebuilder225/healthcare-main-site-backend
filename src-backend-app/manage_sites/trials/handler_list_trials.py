@@ -163,7 +163,7 @@ async def handler(form: ListTrialsForm, db: DBSession):
             if override_data:
                 # Override recruitment status if available
                 if override_data.recruitment_status:
-                    recruitment_status = str(override_data.recruitment_status)
+                    recruitment_status = override_data.recruitment_status.value
                 from_user = override_data.from_user or False
                 is_visible = override_data.is_visible
             
