@@ -15,11 +15,9 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
-class ListTrialsFrom(BaseModel):
+class ListTrialsForm(BaseModel):
     site_id: int = Field(..., description="ID of the site to which the trial will be added")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
-    sort_by: str = Field("start_date", description="Field to sort trials by (start_date, recruitment_status, title)")
-    sort_dir: str = Field("desc", description="Sort direction (asc or desc)")
 
 class ListTrialsResponse(BaseModel):
     nct_id: str = Field(..., description="NCT ID of the added trial")
@@ -32,14 +30,14 @@ class ListTrialsResponse(BaseModel):
     start_date: Optional[str] = Field(None, description="Study start date")
     overall_status: Optional[str] = Field(None, description="User-friendly overall study status display")
 
-async def handler(form: ListTrialsFrom, db: DBSession):
+async def handler(form: ListTrialsForm, db: DBSession):
     """List trials for a site from both SiteDataCtGovTrials and ctgov sources."""
     
     # Get pagination parameters
     page = form.pagination.page
     limit = form.pagination.limit
-    sort_by = form.sort_by
-    sort_dir = form.sort_dir
+    sort_by = form.pagination.sort_by
+    sort_dir = form.pagination.sort_dir
     
     try:
         # Step 1: First get the total count for pagination
@@ -216,11 +214,9 @@ async def handler(form: ListTrialsFrom, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = ListTrialsFrom(
+    request = ListTrialsForm(
         site_id=5,
-        pagination={"page": 0, "limit": 2},
-        sort_by="start_date",
-        sort_dir="desc"
+        pagination={"page": 0, "limit": 2}
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
