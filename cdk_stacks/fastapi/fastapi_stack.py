@@ -258,7 +258,16 @@ class fastapi_stack(Stack):
             string_value = fastapi_service.cloud_map_service.service_arn,
             tier = _ssm.ParameterTier.STANDARD
         )
-        
+
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-fastapi-service-name-{type}-{stage}',
+            description = f'FastAPI Service Name for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/fastapi_service_name',
+            string_value = fastapi_service.service_name,
+            tier = _ssm.ParameterTier.STANDARD
+        )
+
         # Auto-scaling for FastAPI service
         scaling = fastapi_service.auto_scale_task_count(
             max_capacity    =   10,
