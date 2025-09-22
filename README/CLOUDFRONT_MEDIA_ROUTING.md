@@ -606,25 +606,82 @@ async def upload_private_document(
 
 ### **React Components**
 ```jsx
-// Public Media (no auth needed)
+// Public Media (no auth needed) - Regular img tags work fine
 const OrgLogo = ({ orgId }) => (
   <img src={`https://your-cloudfront-domain.com/public/org_profiles/${orgId}/logo.webp`} />
 );
 
-// Authenticated Media (requires login)
-const UserAvatar = ({ user }) => (
-  <img src={user.profile_photo_thumbnail_url} />
-);
+// ⚠️ Authenticated Media (requires login) - MUST use fetch + blob URLs
+const UserAvatar = ({ user }) => {
+  const { blobUrl, loading, error } = useAuthenticatedImage(user.profile_photo_thumbnail_url);
+  
+  if (loading) return <div className="avatar-skeleton" />;
+  if (error) return <div className="avatar-error">⚠️</div>;
+  
+  return <img src={blobUrl} alt={`${user.name}'s avatar`} />;
+};
 
-// Org Media (requires org membership)
-const OrgDocument = ({ docUrl }) => (
-  <a href={docUrl} download>Download Org Document</a>
-);
+// ⚠️ Org Media (requires org membership) - MUST use credentials: 'include'
+const OrgDocument = ({ docUrl }) => {
+  const handleDownload = async () => {
+    const response = await fetch(docUrl, { credentials: 'include' });
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'document.pdf';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  
+  return <button onClick={handleDownload}>Download Org Document</button>;
+};
 
-// Private Media (user-specific)
-const PrivateDocument = ({ docUrl }) => (
-  <iframe src={docUrl} title="Private Document" />
-);
+// ⚠️ Private Media (user-specific) - iframe won't work, use authenticated fetch
+const PrivateDocument = ({ docUrl }) => {
+  const { blobUrl, loading, error } = useAuthenticatedImage(docUrl);
+  
+  return (
+    <div>
+      {loading && <div>Loading private document...</div>}
+      {error && <div>Access denied</div>}
+      {blobUrl && <iframe src={blobUrl} title="Private Document" />}
+    </div>
+  );
+};
+
+// Required hook for authenticated images
+const useAuthenticatedImage = (imageUrl) => {
+  const [blobUrl, setBlobUrl] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!imageUrl) return;
+
+    const fetchImage = async () => {
+      try {
+        const response = await fetch(imageUrl, {
+          credentials: 'include',  // ✅ This sends HTTPOnly cookies
+          headers: { 'Accept': 'image/*' },
+        });
+
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const blob = await response.blob();
+        setBlobUrl(URL.createObjectURL(blob));
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchImage();
+  }, [imageUrl]);
+
+  return { blobUrl, loading, error };
+};
 ```
 
 ### **JavaScript Fetch Examples**
