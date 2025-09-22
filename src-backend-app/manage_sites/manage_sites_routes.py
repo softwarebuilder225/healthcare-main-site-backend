@@ -7,7 +7,7 @@ from common.auth.dependencies   import CurrentUserContext
 from manage_sites.list.handler_manage_sites_list    import handler as handler_manage_sites_list, GetOrgSitesForm
 from manage_sites.trials.handler_trial_addition     import handler as handler_trial_addition,AddSiteTrialForm
 from manage_sites.trials.handler_trial_deletion     import handler as handler_trial_deletion, DeleteSiteTrialForm
-from manage_sites.trials.handler_list_trials        import handler as handler_list_trials,ListTrialsFrom
+from manage_sites.trials.handler_list_trials        import handler as handler_list_trials, ListTrialsForm
 from manage_sites.site_data.contact.handler_update_site_contact import handler as handler_update_site_contact, UpdateSiteContactForm
 
 
@@ -135,20 +135,39 @@ async def delete_site_trial(
     return await handler_trial_deletion(form, db)
 
 @manage_sites_router.get("/trials/list", summary="List trials from a site")
-async def list_trials_from_site(form: ListTrialsFrom, db: DBSession):
+async def list_trials_from_site(
+    db: DBSession,
+    site_id: int = Query(..., description="ID of the site to list trials for"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
+    sort_by: Optional[str] = Query("start_date", description="Field to sort by"),
+    sort_dir: Optional[str] = Query("desc", description="Sort direction (asc or desc)")
+):
     """
-    This endpoint retrieves a list of trials associated with a specific site based on the provided form data.
+    This endpoint retrieves a list of trials associated with a specific site.
     
     Args:
-        form (ListTrialsFrom): Form containing site ID and other parameters for filtering trials
-        db (DBSession): Database session for handling database operations
+        site_id: ID of the site to list trials for
+        page: Page number (0-based indexing)
+        limit: Number of items per page
+        db: Database session for handling database operations
 
     Returns:
-        A list of trials associated with the specified site, filtered according to the provided parameters
+        A list of trials associated with the specified site with pagination
 
     Raises:
         Any exceptions that may be raised by the handler_list_trials function during the retrieval process
     """
+    # Create the form request
+    form = ListTrialsForm(
+        site_id=site_id,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
     return await handler_list_trials(form, db)
 
 
