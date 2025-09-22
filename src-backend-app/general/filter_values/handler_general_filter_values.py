@@ -275,6 +275,41 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     "error": "Database query failed"
                 }
 
+        elif module == 'search_trials':
+            # Validate text filter
+            if not text_filter or len(text_filter.strip()) < 2:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Search term must be at least 2 characters long",
+                    data={"nct_ids": [], "total_found": 0, "search_term": ""}
+                )
+
+            search_text = f"%{text_filter.strip()}%"
+
+            try:
+                # Search for NCT IDs in studies table with case-insensitive matching
+                query = select(Studies.nct_id).where(
+                    Studies.nct_id.ilike(search_text)
+                ).order_by(Studies.nct_id).limit(100)
+
+                result = await db.execute(query)
+                nct_ids = [row[0] for row in result.fetchall()]
+
+                output = {
+                    "nct_ids": nct_ids,
+                    "total_found": len(nct_ids),
+                    "search_term": text_filter.strip()
+                }
+
+            except Exception as e:
+                logger.error(f"Error querying trials: {str(e)}")
+                output = {
+                    "nct_ids": [],
+                    "total_found": 0,
+                    "search_term": text_filter.strip(),
+                    "error": "Database query failed"
+                }
+
         elif module == 'site_curation_dashboard':
             # Get unique tags from SiteCurationMaster
             tags_query = select(
