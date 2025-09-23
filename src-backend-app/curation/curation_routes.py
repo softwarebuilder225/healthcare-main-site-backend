@@ -1,19 +1,15 @@
-from fastapi import APIRouter, Path, Query, Depends
-from typing import Optional, List, Annotated
+from fastapi import APIRouter, Path, Query
+from typing import Optional, List
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import get_current_user_id
-
+from common.auth.dependencies import CurrentUserContext
 
 
 # Create router with prefix and tag
 curation_router = APIRouter()
 
-# Type alias for authenticated user
-UserID = Annotated[int, Depends(get_current_user_id)]
 
 # Import handlers
-
 
 #-------------------------------------------
 # Site Operations Handlers - List / Update
@@ -78,14 +74,19 @@ async def list_master_sites(
     
     # Site Curation Master filters
     tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)", alias="tags[]"),
+    tags_not_flag: bool = Query(False, description="If True, search for records where specified tags are NOT present"),
     notes: Optional[str] = Query(None, description="Filter by notes (ilike)"),
+    
+    # Date filters for last updated
+    last_updated_datetime_start: Optional[str] = Query(None, description="Filter records updated after this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ"),
+    last_updated_datetime_end: Optional[str] = Query(None, description="Filter records updated before this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ"),
     
     # Site-specific filters
     site_name: Optional[str] = Query(None, description="Filter by site name (ilike)"),
-    state: Optional[str] = Query(None, description="Filter by state"),
-    city: Optional[str] = Query(None, description="Filter by city"),
-    zip: Optional[str] = Query(None, description="Filter by zip code"),
-    country: Optional[str] = Query(None, description="Filter by country"),
+    state: Optional[List[str]] = Query(None, description="Filter by states (list of exact state values)", alias="state[]"),
+    city: Optional[List[str]] = Query(None, description="Filter by cities (list of exact city values)", alias="city[]"),
+    zip: Optional[List[str]] = Query(None, description="Filter by zip codes (list of exact zip code values)", alias="zip[]"),
+    country: Optional[List[str]] = Query(None, description="Filter by countries (list of exact country values)", alias="country[]"),
     conditions: Optional[List[str]] = Query(None, description="Filter by conditions (finds sites with any of these conditions)", alias="conditions[]"),
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     site_id: Optional[int] = Query(None, description="Filter by specific site ID"),
@@ -108,14 +109,19 @@ async def list_master_sites(
     **Curation Master Filters:**
     - **action_type**: Filter by action types (list of exact action type values: CREATED, UPDATED, DELETED, MERGED)
     - **tags**: Filter by tags (finds records containing any of these tags)
+    - **tags_not_flag**: If True, search for records where specified tags are NOT present (Default: False)
     - **notes**: Filter by notes (partial match, case-insensitive)
+    
+    **Date Filters:**
+    - **last_updated_datetime_start**: Filter records updated after this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ
+    - **last_updated_datetime_end**: Filter records updated before this datetime (inclusive). Format: YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SSZ
     
     **Site-specific Filters:**
     - **site_name**: Filter by site name (partial match, case-insensitive)
-    - **state**: Filter by state (exact match)
-    - **city**: Filter by city (exact match)
-    - **zip**: Filter by zip code (exact match)
-    - **country**: Filter by country (exact match)
+    - **state**: Filter by states (list of exact state values)
+    - **city**: Filter by cities (list of exact city values)
+    - **zip**: Filter by zip codes (list of exact zip code values)
+    - **country**: Filter by countries (list of exact country values)
     - **conditions**: Filter by conditions (finds sites with any of these conditions)
     - **org_id**: Filter by organization ID
     - **site_id**: Filter by specific site ID
@@ -135,9 +141,12 @@ async def list_master_sites(
     Example requests:
     ```
     GET /curation/list?action_type=CREATED&action_type=UPDATED&site_name=Mayo&page=0&limit=20
-    GET /curation/list?tags=cardiology&tags=oncology&state=CA&is_verified=true
-    GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY
+    GET /curation/list?tags=cardiology&tags=oncology&tags_not_flag=false&state=CA&is_verified=true
+    GET /curation/list?tags=standalone&tags_not_flag=true&last_updated_datetime_start=2025-09-11T12:07:28Z
+    GET /curation/list?conditions=breast%20cancer&conditions=diabetes&state=NY&state=CA
+    GET /curation/list?city=New%20York&city=Los%20Angeles&zip=10001&zip=90210
     GET /curation/list?kitsa_id=KS-12345678
+    GET /curation/list?last_updated_datetime_start=2024-01-01T00:00:00Z&last_updated_datetime_end=2024-12-31T23:59:59Z
     GET /curation/list?download_results=true&org_id=1  # Download Excel file
     ```
     """
@@ -145,7 +154,10 @@ async def list_master_sites(
     form = ListAllSitesForm(
         action_type=action_type,
         tags=tags,
+        tags_not_flag=tags_not_flag,
         notes=notes,
+        last_updated_datetime_start=last_updated_datetime_start,
+        last_updated_datetime_end=last_updated_datetime_end,
         site_name=site_name,
         state=state,
         city=city,
@@ -248,7 +260,7 @@ async def get_pending_curation_items(
 @curation_router.post("/reject_pending", summary="Reject Curation Operations")
 async def reject_curation_operations(
     form_data: RejectCurationForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -293,7 +305,7 @@ async def reject_curation_operations(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_reject_pending(form_data, db)
 
 
@@ -511,7 +523,7 @@ async def bulk_remove_organization_from_sites(
 @curation_router.post("/submit-delete", summary="Submit Sites for Deletion Review")
 async def submit_sites_for_deletion(
     form_data: SubmitDeleteSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -529,14 +541,14 @@ async def submit_sites_for_deletion(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_submit_delete_sites(form_data, db)
 
 
 @curation_router.post("/approve-delete", summary="Approve Site Deletions")
 async def approve_site_deletions(
     form_data: ApproveDeleteSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -552,14 +564,14 @@ async def approve_site_deletions(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_approve_delete_sites(form_data, db)
 
 
 @curation_router.post("/delete-immediate", summary="Delete Sites Immediately (No Approval)")
 async def delete_sites_immediate(
     form_data: NoApproveDeleteSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -577,7 +589,7 @@ async def delete_sites_immediate(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_no_approve_delete_sites(form_data, db)
 
 
@@ -588,7 +600,7 @@ async def delete_sites_immediate(
 @curation_router.post("/submit-rename", summary="Submit Sites for Rename Review")
 async def submit_sites_for_rename(
     form_data: SubmitRenameSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -609,14 +621,14 @@ async def submit_sites_for_rename(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_submit_rename_sites(form_data, db)
 
 
 @curation_router.post("/approve-rename", summary="Approve Site Renames")
 async def approve_site_renames(
     form_data: ApproveRenameSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -632,14 +644,14 @@ async def approve_site_renames(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_approve_rename_sites(form_data, db)
 
 
 @curation_router.post("/rename-immediate", summary="Rename Sites Immediately (No Approval)")
 async def rename_sites_immediate(
     form_data: NoApproveRenameSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -660,7 +672,7 @@ async def rename_sites_immediate(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_no_approve_rename_sites(form_data, db)
 
 
@@ -671,7 +683,7 @@ async def rename_sites_immediate(
 @curation_router.post("/submit-location", summary="Submit Sites for Location and Coordinates Update Review")
 async def submit_sites_for_location_update(
     form_data: SubmitLocationSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -713,14 +725,14 @@ async def submit_sites_for_location_update(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_submit_location_sites(form_data, db)
 
 
 @curation_router.post("/approve-location", summary="Approve Site Location and Coordinates Updates")
 async def approve_site_location_updates(
     form_data: ApproveLocationSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -736,14 +748,14 @@ async def approve_site_location_updates(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_approve_location_sites(form_data, db)
 
 
 @curation_router.post("/location-immediate", summary="Update Site Locations and Coordinates Immediately (No Approval)")
 async def update_site_locations_immediate(
     form_data: NoApproveLocationSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -774,7 +786,7 @@ async def update_site_locations_immediate(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_no_approve_location_sites(form_data, db)
 
 
@@ -785,7 +797,7 @@ async def update_site_locations_immediate(
 @curation_router.post("/submit-coordinates", summary="Submit Sites for Coordinates Update Review")
 async def submit_sites_for_coordinates_update(
     form_data: SubmitCoordinatesSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -816,14 +828,14 @@ async def submit_sites_for_coordinates_update(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_submit_coordinates_sites(form_data, db)
 
 
 @curation_router.post("/approve-coordinates", summary="Approve Site Coordinates Updates")
 async def approve_site_coordinates_updates(
     form_data: ApproveCoordinatesSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -839,14 +851,14 @@ async def approve_site_coordinates_updates(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_approve_coordinates_sites(form_data, db)
 
 
 @curation_router.post("/coordinates-immediate", summary="Update Site Coordinates Immediately (No Approval)")
 async def update_site_coordinates_immediate(
     form_data: NoApproveCoordinatesSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -871,7 +883,7 @@ async def update_site_coordinates_immediate(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_no_approve_coordinates_sites(form_data, db)
 
 
@@ -882,7 +894,7 @@ async def update_site_coordinates_immediate(
 @curation_router.post("/submit-merge", summary="Submit Sites for Merge Review")
 async def submit_sites_for_merge(
     form_data: SubmitMergeSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -902,14 +914,14 @@ async def submit_sites_for_merge(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_submit_merge_sites(form_data, db)
 
 
 @curation_router.post("/approve-merge", summary="Approve Site Merges")
 async def approve_site_merges(
     form_data: ApproveMergeSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -925,14 +937,14 @@ async def approve_site_merges(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_approve_merge_sites(form_data, db)
 
 
 @curation_router.post("/merge-immediate", summary="Merge Sites Immediately (No Approval)")
 async def merge_sites_immediate(
     form_data: NoApproveMergeSitesForm,
-    user_id: UserID,
+    user_context: CurrentUserContext,
     db: DBSession
 ):
     """
@@ -952,5 +964,5 @@ async def merge_sites_immediate(
     }
     ```
     """
-    form_data.user_id = user_id
+    form_data.user_id = user_context["user_id"]
     return await handler_no_approve_merge_sites(form_data, db)

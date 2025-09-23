@@ -197,7 +197,7 @@ async def handler(form: AdminFetchOrgGroupLayers, db: DBSession):
             )
 
         # Now get all organization access data for these specific layers
-        # This query gets ALL organizations for the filtered layers (not just the filtered org)
+        # Apply the same org filter to ensure we only get the requested organizations
         stmt = select(
             LayerGroupList,
             GroupOrgAccess.org_id,
@@ -212,7 +212,13 @@ async def handler(form: AdminFetchOrgGroupLayers, db: DBSession):
             Organization, GroupOrgAccess.org_id == Organization.id, isouter=True
         ).where(
             LayerGroupList.id.in_(filtered_layer_ids)
-        ).order_by(sort_column)
+        )
+        
+        # Apply the same org filter to this query if specified
+        if filters.get('org_id_list'):
+            stmt = stmt.where(GroupOrgAccess.org_id.in_(filters['org_id_list']))
+            
+        stmt = stmt.order_by(sort_column)
         
         result = await db.execute(stmt)
         rows = result.all()
@@ -265,7 +271,7 @@ if __name__ == "__main__":
             "sort_dir": "asc"
         },
         filters={
-            # "org_id_list": [1,2,3,7],
+            "org_id_list": [3],
             # "group_id": 5
         }
     )
