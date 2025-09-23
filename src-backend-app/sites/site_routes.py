@@ -12,7 +12,8 @@ from common.cache.redis_dependencies import RedisSession
 # Import handlers
 from sites.site_list.handler_map_site_list          import handler as handler_map_site_list, MapSiteListForm
 from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
-from sites.detail.handler_site_detail               import handler as handler_site_detail, SiteDetailRequest
+from sites.detail.handler_site_detail_site_info     import handler as handler_site_detail, SiteDetailRequest
+from sites.detail.handler_site_detail_trials_info   import handler as handler_site_detail_trials, SiteDetailTrialsRequest
 from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
 from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
@@ -275,34 +276,55 @@ async def get_featured_sites(
     return await handler_featured_sites(form, db)
 
 
-# Site Detail Route
-@sites_router.get("/detail", summary="Get Detailed Site Information")
-async def site_detail(
+# Site Detail Info Route
+@sites_router.get("/detail/info", summary="Get Detailed Site Information")
+async def site_detail_info(
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for"),
-    trials_page: int = Query(0, ge=0, description="Page number for clinical trials (0-indexed)"),
-    trials_limit: int = Query(10, ge=1, le=100, description="Number of trials per page"),
-    trials_sort_by: str = Query("start_date", description="Field to sort trials by (start_date, completion_date, phase, overall_status)"),
-    trials_sort_dir: str = Query("desc", description="Sort direction (asc or desc)")
+    profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
 ):
     """
     Get comprehensive information about a specific site including locations, capabilities,
-    staff, operational info, statistics, and clinical trials.
+    staff, operational info, and statistics (without clinical trials).
     
     - **profile_id**: The Profile ID of the site to retrieve detailed information for
-    - **trials_page**: Page number for clinical trials pagination (0-indexed)
-    - **trials_limit**: Number of clinical trials per page (1-100)
-    - **trials_sort_by**: Field to sort trials by (start_date, completion_date, phase, overall_status)
-    - **trials_sort_dir**: Sort direction for trials (asc or desc)
     """
-    request = SiteDetailRequest(
-        profile_id=profile_id,
-        trials_page=trials_page,
-        trials_limit=trials_limit,
-        trials_sort_by=trials_sort_by,
-        trials_sort_dir=trials_sort_dir
-    )
+    request = SiteDetailRequest(profile_id=profile_id)
     return await handler_site_detail(request, db)
+
+
+# Site Detail Trials Route
+@sites_router.get("/detail/trials", summary="Get Detailed Site Trials Information")
+async def site_detail_trials(
+    db: DBSession,
+    profile_id: str = Query(..., description="Profile ID of the Site to retrieve trials for"),
+    page: int = Query(0, ge=0, description="Page number for clinical trials (0-indexed)"),
+    limit: int = Query(10, ge=1, le=100, description="Number of trials per page"),
+    sort_by: str = Query("start_date", description="Field to sort trials by (start_date, completion_date, phase, overall_status, title, recruitment_status)"),
+    sort_dir: str = Query("desc", description="Sort direction (asc or desc)")
+):
+    """
+    Get detailed clinical trials information for a specific site with comprehensive trial data
+    including investigators, contacts, conditions, and sponsors.
+    
+    This endpoint handles both auto-mapped trials from ClinicalTrials.gov and user-added trials,
+    with proper visibility filtering based on site administrator preferences.
+    
+    - **profile_id**: The Profile ID of the site to retrieve trials for
+    - **page**: Page number for clinical trials pagination (0-indexed)
+    - **limit**: Number of clinical trials per page (1-100)
+    - **sort_by**: Field to sort trials by (start_date, completion_date, phase, overall_status, title, recruitment_status)
+    - **sort_dir**: Sort direction for trials (asc or desc)
+    """
+    request = SiteDetailTrialsRequest(
+        profile_id=profile_id,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    return await handler_site_detail_trials(request, db)
 
 
 @sites_router.get("/simplified_detail", summary="Get Simplified Site Information")
