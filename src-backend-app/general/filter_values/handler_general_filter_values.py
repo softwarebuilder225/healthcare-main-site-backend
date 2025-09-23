@@ -1,3 +1,5 @@
+import os
+import json
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
@@ -13,6 +15,7 @@ from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
 from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.curation import SiteCurationMaster
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
+from common.utils.pipelines.templates import pipeline_templates
 
 
 logger = logging.getLogger(__name__)
@@ -405,6 +408,11 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'cities': [city.title() for city in location_values['cities']]
             }
 
+        elif module == 'kitsa_admin_manage_pipelines':
+            output = {
+                'pipelines': pipeline_templates
+            }
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -427,7 +435,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="site_curation_dashboard",
+        module="kitsa_admin_manage_pipelines",
         text_filter="tes",
         kitsa_admin=False
     )
