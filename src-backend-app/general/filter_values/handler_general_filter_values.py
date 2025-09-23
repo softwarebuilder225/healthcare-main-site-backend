@@ -1,3 +1,5 @@
+import os
+import json
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
@@ -405,6 +407,15 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'cities': [city.title() for city in location_values['cities']]
             }
 
+        elif module == 'kitsa_admin_manage_pipelines':
+            template_path = os.path.join(os.path.dirname(__file__), 'pipeline_templates.json')
+            with open(template_path, 'r') as content:
+                pipelines = json.loads(content.read())
+
+            output = {
+                'pipelines': pipelines
+            }
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Filter values retrieved successfully",
@@ -427,7 +438,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="site_curation_dashboard",
+        module="kitsa_admin_manage_pipelines",
         text_filter="tes",
         kitsa_admin=False
     )
