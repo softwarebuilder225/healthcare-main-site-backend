@@ -136,7 +136,7 @@ def get_content_type(file_path: str) -> str:
     else:
         return 'application/octet-stream'
 
-def create_cache_headers(access_level: str = "authenticated") -> dict:
+def create_cache_headers(access_level: str = "authenticated", s3_etag: Optional[str] = None) -> dict:
     """Create appropriate cache headers for different access levels"""
     # Define cache times based on access level (can be moved to settings later)
     cache_times = {
@@ -153,12 +153,19 @@ def create_cache_headers(access_level: str = "authenticated") -> dict:
     if access_level == "private":
         cache_control += ", must-revalidate"
     
-    return {
+    headers = {
         "Cache-Control": cache_control,
         "Expires": expires.strftime("%a, %d %b %Y %H:%M:%S GMT"),
-        "ETag": f'"{access_level}-{int(datetime.now(timezone.utc).timestamp())}"',
         "Vary": "Cookie, X-User-Context, X-Org-Context"  # Updated for cookie-based auth
     }
+    
+    # Only add ETag if we have a content-based one from S3
+    if s3_etag:
+        # Remove quotes from S3 ETag and add our own with access level prefix
+        clean_etag = s3_etag.strip('"')
+        headers["ETag"] = f'"{access_level}-{clean_etag}"'
+    
+    return headers
 
 @authenticated_media_router.get("/authenticated/{file_path:path}")
 async def get_authenticated_media(
@@ -196,14 +203,15 @@ async def get_authenticated_media(
                 Key=s3_key
             )
             
-            # Get file content
+            # Get file content and S3 ETag
             file_content = response['Body'].read()
+            s3_etag = response.get('ETag', '')  # S3 provides ETag in response metadata
             
             # Determine content type
             content_type = get_content_type(file_path)
             
-            # Create appropriate headers
-            headers = create_cache_headers(access_level="authenticated")
+            # Create appropriate headers with S3 ETag
+            headers = create_cache_headers(access_level="authenticated", s3_etag=s3_etag)
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
             # No X-User-Context header - allows cache sharing among all authenticated users
@@ -279,14 +287,15 @@ async def get_org_media(
                 Key=s3_key
             )
             
-            # Get file content
+            # Get file content and S3 ETag
             file_content = response['Body'].read()
+            s3_etag = response.get('ETag', '')  # S3 provides ETag in response metadata
             
             # Determine content type
             content_type = get_content_type(file_path)
             
-            # Create appropriate headers (shorter cache for org content)
-            headers = create_cache_headers(access_level="org")
+            # Create appropriate headers with S3 ETag
+            headers = create_cache_headers(access_level="org", s3_etag=s3_etag)
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
             headers["X-Org-Context"] = str(active_org_id)  # Enables cache sharing within same org
@@ -353,14 +362,15 @@ async def get_private_media(
                 Key=s3_key
             )
             
-            # Get file content
+            # Get file content and S3 ETag
             file_content = response['Body'].read()
+            s3_etag = response.get('ETag', '')  # S3 provides ETag in response metadata
             
             # Determine content type
             content_type = get_content_type(file_path)
             
-            # Create appropriate headers (minimal cache for private content)
-            headers = create_cache_headers(access_level="private")
+            # Create appropriate headers with S3 ETag
+            headers = create_cache_headers(access_level="private", s3_etag=s3_etag)
             headers["Content-Type"] = content_type
             headers["Content-Length"] = str(len(file_content))
             headers["X-User-Context"] = str(user_id)  # Ensures user-specific cache isolation
