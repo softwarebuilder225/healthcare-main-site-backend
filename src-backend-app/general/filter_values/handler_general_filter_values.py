@@ -15,6 +15,7 @@ from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
 from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.curation import SiteCurationMaster
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
+from common.utils.pipelines.templates import pipeline_templates
 
 
 logger = logging.getLogger(__name__)
@@ -408,12 +409,8 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
         elif module == 'kitsa_admin_manage_pipelines':
-            template_path = os.path.join(os.path.dirname(__file__), 'pipeline_templates.json')
-            with open(template_path, 'r') as content:
-                pipelines = json.loads(content.read())
-
             output = {
-                'pipelines': pipelines
+                'pipelines': pipeline_templates
             }
 
         return StandardResponse(
