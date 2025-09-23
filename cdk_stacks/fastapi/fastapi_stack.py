@@ -168,12 +168,23 @@ class fastapi_stack(Stack):
             ]
         )
 
+        # S3 access policy for media and file operations
+        policy_s3_access = _iam.PolicyStatement(
+            actions=["s3:*"],
+            effect=_iam.Effect.ALLOW,
+            resources=[
+                f"arn:aws:s3:::*",  # Access to all S3 buckets
+                f"arn:aws:s3:::*/*"  # Access to all objects in all S3 buckets
+            ]
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ses_email_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_s3_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
@@ -258,7 +269,16 @@ class fastapi_stack(Stack):
             string_value = fastapi_service.cloud_map_service.service_arn,
             tier = _ssm.ParameterTier.STANDARD
         )
-        
+
+        _ssm.StringParameter(
+            self,
+            f'{project_name}-fastapi-service-name-{type}-{stage}',
+            description = f'FastAPI Service Name for Project: {project_name}, Type: {type}, Stage: {stage}',
+            parameter_name = f'/{project_name}/{stage}/{type}/service_discovery/fastapi_service_name',
+            string_value = fastapi_service.service_name,
+            tier = _ssm.ParameterTier.STANDARD
+        )
+
         # Auto-scaling for FastAPI service
         scaling = fastapi_service.auto_scale_task_count(
             max_capacity    =   10,

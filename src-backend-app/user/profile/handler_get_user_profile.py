@@ -6,9 +6,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+# Get application settings
+settings = get_settings()
 
 
 async def handler(user_id: int, db: DBSession):
@@ -22,9 +26,10 @@ async def handler(user_id: int, db: DBSession):
         user = result.scalars().first()
         
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User with ID {user_id} not found"
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"User with ID {user_id} not found",
+                data={"user_id": user_id, "error": "USER_NOT_FOUND"}
             )
         
         # Fetch profile and contact data
@@ -37,10 +42,23 @@ async def handler(user_id: int, db: DBSession):
         profile = profile_result.scalars().first()
         contact = contact_result.scalars().first()
         
-        # Build response data
+        # Build response data with dynamically generated URLs from stored S3 keys
         response_data = {
             "user_id": user_id,
-            "name": user.name
+            "name": user.name,
+            # Generate URLs dynamically from stored S3 keys (in URL columns)
+            "profile_photo_original_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_original_url) 
+                if user.profile_photo_original_url else None
+            ),
+            "profile_photo_thumbnail_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                if user.profile_photo_thumbnail_url else None
+            ),
+            "profile_photo_medium_url": (
+                settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
+                if user.profile_photo_medium_url else None
+            ),
         }
         
         if profile:
@@ -69,17 +87,17 @@ async def handler(user_id: int, db: DBSession):
     
     except SQLAlchemyError as dbe:
         logger.error(f"Database error fetching profile: {str(dbe)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error occurred while retrieving your profile"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="Database error occurred while retrieving your profile",
+            data={"user_id": user_id, "error": "DATABASE_ERROR", "details": str(dbe)}
         )
     except Exception as e:
-        if isinstance(e, HTTPException):
-            raise
         logger.error(f"Unexpected error fetching profile: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An error occurred retrieving your profile"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred retrieving your profile",
+            data={"user_id": user_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
         )
     
 if __name__ == "__main__":

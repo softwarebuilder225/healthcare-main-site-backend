@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteContact, OrganizationSiteAssociation
-from common.utils.util_user_permissions import check_org_admin_superadmin
+from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -56,7 +56,8 @@ class UpdateSiteContactForm(BaseModel):
 async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
     """
     Update/create contact information for a site.
-    Only organization admins/superadmins or Kitsa admins/superadmins can update site contact info.
+    Organization admins/superadmins can update sites their org has access to.
+    Kitsa admins/superadmins can update any site regardless of organization association.
     """
     try:
         user_id = contact_data.user_id
@@ -69,37 +70,46 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         site = site_result.scalars().first()
         
         if not site:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Site with ID {site_id} not found"
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Site with ID {site_id} not found",
+                data=None
             )
 
-        # 2. Check if the organization has access to this site
-        org_site_query = select(OrganizationSiteAssociation).where(
-            and_(
-                OrganizationSiteAssociation.org_id == active_org_id,
-                OrganizationSiteAssociation.site_id == site_id
-            )
-        )
-        org_site_result = await db.execute(org_site_query)
-        org_site_association = org_site_result.scalars().first()
+        # 2. Check if user is a Kitsa admin/superadmin (they can update any site)
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
         
-        if not org_site_association:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Organization does not have access to site with ID {site_id}"
+        if not is_kitsa_admin_superadmin:
+            # If not Kitsa admin, check organization-site association and org permissions
+            
+            # Check if the organization has access to this site
+            org_site_query = select(OrganizationSiteAssociation).where(
+                and_(
+                    OrganizationSiteAssociation.org_id == active_org_id,
+                    OrganizationSiteAssociation.site_id == site_id
+                )
             )
+            org_site_result = await db.execute(org_site_query)
+            org_site_association = org_site_result.scalars().first()
+            
+            if not org_site_association:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Organization does not have access to site with ID {site_id}",
+                    data=None
+                )
 
-        # 3. Check user permissions - must be admin/superadmin of the organization
-        has_permission = await check_org_admin_superadmin(user_id, active_org_id, db)
-        
-        if not has_permission:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to update site contact information. Organization admin or superadmin role required."
-            )
+            # Check user permissions - must be admin/superadmin of the organization
+            has_permission = await check_org_admin_superadmin(user_id, active_org_id, db)
+            
+            if not has_permission:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="You don't have permission to update site contact information. Organization admin or superadmin role required.",
+                    data=None
+                )
 
-        # 4. Prepare update data - include fields that should be set to NULL explicitly
+        # 3. Prepare update data - include fields that should be set to NULL explicitly
         update_data = {}
         
         # Always include all fields in the update, allowing for explicit NULL setting
@@ -109,7 +119,7 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         update_data['primary_contact_info'] = contact_data.primary_contact_info or {}
         update_data['secondary_contact_info'] = contact_data.secondary_contact_info or {}
 
-        # 5. Use PostgreSQL UPSERT (INSERT ... ON CONFLICT ... DO UPDATE)
+        # 4. Use PostgreSQL UPSERT (INSERT ... ON CONFLICT ... DO UPDATE)
         # This handles both creating new contact records and updating existing ones
         upsert_stmt = insert(KitsaSiteContact).values(
             site_id=site_id,
@@ -125,12 +135,12 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         await db.execute(upsert_stmt)
         await db.commit()
 
-        # 6. Fetch the updated/created contact record to return in response
+        # 5. Fetch the updated/created contact record to return in response
         updated_contact_query = select(KitsaSiteContact).where(KitsaSiteContact.site_id == site_id)
         updated_contact_result = await db.execute(updated_contact_query)
         updated_contact = updated_contact_result.scalars().first()
 
-        # 7. Return success response
+        # 6. Return success response
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Site contact information updated successfully",
@@ -150,18 +160,18 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
     except SQLAlchemyError as dbe:
         await db.rollback()
         logger.error(f"Database error updating site contact: {str(dbe)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error occurred while updating site contact information"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="Database error occurred while updating site contact information",
+            data=None
         )
     except Exception as e:
         await db.rollback()
-        if isinstance(e, HTTPException):
-            raise
         logger.error(f"Unexpected error updating site contact: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An error occurred while updating site contact information"
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred while updating site contact information",
+            data=None
         )
 
 

@@ -33,6 +33,11 @@ def upgrade() -> None:
         sa.Column('email_verified_dt'   , sa.DateTime(timezone=True)    , nullable=True),
         sa.Column('image'               , sa.String(255)                , nullable=True),
         sa.Column('password'            , sa.String(255)                , nullable=True),
+
+        sa.Column('profile_photo_original_url'  , sa.String(512)        , nullable=True),
+        sa.Column('profile_photo_thumbnail_url' , sa.String(512)        , nullable=True),
+        sa.Column('profile_photo_medium_url'    , sa.String(512)        , nullable=True),
+
         sa.Column('created_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'          , sa.BigInteger()               , nullable=True),
         sa.Column('updated_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
