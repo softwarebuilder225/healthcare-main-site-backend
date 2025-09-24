@@ -156,8 +156,21 @@ def create_cache_headers(access_level: str = "authenticated", s3_etag: Optional[
     headers = {
         "Cache-Control": cache_control,
         "Expires": expires.strftime("%a, %d %b %Y %H:%M:%S GMT"),
-        "Vary": "Cookie, X-User-Context, X-Org-Context"  # Updated for cookie-based auth
     }
+    
+    # Set appropriate Vary headers based on access level
+    if access_level == "authenticated":
+        # For authenticated content - shared cache, don't vary by cookie
+        headers["Vary"] = "Accept-Encoding"
+    elif access_level == "org":
+        # For org content - vary by org context only
+        headers["Vary"] = "X-Org-Context, Accept-Encoding"
+    elif access_level == "private":
+        # For private content - vary by user context only
+        headers["Vary"] = "X-User-Context, Accept-Encoding"
+    else:
+        # Default case
+        headers["Vary"] = "Accept-Encoding"
     
     # Only add ETag if we have a content-based one from S3
     if s3_etag:
