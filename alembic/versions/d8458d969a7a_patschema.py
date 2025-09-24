@@ -75,7 +75,7 @@ def upgrade():
         [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'id',name='uq_my_volunteers_org_id_volunteer_id'),
+        sa.UniqueConstraint('org_id', 'source_id',name='uq_my_volunteers_org_id_source_id'),
         ],
         schema='patschema'
     )
