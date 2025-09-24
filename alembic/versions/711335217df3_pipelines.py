@@ -81,7 +81,7 @@ def upgrade() -> None:
         'kitsa_operations_pipeline_stage_definition',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('stage_id', sa.String(), nullable=False),
             sa.Column('stage_name', sa.String(), nullable=False),
             sa.Column('display_order', sa.Integer(), nullable=False, server_default='1'),
@@ -107,7 +107,7 @@ def upgrade() -> None:
         'kitsa_operations_pipeline_recurring_run',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('recurring_run_name', sa.String(), nullable=False),
             sa.Column('schedule_type', recurring_schedule_type, nullable=False),
             sa.Column('schedule_expression', sa.String(), nullable=False),
@@ -142,9 +142,9 @@ def upgrade() -> None:
         'kitsa_operations_pipeline_run',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('pipeline_name', sa.String(), nullable=False),
-            sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_recurring_run.id'), nullable=True),
+            sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_recurring_run.id', ondelete='CASCADE'), nullable=True),
             sa.Column('status', pipeline_run_status, nullable=False, server_default='initiated'),
             sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
             sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
@@ -153,7 +153,7 @@ def upgrade() -> None:
             sa.Column('run_config', postgresql.JSONB(), nullable=False, server_default='{}'),
             sa.Column('run_summary', postgresql.JSONB(), nullable=False, server_default='{}'),
             sa.Column('run_count', sa.Integer(), nullable=False, server_default='0'),
-            sa.Column('error_details', postgresql.JSONB(), nullable=False, server_default='{}'),
+            sa.Column('error_details', postgresql.JSONB(), nullable=True),
             sa.Column('notify_on_failure', sa.Boolean(), nullable=False, server_default=sa.text('false')),
             sa.Column('notify_on_success', sa.Boolean(), nullable=False, server_default=sa.text('false')),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
@@ -174,7 +174,7 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id'), nullable=False),
+            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
             sa.Column('pipeline_stage_key', sa.String(), nullable=False),
             sa.Column('pipeline_stage_name', sa.String(), nullable=False),
             sa.Column('stage_status', pipeline_stage_status, nullable=False, server_default='pending'),
@@ -197,11 +197,12 @@ def upgrade() -> None:
         schema='kitsa'
     )
 
+    # 6. Pipeline Parameter Table
     create_table_safely(
         'kitsa_pipeline_parameter',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('name', sa.String(), nullable=False),
             sa.Column('description', sa.String(), nullable=True),
             sa.Column('param_type', pipeline_param_type, nullable=False),
@@ -217,7 +218,7 @@ def upgrade() -> None:
         schema='kitsa'
     )
 
-    # Table: kitsa_stage_parameter_association
+    # 7. Stage Parameter Association Table
     create_table_safely(
         'kitsa_stage_parameter_association',
         [
