@@ -67,8 +67,7 @@ from manage.apps.app_list.handler_manage_apps_list           import handler as l
 from manage.apps.app_list.handler_manage_apps_add            import handler as add_app_handler, AddAppForm
 from manage.apps.app_list.handler_manage_apps_delete         import handler as delete_app_handler, DeleteAppForm
 from manage.apps.org_app_access.handler_org_app_access_list import handler as list_org_app_access_handler, ListOrgAppAccessForm
-from manage.apps.org_app_access.handler_org_app_access_add   import handler as add_org_app_access_handler, AddOrgAppAccessForm
-from manage.apps.org_app_access.handler_org_app_access_remove import handler as remove_org_app_access_handler, RemoveOrgAppAccessForm
+from manage.apps.org_app_access.handler_org_app_access_update import handler as update_org_app_access_handler, AdminUpdateOrgAppAccess
 
 
 # Create router with prefix and tag
@@ -929,32 +928,24 @@ async def list_org_app_access(
     return await list_org_app_access_handler(form, db)
 
 
-@manage_router.post("/apps/org-access/add", summary="Add Organization App Access")
-async def add_org_app_access(
-    access_data: AddOrgAppAccessForm,
+@manage_router.post("/apps/org-access/update", summary="Update Organization App Access")
+async def update_org_app_access(
+    access_data: AdminUpdateOrgAppAccess,
     user_context: KitsaAdminContext,  # Write access for manage routes
     db: DBSession
 ):
     """
-    Grant access to an app for multiple organizations.
+    Update app access for an organization - add new access and remove old access.
     
-    - **access_data**: Form containing app ID, organization IDs, and access configuration
-    """
-    return await add_org_app_access_handler(access_data, db)
-
-
-@manage_router.post("/apps/org-access/remove", summary="Remove Organization App Access")
-async def remove_org_app_access(
-    removal_data: RemoveOrgAppAccessForm,
-    user_context: KitsaAdminContext,  # Write access for manage routes
-    db: DBSession
-):
-    """
-    Remove access to an app for multiple organizations.
+    This endpoint synchronizes the organization's app access by:
+    - Creating access for apps in target_app_ids that don't have access
+    - Removing access for apps not in target_app_ids that currently have access
+    - Validating that the organization and all app IDs exist in the system
     
-    - **removal_data**: Form containing app ID and organization IDs to remove access from
+    - **access_data**: Form containing organization ID, app IDs, and access configuration
     """
-    return await remove_org_app_access_handler(removal_data, db)
+    access_data.user_id = user_context["user_id"]
+    return await update_org_app_access_handler(access_data, db)
 
 
 #---------------------------------------------------------
