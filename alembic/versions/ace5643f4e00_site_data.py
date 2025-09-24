@@ -122,6 +122,7 @@ def upgrade() -> None:
         sa.Column('value_ctgov', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('value_google', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('value_public', postgresql.JSONB(), nullable=False, server_default='{}'),
+        sa.Column('value_ai', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('value_override', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('source_id_ctgov', sa.Integer(), nullable=True),
         sa.Column('source_id_google', sa.Integer(), nullable=True),
