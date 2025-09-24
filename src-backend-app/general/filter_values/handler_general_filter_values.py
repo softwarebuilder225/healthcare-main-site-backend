@@ -15,6 +15,7 @@ from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
 from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.curation import SiteCurationMaster
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
+from common.sqlalchemy_models.apps.app import AppList
 from common.utils.pipelines.templates import pipeline_templates
 
 
@@ -211,6 +212,33 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             output = {
                 "groups": groups_data,
                 "total_found": len(groups_data),
+                "search_term": text_filter.strip() if text_filter else None
+            }
+
+        elif module == 'all_app_list':
+            query = select(AppList)
+
+            if text_filter and len(text_filter.strip()) >= 2:
+                search_text = f"%{text_filter.strip()}%"
+                query = query.where(
+                    AppList.name.ilike(search_text)
+                )
+
+            query = query.order_by(AppList.name)
+            result = await db.execute(query)
+            apps = result.scalars().all()
+
+            apps_data = []
+            for app in apps:
+                app_dict = {
+                    "id": app.id,
+                    "app_name": app.name,
+                }
+                apps_data.append(app_dict)
+
+            output = {
+                "apps": apps_data,
+                "total_found": len(apps_data),
                 "search_term": text_filter.strip() if text_filter else None
             }
 
