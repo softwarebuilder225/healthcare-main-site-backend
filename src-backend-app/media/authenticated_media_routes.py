@@ -149,28 +149,27 @@ def create_cache_headers(access_level: str = "authenticated", s3_etag: Optional[
     max_age_seconds = cache_times.get(access_level, 7200)
     expires = datetime.now(timezone.utc) + timedelta(seconds=max_age_seconds)
     
-    cache_control = "private, max-age={}".format(max_age_seconds)
+    # FIXED: Use public cache-control for CloudFront caching with must-revalidate for private content
     if access_level == "private":
-        cache_control += ", must-revalidate"
+        cache_control = "public, max-age={}, must-revalidate".format(max_age_seconds)
+    else:
+        cache_control = "public, max-age={}".format(max_age_seconds)
     
     headers = {
         "Cache-Control": cache_control,
         "Expires": expires.strftime("%a, %d %b %Y %H:%M:%S GMT"),
     }
     
-    # Set appropriate Vary headers based on access level
+    # Let CloudFront cache policy handle everything
     if access_level == "authenticated":
-        # For authenticated content - shared cache, don't vary by cookie
-        headers["Vary"] = "Accept-Encoding"
+        # Don't set any Vary header for shared caching
+        pass
     elif access_level == "org":
         # For org content - vary by org context only
-        headers["Vary"] = "X-Org-Context, Accept-Encoding"
+        headers["Vary"] = "X-Org-Context"
     elif access_level == "private":
         # For private content - vary by user context only
-        headers["Vary"] = "X-User-Context, Accept-Encoding"
-    else:
-        # Default case
-        headers["Vary"] = "Accept-Encoding"
+        headers["Vary"] = "X-User-Context"
     
     # Only add ETag if we have a content-based one from S3
     if s3_etag:
