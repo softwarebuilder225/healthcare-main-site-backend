@@ -17,6 +17,7 @@ from common.sqlalchemy_models.sites.curation import SiteCurationMaster
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.apps.app import AppList
 from common.utils.pipelines.templates import get_pipeline_templates
+from common.sqlalchemy_models.apps.app import AppList
 
 
 logger = logging.getLogger(__name__)
