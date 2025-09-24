@@ -61,6 +61,15 @@ from manage.layers.list.handler_layer_group_list_group_centric    import handler
 from manage.layers.list.handler_layer_group_list_org_centric      import handler as handler_layer_group_list_org_centric, AdminFetchOrgGroupLayers as OrgCentricRequest
 from manage.layers.list.handler_layer_group_list_single_org       import handler as handler_layer_group_list_single_org, AdminFetchOrgLayerGroups as SingleOrgRequest
 
+# Manage Apps
+# --------------------------
+from manage.apps.app_list.handler_manage_apps_list           import handler as list_apps_handler, ListAppsForm
+from manage.apps.app_list.handler_manage_apps_add            import handler as add_app_handler, AddAppForm
+from manage.apps.app_list.handler_manage_apps_delete         import handler as delete_app_handler, DeleteAppForm
+from manage.apps.org_app_access.handler_org_app_access_list import handler as list_org_app_access_handler, ListOrgAppAccessForm
+from manage.apps.org_app_access.handler_org_app_access_add   import handler as add_org_app_access_handler, AddOrgAppAccessForm
+from manage.apps.org_app_access.handler_org_app_access_remove import handler as remove_org_app_access_handler, RemoveOrgAppAccessForm
+
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -776,6 +785,176 @@ async def check_user_email(
     - **email**: Email address to check (required)
     """
     return await check_user_email_handler(email_data, db)
+
+
+#---------------------------------------------------------
+# APIs called from the Kitsa Management - Manage Apps
+#---------------------------------------------------------
+
+# -----------------------------------------
+# App Management
+# -----------------------------------------
+
+@manage_router.get("/apps/list", summary="List Apps")
+async def list_apps(
+    user_context: KitsaViewerContext,  # Read access for manage routes
+    db: DBSession,
+    name: Optional[str] = Query(None, description="Filter by name (partial match)"),
+    description: Optional[str] = Query(None, description="Filter by description (partial match)"),
+    category: Optional[List[str]] = Query(None, description="Filter by categories (finds records containing any of these categories)"),
+    type: Optional[List[str]] = Query(None, description="Filter by types (finds records containing any of these types)"),
+    vendor: Optional[str] = Query(None, description="Filter by vendor (partial match)"),
+    is_featured: Optional[bool] = Query(None, description="Filter by featured status"),
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    is_verified: Optional[bool] = Query(None, description="Filter by verified status"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, ge=1, le=100, description="Max number of results per page"),
+    sort_by: str = Query("name", description="Sort by field (name, created_at, vendor, etc.)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc/desc)")
+):
+    """
+    Get a paginated list of apps with filtering options.
+    
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results per page (1-100)
+    - **sort_by**: Sort by field (name, created_at, vendor, etc.)
+    - **sort_dir**: Sort direction (asc/desc)
+    - **name**: Filter by name (partial match)
+    - **description**: Filter by description (partial match)
+    - **category**: Filter by categories (array overlap)
+    - **type**: Filter by types (array overlap)
+    - **vendor**: Filter by vendor (partial match)
+    - **is_featured**: Filter by featured status
+    - **is_active**: Filter by active status
+    - **is_verified**: Filter by verified status
+    """
+    
+    # Create the form object with the request parameters
+    form = ListAppsForm(
+        name=name,
+        description=description,
+        category=category,
+        type=type,
+        vendor=vendor,
+        is_featured=is_featured,
+        is_active=is_active,
+        is_verified=is_verified,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    
+    return await list_apps_handler(form, db)
+
+
+@manage_router.post("/apps/add", summary="Add App")
+async def add_app(
+    app_data: AddAppForm,
+    user_context: KitsaAdminContext,  # Write access for manage routes
+    db: DBSession
+):
+    """
+    Create a new app in the system.
+    
+    - **app_data**: The app form data containing all app information
+    """
+    return await add_app_handler(app_data, db)
+
+
+@manage_router.delete("/apps/delete/{app_id}", summary="Delete App")
+async def delete_app(
+    app_id: int,
+    user_context: KitsaAdminContext,  # Write access for manage routes
+    db: DBSession
+):
+    """
+    Delete an app from the system.
+    
+    - **app_id**: ID of the app to delete
+    """
+    
+    # Create the form object with the request parameters
+    form = DeleteAppForm(app_id=app_id)
+    
+    return await delete_app_handler(form, db)
+
+
+# -----------------------------------------
+# Organization App Access Management
+# -----------------------------------------
+
+@manage_router.get("/apps/org-access/list", summary="List Organization App Access")
+async def list_org_app_access(
+    user_context: KitsaViewerContext,  # Read access for manage routes
+    db: DBSession,
+    app_id: Optional[int] = Query(None, description="Filter by app ID"),
+    org_id: Optional[int] = Query(None, description="Filter by organization ID"),
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    access_level: Optional[str] = Query(None, description="Filter by access level"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, ge=1, le=100, description="Max number of results per page"),
+    sort_by: str = Query("org_name", description="Sort by field (org_name, app_name, access_level, etc.)"),
+    sort_dir: str = Query("asc", description="Sort direction (asc/desc)")
+):
+    """
+    Get a paginated list of organization app access records with filtering options.
+    
+    - **page**: Page number (0-based)
+    - **limit**: Max number of results per page (1-100)
+    - **sort_by**: Sort by field (org_name, app_name, access_level, etc.)
+    - **sort_dir**: Sort direction (asc/desc)
+    - **app_id**: Filter by app ID
+    - **org_id**: Filter by organization ID
+    - **is_active**: Filter by active status
+    - **access_level**: Filter by access level (basic, premium, enterprise)
+    """
+    
+    # Create the form object with the request parameters
+    form = ListOrgAppAccessForm(
+        app_id=app_id,
+        org_id=org_id,
+        is_active=is_active,
+        access_level=access_level,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        }
+    )
+    
+    return await list_org_app_access_handler(form, db)
+
+
+@manage_router.post("/apps/org-access/add", summary="Add Organization App Access")
+async def add_org_app_access(
+    access_data: AddOrgAppAccessForm,
+    user_context: KitsaAdminContext,  # Write access for manage routes
+    db: DBSession
+):
+    """
+    Grant access to an app for multiple organizations.
+    
+    - **access_data**: Form containing app ID, organization IDs, and access configuration
+    """
+    return await add_org_app_access_handler(access_data, db)
+
+
+@manage_router.post("/apps/org-access/remove", summary="Remove Organization App Access")
+async def remove_org_app_access(
+    removal_data: RemoveOrgAppAccessForm,
+    user_context: KitsaAdminContext,  # Write access for manage routes
+    db: DBSession
+):
+    """
+    Remove access to an app for multiple organizations.
+    
+    - **removal_data**: Form containing app ID and organization IDs to remove access from
+    """
+    return await remove_org_app_access_handler(removal_data, db)
 
 
 #---------------------------------------------------------
