@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter
 )
 from common.sqlalchemy_models.user.user import User
 
@@ -36,6 +36,19 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
             created_by=user_id,
             updated_by=user_id
         )
+
+        for param in form.parameters:
+            parameter = KitsaPipelineParameter(
+                pipeline_id=pipeline_definition.pipeline_id,
+                name=param.name,
+                description=param.description,
+                param_type=param.param_type,
+                default=param.default,
+                choices=param.choices or [],
+                created_by=user_id,
+                updated_by=user_id
+            )
+            db.add(parameter)
 
         # Create and add stage definitions
         stage_definitions = []

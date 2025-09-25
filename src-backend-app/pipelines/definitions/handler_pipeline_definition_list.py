@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
     KitsaOperationsPipelineDefinition, KitsaStageParameterAssociation,
-    KitsaOperationsPipelineStageDefinition
+    KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,12 +34,13 @@ async def handler(
 ) -> StandardResponse:
     """List pipeline definitions with filtering and include parameters"""
 
-    # Fixed eager loading - properly load the relationships
+    # Updated eager loading to include direct parameters relationship
     query = select(KitsaOperationsPipelineDefinition).options(
         selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
         .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
         .selectinload(KitsaStageParameterAssociation.parameter),
-        selectinload(KitsaOperationsPipelineDefinition.parameters)
+        selectinload(KitsaOperationsPipelineDefinition.parameters)  # Load pipeline parameters directly
+        .selectinload(KitsaPipelineParameter.associations)  # Load their associations
     )
 
     if keyword:
@@ -71,24 +72,25 @@ async def handler(
             for stage in pipe.stage_definitions
         }
 
-        # Build parameter to stages mapping
-        param_to_stages = {}
-
-        for stage in pipe.stage_definitions:
-            for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
-                param = param_assoc.parameter  # This is KitsaPipelineParameter
-                if param.id not in param_to_stages:
-                    param_to_stages[param.id] = {
-                        "id": param.id,
-                        "name": param.name,
-                        "param_type": param.param_type.value,
-                        "default": param.default,
-                        "choices": param.choices,
-                        "description": param.description,
-                        "stages": []
-                    }
-                # Add stage info to this parameter
-                param_to_stages[param.id]["stages"].append(stage_map[stage.id])
+        # Build parameters list from direct pipeline parameters relationship
+        parameters_list = []
+        
+        for param in pipe.parameters:  # Get all parameters directly from pipeline
+            # Find which stages this parameter is associated with
+            associated_stages = []
+            for association in param.associations:
+                if association.stage_id in stage_map:
+                    associated_stages.append(stage_map[association.stage_id])
+            
+            parameters_list.append({
+                "id": param.id,
+                "name": param.name,
+                "param_type": param.param_type.value,
+                "default": param.default,
+                "choices": param.choices,
+                "description": param.description,
+                "stages": associated_stages  # Will be empty list if no associations
+            })
 
         pipelines.append({
             "id": pipe.id,
@@ -109,7 +111,7 @@ async def handler(
                 'tags': stage.tags,
                 'notes': stage.notes,
             } for stage in pipe.stage_definitions],
-            "parameters": list(param_to_stages.values())
+            "parameters": parameters_list  # Now includes ALL pipeline parameters
         })
 
     return StandardResponse(
