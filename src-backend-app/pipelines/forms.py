@@ -2,6 +2,16 @@ from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 
+class PipelineParameterForm(BaseModel):
+    id: Optional[int] = None
+    name: str
+    description: Optional[str] = None
+    param_type: Literal['text', 'number', 'select']
+    default: str
+    choices: Optional[List[str]] = None
+    stages: Optional[List[int]] = []
+
+
 class StageDefinitionForm(BaseModel):
     stage_id: str = Field(..., min_length=2, max_length=255)
     stage_name: str = Field(..., min_length=2, max_length=255)
@@ -21,6 +31,10 @@ class CreatePipelineDefintionForm(BaseModel):
     pipeline_id     : str = Field(..., min_length=2, max_length=255, description="Unique pipeline identifier")
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
+    parameters      : Optional[List[PipelineParameterForm]] = Field(
+        default_factory=list,
+        description="List of pipeline parameters"
+    )
 
     stages          : list[StageDefinitionForm] = Field(..., description="List of stage definitions")
 
@@ -35,6 +49,14 @@ class CreatePipelineDefintionForm(BaseModel):
                     "cpu": 2048,
                     "memory": 4096
                 },
+                "parameters": [
+                    {
+                        "name": "ehr",
+                        "param_type": "select",
+                        "default": "modmed",
+                        "choices": ["modmed, sevocity"]
+                    }
+                ],
                 "stages": [
                     {
                         "stage_id": "stage-1",
@@ -67,6 +89,11 @@ class UpdatePipelineDefintionForm(BaseModel):
     """Organization creation request model"""
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
+    parameters      : Optional[List[PipelineParameterForm]] = Field(
+        default_factory=list,
+        description="List of pipeline parameters"
+    )
+
     stages          : List[StageDefinitionForm] = Field(...)
 
     model_config = {
@@ -79,6 +106,14 @@ class UpdatePipelineDefintionForm(BaseModel):
                     "cpu": 2048,
                     "memory": 4096
                 },
+                "parameters": [
+                    {
+                        "name": "ehr",
+                        "param_type": "select",
+                        "default": "sevocity",
+                        "choices": ["modmed, sevocity"]
+                    }
+                ],
                 "stages": [
                     {
                         "stage_id": "stage-1",
@@ -93,16 +128,6 @@ class UpdatePipelineDefintionForm(BaseModel):
             }
         }
     }
-
-
-class PipelineParameterForm(BaseModel):
-    id: Optional[int] = None
-    name: str
-    description: Optional[str] = None
-    param_type: Literal['text', 'number', 'select']
-    default: str
-    choices: Optional[List[str]] = None
-    stages: List[int]  # list of stage PKs
 
 
 class UpdatePipelineParameterForm(BaseModel):
