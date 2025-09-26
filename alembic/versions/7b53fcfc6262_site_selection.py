@@ -25,8 +25,9 @@ def upgrade() -> None:
 
     # Create ENUM references for use in tables (enums already exist from schema file)
     site_selection_status = ENUM('in_progress', 'completed', 'archived', name='siteselectionstatus', schema='site_selection', create_type=False)
-    site_status = ENUM('active', 'inactive', 'suspended', 'pending_verification', 'closed', name='sitestatus', schema='site_selection', create_type=False)
-
+    site_status = ENUM('qualified', 'disqualified', 'in_progress', name='sitestatus', schema='site_selection', create_type=False)
+    activity_type = ENUM('note', 'document_upload', 'status_update', 'meeting_scheduled', 'task_assigned', 'follow_up_request', name='activitytype', schema='site_selection', create_type=False)
+    priority_type = ENUM('low', 'medium', 'high', 'urgent', name='prioritytype', schema='site_selection', create_type=False)
 
     # Create Site Selection Tables
     create_table_safely('my_site_selection',
@@ -91,7 +92,7 @@ def upgrade() -> None:
         sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
         sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
 
-        sa.Column('status', site_status, nullable=False, server_default='active'),
+        sa.Column('status', site_status, nullable=False, server_default='in_progress'),
         sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
         sa.Column('notes', sa.Text()),
 
@@ -134,10 +135,65 @@ def upgrade() -> None:
     ],
         schema='site_selection'
     )
+
+    # Create Site Feasibility Tables
+    create_table_safely('site_selection_activities',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('site_selection_site_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection_sites.id', ondelete="CASCADE"), nullable=False),
+
+        sa.Column('activity_type', activity_type, nullable=False),
+        sa.Column('activity_detail', sa.String(512), nullable=True),
+        sa.Column('activity_info', postgresql.JSONB(), server_default='{}'),
+
+        sa.Column('priority', priority_type, server_default='medium'),
+        sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
+        sa.Column('notes', sa.Text()),
+
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['site_selection_site_id'], ['site_selection.my_site_selection_sites.id'], ondelete='CASCADE'),
+    ],
+        schema='site_selection'
+    )
+
+    create_table_safely('site_selection_activity_documents',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('activity_id', sa.BigInteger(), sa.ForeignKey('site_selection.site_selection_activities.id', ondelete="CASCADE"), nullable=False),
+
+        sa.Column('document_type', sa.String(255), nullable=False),
+        sa.Column('file_name', sa.String(255), nullable=False),
+        sa.Column('file_path', sa.String(512), nullable=False),
+        sa.Column('file_size', sa.BigInteger()),
+        sa.Column('mime_type', sa.String(100)),
+        sa.Column('description', sa.Text()),
+
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['activity_id'], ['site_selection.site_selection_activities.id'], ondelete='CASCADE'),
+    ],
+        schema='site_selection'
+    )
  
 
 def downgrade() -> None:
     # Drop tables in reverse order
+    op.drop_table('site_selection_activity_documents', schema='site_selection')
+    op.drop_table('site_selection_activities', schema='site_selection')
+    
     op.drop_table('site_agent_results', schema='site_selection')
     op.drop_table('my_site_selection_sites', schema='site_selection')
     op.drop_table('site_selection_trial_info', schema='site_selection')
