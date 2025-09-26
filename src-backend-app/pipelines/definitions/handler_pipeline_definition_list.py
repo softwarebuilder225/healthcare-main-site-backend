@@ -36,11 +36,9 @@ async def handler(
 
     # Updated eager loading to include direct parameters relationship
     query = select(KitsaOperationsPipelineDefinition).options(
-        selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
-        .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
-        .selectinload(KitsaStageParameterAssociation.parameter),
-        selectinload(KitsaOperationsPipelineDefinition.parameters)  # Load pipeline parameters directly
-        .selectinload(KitsaPipelineParameter.associations)  # Load their associations
+        selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
+        selectinload(KitsaOperationsPipelineDefinition.parameters)
+        .selectinload(KitsaPipelineParameter.associations)
     )
 
     if keyword:
@@ -62,7 +60,7 @@ async def handler(
 
     pipelines = []
     for pipe in pipeline_definitions:
-        # Create a map of stage info for parameter association
+        # Create a map of stage info
         stage_map = {
             stage.id: {
                 "id": stage.id, 
@@ -72,10 +70,19 @@ async def handler(
             for stage in pipe.stage_definitions
         }
 
-        # Build parameters list from direct pipeline parameters relationship
+        # Alternative approach: Query ALL parameters for this pipeline directly
+        # This ensures we get every parameter, regardless of association method
+        params_result = await db.execute(
+            select(KitsaPipelineParameter)
+            .options(selectinload(KitsaPipelineParameter.associations))
+            .where(KitsaPipelineParameter.pipeline_id == pipe.pipeline_id)
+        )
+        all_pipeline_parameters = params_result.scalars().all()
+
+        # Build parameters list with their stage associations
         parameters_list = []
         
-        for param in pipe.parameters:  # Get all parameters directly from pipeline
+        for param in all_pipeline_parameters:
             # Find which stages this parameter is associated with
             associated_stages = []
             for association in param.associations:
@@ -89,7 +96,7 @@ async def handler(
                 "default": param.default,
                 "choices": param.choices,
                 "description": param.description,
-                "stages": associated_stages  # Will be empty list if no associations
+                "stages": associated_stages  # Empty list for pipeline-level, populated for stage-level
             })
 
         pipelines.append({
@@ -111,7 +118,7 @@ async def handler(
                 'tags': stage.tags,
                 'notes': stage.notes,
             } for stage in pipe.stage_definitions],
-            "parameters": parameters_list  # Now includes ALL pipeline parameters
+            "parameters": parameters_list  # ALL parameters: pipeline-level + stage-level
         })
 
     return StandardResponse(

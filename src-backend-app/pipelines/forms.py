@@ -18,6 +18,7 @@ class StageDefinitionForm(BaseModel):
     stage_description: Optional[str] = None
     display_order: Optional[int] = None
     stage_run_config: dict = Field(...)
+    parameters: Optional[List[PipelineParameterForm]] = []
 
 
 class ResourceConfig(BaseModel):
