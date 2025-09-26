@@ -86,6 +86,30 @@ def upgrade() -> None:
         schema='site_selection'
     )
 
+    create_table_safely('site_selection_team_members',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
+        sa.Column('role', sa.String(100), nullable=False),
+
+        sa.Column('can_edit', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+        sa.Column('can_manage_team', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('site_selection_id', 'user_id', name='uq_site_selection_team_member'),
+    ],
+        schema='site_selection'
+    )
+
     create_table_safely('my_site_selection_sites',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -196,5 +220,6 @@ def downgrade() -> None:
     
     op.drop_table('site_agent_results', schema='site_selection')
     op.drop_table('my_site_selection_sites', schema='site_selection')
+    op.drop_table('site_selection_team_members', schema='site_selection')
     op.drop_table('site_selection_trial_info', schema='site_selection')
     op.drop_table('my_site_selection', schema='site_selection')
