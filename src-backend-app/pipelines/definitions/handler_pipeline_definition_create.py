@@ -32,6 +32,7 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
         pipeline_definition = KitsaOperationsPipelineDefinition(
             pipeline_id=form.pipeline_id,
             pipeline_name=form.pipeline_name,
+            ssm_parameter=form.ssm_parameter,
             resource_config=form.resource_config or {},
             created_by=user_id,
             updated_by=user_id

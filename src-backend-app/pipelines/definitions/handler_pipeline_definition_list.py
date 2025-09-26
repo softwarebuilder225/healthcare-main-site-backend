@@ -103,6 +103,7 @@ async def handler(
             "id": pipe.id,
             "pipeline_id": pipe.pipeline_id,
             "pipeline_name": pipe.pipeline_name,
+            "ssm_parameter": pipe.ssm_parameter,
             "resource_config": pipe.resource_config,
             "created_at": str(pipe.created_at),
             "updated_at": str(pipe.updated_at),

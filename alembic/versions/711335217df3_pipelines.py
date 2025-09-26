@@ -66,6 +66,7 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('pipeline_id', sa.String(), nullable=False),
             sa.Column('pipeline_name', sa.String(), nullable=False),
+            sa.Column('ssm_parameter', sa.String(), nullable=False),
             sa.Column('resource_config', postgresql.JSONB(), nullable=False, server_default='{}'),
             # Base columns
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
