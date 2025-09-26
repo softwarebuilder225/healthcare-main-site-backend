@@ -66,7 +66,7 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
                 name=param_form.name,
                 description=param_form.description,
                 param_type=param_form.param_type,
-                default=param_form.default,
+                default=str(param_form.default) if param_form.default else None,
                 choices=param_form.choices or [],
                 created_by=user_id,
                 updated_by=user_id
@@ -104,7 +104,7 @@ async def handler(form: CreatePipelineDefintionForm, db: DBSession, user_id: Opt
                             name=param_form.name,
                             description=param_form.description,
                             param_type=param_form.param_type,
-                            default=param_form.default,
+                            default=str(param_form.default) if param_form.default else None,
                             choices=param_form.choices or [],
                             created_by=user_id,
                             updated_by=user_id

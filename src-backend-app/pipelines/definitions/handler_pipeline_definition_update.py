@@ -111,7 +111,7 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
                 param.name = param_form.name
                 param.description = param_form.description
                 param.param_type = ParameterType(param_form.param_type)
-                param.default = param_form.default
+                param.default = str(param_form.default) if param_form.default else None
                 param.choices = param_form.choices
                 parameters_to_keep.add(param_form.id)
             else:
@@ -121,7 +121,7 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
                     name=param_form.name,
                     description=param_form.description,
                     param_type=ParameterType(param_form.param_type),
-                    default=param_form.default,
+                    default=str(param_form.default) if param_form.default else None,
                     choices=param_form.choices
                 )
                 db.add(param)
@@ -298,7 +298,7 @@ async def update_pipeline_parameters(
         param.name = param_data.name
         param.description = param_data.description
         param.param_type = param_data.param_type
-        param.default = param_data.default
+        param.default = str(param_data.default)
         param.choices = param_data.choices
         param.updated_by = user_id
 

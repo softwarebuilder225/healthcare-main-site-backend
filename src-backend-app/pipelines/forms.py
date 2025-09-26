@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 class PipelineParameterForm(BaseModel):
     id: Optional[int] = None
-    name: str
+    name: Union[str, int, float]
     description: Optional[str] = None
     param_type: Literal['text', 'number', 'select']
     default: str
