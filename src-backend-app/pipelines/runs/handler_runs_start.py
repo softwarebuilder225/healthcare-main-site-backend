@@ -21,7 +21,6 @@ from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
 from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
 
-from ..definitions.handler_pipeline_start import get_pipeline_sm_parameter_mapping
 from ..forms import PipelineRerunForm
 
 logger = logging.getLogger(__name__)
@@ -229,9 +228,7 @@ async def handler_rerun_pipeline(
 
         # Step 8: Initialize ECS Fargate task execution
         try:
-            # Get the parameter store path for this pipeline
-            parameter_mapping = get_pipeline_sm_parameter_mapping()
-            parameter_store_path = parameter_mapping.get(pipeline_run.pipeline_id)
+            parameter_store_path = pipeline_definition.ecs_params
             
             if not parameter_store_path:
                 logger.error(f"No parameter store path found for pipeline {pipeline_run.pipeline_id}. Pipeline rerun failed.")
