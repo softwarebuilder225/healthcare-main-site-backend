@@ -25,40 +25,43 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     """Upgrade schema."""
 
+    # Create the pipelines schema
+    op.execute('CREATE SCHEMA IF NOT EXISTS pipelines')
+
     # Define pipeline enums
     pipeline_run_status = ENUM(
         'initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout',
         name='pipelinerunstatus',
-        schema='kitsa'
+        schema='pipelines'
     )
     
     pipeline_stage_status = ENUM(
         'pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout',
         name='pipelinestagestatus',
-        schema='kitsa'
+        schema='pipelines'
     )
     
     recurring_schedule_type = ENUM(
         'interval', 'cron', 'daily', 'weekly', 'monthly', 'manual',
         name='recurringscheduletype',
-        schema='kitsa'
+        schema='pipelines'
     )
     
     recurring_run_status = ENUM(
         'active', 'paused', 'disabled', 'expired',
         name='recurringrunstatus',
-        schema='kitsa'
+        schema='pipelines'
     )
 
     pipeline_param_type = ENUM(
         'text', 'number', 'select',
         name='parametertype',
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 1. Pipeline Definition Table
     create_table_safely(
-        'kitsa_operations_pipeline_definition',
+        'pipelines_operations_pipeline_definition',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -71,17 +74,17 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [
-            sa.UniqueConstraint('pipeline_id', name='uq_kitsa_operations_pipeline_definition'),
+            sa.UniqueConstraint('pipeline_id', name='uq_pipelines_operations_pipeline_definition'),
         ],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 2. Pipeline Stage Definition Table
     create_table_safely(
-        'kitsa_operations_pipeline_stage_definition',
+        'pipelines_operations_pipeline_stage_definition',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('stage_id', sa.String(), nullable=False),
             sa.Column('stage_name', sa.String(), nullable=False),
             sa.Column('display_order', sa.Integer(), nullable=False, server_default='1'),
@@ -97,17 +100,17 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [
-            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_kitsa_operations_pipeline_stage_definition'),
+            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_pipelines_operations_pipeline_stage_definition'),
         ],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 3. Pipeline Recurring Run Table
     create_table_safely(
-        'kitsa_operations_pipeline_recurring_run',
+        'pipelines_operations_pipeline_recurring_run',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('recurring_run_name', sa.String(), nullable=False),
             sa.Column('schedule_type', recurring_schedule_type, nullable=False),
             sa.Column('schedule_expression', sa.String(), nullable=False),
@@ -134,17 +137,17 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 4. Pipeline Run Table
     create_table_safely(
-        'kitsa_operations_pipeline_run',
+        'pipelines_operations_pipeline_run',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('pipeline_name', sa.String(), nullable=False),
-            sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_recurring_run.id', ondelete='CASCADE'), nullable=True),
+            sa.Column('recurring_run_id', sa.BigInteger(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_recurring_run.id', ondelete='CASCADE'), nullable=True),
             sa.Column('status', pipeline_run_status, nullable=False, server_default='initiated'),
             sa.Column('started_at', sa.DateTime(timezone=True), nullable=False),
             sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
@@ -165,16 +168,16 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 5. Pipeline Run Detail Table
     create_table_safely(
-        'kitsa_operations_pipeline_run_detail',
+        'pipelines_operations_pipeline_run_detail',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('run_id', sa.BigInteger(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_run.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_stage_id', sa.BigInteger(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
             sa.Column('pipeline_stage_key', sa.String(), nullable=False),
             sa.Column('pipeline_stage_name', sa.String(), nullable=False),
             sa.Column('stage_status', pipeline_stage_status, nullable=False, server_default='pending'),
@@ -192,17 +195,17 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [
-            sa.UniqueConstraint('run_id', 'pipeline_stage_id', name='uq_kitsa_operations_pipeline_run_detail'),
+            sa.UniqueConstraint('run_id', 'pipeline_stage_id', name='uq_pipelines_operations_pipeline_run_detail'),
         ],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 6. Pipeline Parameter Table
     create_table_safely(
-        'kitsa_pipeline_parameter',
+        'pipelines_pipeline_parameter',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
+            sa.Column('pipeline_id', sa.String(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_definition.pipeline_id', ondelete='CASCADE'), nullable=False),
             sa.Column('name', sa.String(), nullable=False),
             sa.Column('description', sa.String(), nullable=True),
             sa.Column('param_type', pipeline_param_type, nullable=False),
@@ -215,16 +218,16 @@ def upgrade() -> None:
             sa.Column('updated_by', sa.BigInteger(), nullable=True),
         ],
         [],
-        schema='kitsa'
+        schema='pipelines'
     )
 
     # 7. Stage Parameter Association Table
     create_table_safely(
-        'kitsa_stage_parameter_association',
+        'pipelines_stage_parameter_association',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('stage_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('parameter_id', sa.BigInteger(), sa.ForeignKey('kitsa.kitsa_pipeline_parameter.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('stage_id', sa.BigInteger(), sa.ForeignKey('pipelines.pipelines_operations_pipeline_stage_definition.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('parameter_id', sa.BigInteger(), sa.ForeignKey('pipelines.pipelines_pipeline_parameter.id', ondelete='CASCADE'), nullable=False),
             # Base columns
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -234,23 +237,26 @@ def upgrade() -> None:
         [
             sa.UniqueConstraint('stage_id', 'parameter_id', name='uq_stage_parameter'),
         ],
-        schema='kitsa'
+        schema='pipelines'
     )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_table('kitsa_stage_parameter_association', schema='kitsa')
-    op.drop_table('kitsa_pipeline_parameter', schema='kitsa')
-    op.drop_table('kitsa_operations_pipeline_run_detail', schema='kitsa')
-    op.drop_table('kitsa_operations_pipeline_run', schema='kitsa')
-    op.drop_table('kitsa_operations_pipeline_stage_definition', schema='kitsa')
-    op.drop_table('kitsa_operations_pipeline_recurring_run', schema='kitsa')
-    op.drop_table('kitsa_operations_pipeline_definition', schema='kitsa')
+    op.drop_table('pipelines_stage_parameter_association', schema='pipelines')
+    op.drop_table('pipelines_pipeline_parameter', schema='pipelines')
+    op.drop_table('pipelines_operations_pipeline_run_detail', schema='pipelines')
+    op.drop_table('pipelines_operations_pipeline_run', schema='pipelines')
+    op.drop_table('pipelines_operations_pipeline_stage_definition', schema='pipelines')
+    op.drop_table('pipelines_operations_pipeline_recurring_run', schema='pipelines')
+    op.drop_table('pipelines_operations_pipeline_definition', schema='pipelines')
 
     # Drop enums (order does not matter, but must be after all tables are dropped)
-    op.execute("DROP TYPE IF EXISTS kitsa.pipelinestagestatus")
-    op.execute("DROP TYPE IF EXISTS kitsa.pipelinerunstatus")
-    op.execute("DROP TYPE IF EXISTS kitsa.recurringrunstatus")
-    op.execute("DROP TYPE IF EXISTS kitsa.recurringscheduletype")
-    op.execute("DROP TYPE IF EXISTS kitsa.parametertype")
+    op.execute("DROP TYPE IF EXISTS pipelines.pipelinestagestatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.pipelinerunstatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.recurringrunstatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.recurringscheduletype")
+    op.execute("DROP TYPE IF EXISTS pipelines.parametertype")
+
+    # Drop the schema if it's empty (optional)
+    op.execute('DROP SCHEMA IF EXISTS pipelines CASCADE')
