@@ -31,7 +31,7 @@ class CreatePipelineDefintionForm(BaseModel):
 
     pipeline_id     : str = Field(..., min_length=2, max_length=255, description="Unique pipeline identifier")
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
-    ssm_parameter   : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
+    ecs_params      : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
     parameters      : Optional[List[PipelineParameterForm]] = Field(
         default_factory=list,
@@ -47,7 +47,7 @@ class CreatePipelineDefintionForm(BaseModel):
             "example": {
                 "pipeline_id": "ctgov",
                 "pipeline_name": "Refresh Ctgov AACT Data",
-                "ssm_parameter": "/kitsa/dev/aact/pipeline/tasks",
+                "ecs_params": "/kitsa/dev/aact/pipeline/tasks",
                 "resource_config": {
                     "cpu": 2048,
                     "memory": 4096
@@ -91,7 +91,7 @@ class CreatePipelineDefintionForm(BaseModel):
 class UpdatePipelineDefintionForm(BaseModel):
     """Organization creation request model"""
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
-    ssm_parameter   : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
+    ecs_params      : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
     parameters      : Optional[List[PipelineParameterForm]] = Field(
         default_factory=list,
@@ -106,7 +106,7 @@ class UpdatePipelineDefintionForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "pipeline_name": "Refresh Ctgov AACT Data",
-                "ssm_parameter": "/kitsa/dev/ehr_etl_pipeline/pipeline/tasks",
+                "ecs_params": "/kitsa/dev/ehr_etl_pipeline/pipeline/tasks",
                 "resource_config": {
                     "cpu": 2048,
                     "memory": 4096

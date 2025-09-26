@@ -46,7 +46,7 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
 
         # Update pipeline fields
         pipeline_definition.pipeline_name = form.pipeline_name
-        pipeline_definition.ssm_parameter = form.ssm_parameter
+        pipeline_definition.ecs_params = form.ecs_params
         pipeline_definition.resource_config = form.resource_config
         pipeline_definition.updated_by = user_id
 
