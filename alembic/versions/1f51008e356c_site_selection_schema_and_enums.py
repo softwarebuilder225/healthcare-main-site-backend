@@ -1,4 +1,4 @@
-"""site finder schema and enums
+"""site selection schema and enums
 
 Revision ID: 1f51008e356c
 Revises: ba237afd8349
@@ -23,16 +23,16 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
 
-    op.execute('CREATE SCHEMA IF NOT EXISTS site_finder')
+    op.execute('CREATE SCHEMA IF NOT EXISTS site_selection')
 
     # -----------------
-    # Site Finder ENUMS
+    # Site Selection ENUMS
     # -----------------
-    create_enum_if_not_exists('sitefinderstatus', ['in_progress', 'completed', 'archived'], schema='site_finder')
-    create_enum_if_not_exists('sitestatus',['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='site_finder')
+    create_enum_if_not_exists('siteselectionstatus', ['in_progress', 'completed', 'archived'], schema='site_selection')
+    create_enum_if_not_exists('sitestatus',['active', 'inactive', 'suspended', 'pending_verification', 'closed'], schema='site_selection')
 
 
 def downgrade() -> None:
     # Drop enums in reverse order
-    op.execute('DROP TYPE IF EXISTS site_finder.sitestatus')
-    op.execute('DROP TYPE IF EXISTS site_finder.sitefinderstatus')
+    op.execute('DROP TYPE IF EXISTS site_selection.sitestatus')
+    op.execute('DROP TYPE IF EXISTS site_selection.siteselectionstatus')
