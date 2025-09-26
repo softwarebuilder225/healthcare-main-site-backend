@@ -1,4 +1,4 @@
-"""site_finder
+"""site_selection
 
 Revision ID: 7b53fcfc6262
 Revises: 1f51008e356c
@@ -23,22 +23,20 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
 
-    op.execute('CREATE SCHEMA IF NOT EXISTS site_finder')
-
     # Create ENUM references for use in tables (enums already exist from schema file)
-    site_finder_status = ENUM('in_progress', 'completed', 'archived', name='sitefinderstatus', schema='site_finder', create_type=False)
-    site_status = ENUM('active', 'inactive', 'suspended', 'pending_verification', 'closed', name='sitestatus', schema='site_finder', create_type=False)
+    site_selection_status = ENUM('in_progress', 'completed', 'archived', name='siteselectionstatus', schema='site_selection', create_type=False)
+    site_status = ENUM('active', 'inactive', 'suspended', 'pending_verification', 'closed', name='sitestatus', schema='site_selection', create_type=False)
 
 
-    # Create Site Finder Tables
-    create_table_safely('my_site_finder',
+    # Create Site Selection Tables
+    create_table_safely('my_site_selection',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_finder_uq_id', sa.String(16), nullable=False, unique=True),
+        sa.Column('site_selection_uq_id', sa.String(16), nullable=False, unique=True),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('trial_id', sa.String(255), nullable=False),
         sa.Column('version_name', sa.String(100), nullable=False),
-        sa.Column('status', site_finder_status, nullable=False, server_default='in_progress'),
+        sa.Column('status', site_selection_status, nullable=False, server_default='in_progress'),
         sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
         sa.Column('notes', sa.Text()),
         # Base class columns
@@ -49,15 +47,15 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('site_finder_uq_id', name='uq_site_finder_my_site_finder'),
+        sa.UniqueConstraint('site_selection_uq_id', name='uq_site_selection_my_site_selection'),
     ],
-        schema='site_finder'
+        schema='site_selection'
     )
 
-    create_table_safely('site_finder_trial_info',
+    create_table_safely('site_selection_trial_info',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_finder_id', sa.BigInteger(), sa.ForeignKey('site_finder.my_site_finder.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
 
         sa.Column('trial_title', sa.String(512), nullable=True),
         sa.Column('conditions', sa.ARRAY(sa.String()), nullable=True),
@@ -80,17 +78,17 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_finder_id'], ['site_finder.my_site_finder.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_finder_id', name='uq_site_finder_trial_info'),
+        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('site_selection_id', name='uq_site_selection_trial_info'),
         
     ],
-        schema='site_finder'
+        schema='site_selection'
     )
 
-    create_table_safely('my_site_finder_sites',
+    create_table_safely('my_site_selection_sites',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_finder_id', sa.BigInteger(), sa.ForeignKey('site_finder.my_site_finder.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
         sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
 
         sa.Column('status', site_status, nullable=False, server_default='active'),
@@ -105,19 +103,19 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_finder_id'], ['site_finder.my_site_finder.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_finder_id', 'site_id', name='uq_site_finder_sites'),
+        sa.UniqueConstraint('site_selection_id', 'site_id', name='uq_site_selection_sites'),
         
     ],
-        schema='site_finder'
+        schema='site_selection'
     )
 
 
     create_table_safely('site_agent_results',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_finder_id', sa.BigInteger(), sa.ForeignKey('site_finder.my_site_finder.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
         sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete="CASCADE"), nullable=False),
         sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
 
@@ -129,18 +127,18 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_finder_id'], ['site_finder.my_site_finder.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_finder_id', 'conversation_id', 'site_id', name='uq_site_agent_results'),
+        sa.UniqueConstraint('site_selection_id', 'conversation_id', 'site_id', name='uq_site_agent_results'),
     ],
-        schema='site_finder'
+        schema='site_selection'
     )
  
 
 def downgrade() -> None:
     # Drop tables in reverse order
-    op.drop_table('site_agent_results', schema='site_finder')
-    op.drop_table('my_site_finder_sites', schema='site_finder')
-    op.drop_table('site_finder_trial_info', schema='site_finder')
-    op.drop_table('my_site_finder', schema='site_finder')
+    op.drop_table('site_agent_results', schema='site_selection')
+    op.drop_table('my_site_selection_sites', schema='site_selection')
+    op.drop_table('site_selection_trial_info', schema='site_selection')
+    op.drop_table('my_site_selection', schema='site_selection')
