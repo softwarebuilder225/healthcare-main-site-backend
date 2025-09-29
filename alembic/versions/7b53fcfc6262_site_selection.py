@@ -137,28 +137,28 @@ def upgrade() -> None:
     )
 
 
-    create_table_safely('site_agent_results',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
-        sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete="CASCADE"), nullable=False),
-        sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
+    # create_table_safely('site_agent_results',
+    # [
+    #     sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+    #     sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
+    #     sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete="CASCADE"), nullable=False),
+    #     sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
 
-        # Base class columns
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_selection_id', 'conversation_id', 'site_id', name='uq_site_agent_results'),
-    ],
-        schema='site_selection'
-    )
+    #     # Base class columns
+    #     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    #     sa.Column('created_by', sa.BigInteger(), nullable=True),
+    #     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    #     sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    # ],
+    # [
+    #     sa.PrimaryKeyConstraint('id'),
+    #     sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
+    #     sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
+    #     sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
+    #     sa.UniqueConstraint('site_selection_id', 'conversation_id', 'site_id', name='uq_site_agent_results'),
+    # ],
+    #     schema='site_selection'
+    # )
 
     # Create Site Feasibility Tables
     create_table_safely('site_selection_activities',
@@ -218,7 +218,7 @@ def downgrade() -> None:
     op.drop_table('site_selection_activity_documents', schema='site_selection')
     op.drop_table('site_selection_activities', schema='site_selection')
     
-    op.drop_table('site_agent_results', schema='site_selection')
+    # op.drop_table('site_agent_results', schema='site_selection')
     op.drop_table('my_site_selection_sites', schema='site_selection')
     op.drop_table('site_selection_team_members', schema='site_selection')
     op.drop_table('site_selection_trial_info', schema='site_selection')
