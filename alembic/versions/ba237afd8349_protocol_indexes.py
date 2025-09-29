@@ -170,12 +170,12 @@ def upgrade() -> None:
     # """)
 
     # index for vector similarity search using ivfflat
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_kb_embeddings_embeddings_ivfflat
-        ON protocol.knowledge_base_embeddings
-        USING ivfflat (embeddings vector_cosine_ops)
-        WITH (lists = 100)
-    """)
+    # op.execute("""
+    #     CREATE INDEX IF NOT EXISTS idx_protocol_kb_embeddings_embeddings_ivfflat
+    #     ON protocol.knowledge_base_embeddings
+    #     USING ivfflat (embeddings vector_cosine_ops)
+    #     WITH (lists = 100)
+    # """)
 
 
     # --------------------------------------------

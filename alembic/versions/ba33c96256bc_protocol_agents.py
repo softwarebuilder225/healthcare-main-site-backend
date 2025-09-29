@@ -253,7 +253,7 @@ def upgrade() -> None:
     create_table_safely('knowledge_base',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('scope', knowledge_base_scope, server_default='protocol_specific', nullable=False),
+        sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
         sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=True),
         sa.Column('type', knowledge_base_type, nullable=False),
         sa.Column('source_id', sa.String(255), nullable=False),
