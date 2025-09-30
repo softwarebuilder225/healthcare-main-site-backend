@@ -2,12 +2,23 @@ from typing import List, Literal, Optional, Union
 from pydantic import BaseModel, Field
 
 
+class PipelineParameterForm(BaseModel):
+    id: Optional[int] = None
+    name: Union[str, int, float]
+    description: Optional[str] = None
+    param_type: Literal['text', 'number', 'select']
+    default: str
+    choices: Optional[List[str]] = None
+    stages: Optional[List[int]] = []
+
+
 class StageDefinitionForm(BaseModel):
     stage_id: str = Field(..., min_length=2, max_length=255)
     stage_name: str = Field(..., min_length=2, max_length=255)
     stage_description: Optional[str] = None
     display_order: Optional[int] = None
     stage_run_config: dict = Field(...)
+    parameters: Optional[List[PipelineParameterForm]] = []
 
 
 class ResourceConfig(BaseModel):
@@ -20,7 +31,12 @@ class CreatePipelineDefintionForm(BaseModel):
 
     pipeline_id     : str = Field(..., min_length=2, max_length=255, description="Unique pipeline identifier")
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
+    ecs_params      : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
+    parameters      : Optional[List[PipelineParameterForm]] = Field(
+        default_factory=list,
+        description="List of pipeline parameters"
+    )
 
     stages          : list[StageDefinitionForm] = Field(..., description="List of stage definitions")
 
@@ -31,10 +47,19 @@ class CreatePipelineDefintionForm(BaseModel):
             "example": {
                 "pipeline_id": "ctgov",
                 "pipeline_name": "Refresh Ctgov AACT Data",
+                "ecs_params": "/kitsa/dev/aact/pipeline/tasks",
                 "resource_config": {
                     "cpu": 2048,
                     "memory": 4096
                 },
+                "parameters": [
+                    {
+                        "name": "ehr",
+                        "param_type": "select",
+                        "default": "modmed",
+                        "choices": ["modmed, sevocity"]
+                    }
+                ],
                 "stages": [
                     {
                         "stage_id": "stage-1",
@@ -66,7 +91,13 @@ class CreatePipelineDefintionForm(BaseModel):
 class UpdatePipelineDefintionForm(BaseModel):
     """Organization creation request model"""
     pipeline_name   : str = Field(..., min_length=2, max_length=255, description="Human readable pipeline name")
+    ecs_params      : str = Field(..., min_length=2, max_length=255, description="SSM Parameter name for task definitions")
     resource_config : dict = Field(..., description="Configuration for the pipeline resources")
+    parameters      : Optional[List[PipelineParameterForm]] = Field(
+        default_factory=list,
+        description="List of pipeline parameters"
+    )
+
     stages          : List[StageDefinitionForm] = Field(...)
 
     model_config = {
@@ -75,10 +106,19 @@ class UpdatePipelineDefintionForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "pipeline_name": "Refresh Ctgov AACT Data",
+                "ecs_params": "/kitsa/dev/ehr_etl_pipeline/pipeline/tasks",
                 "resource_config": {
                     "cpu": 2048,
                     "memory": 4096
                 },
+                "parameters": [
+                    {
+                        "name": "ehr",
+                        "param_type": "select",
+                        "default": "sevocity",
+                        "choices": ["modmed, sevocity"]
+                    }
+                ],
                 "stages": [
                     {
                         "stage_id": "stage-1",
@@ -93,16 +133,6 @@ class UpdatePipelineDefintionForm(BaseModel):
             }
         }
     }
-
-
-class PipelineParameterForm(BaseModel):
-    id: Optional[int] = None
-    name: str
-    description: Optional[str] = None
-    param_type: Literal['text', 'number', 'select']
-    default: str
-    choices: Optional[List[str]] = None
-    stages: List[int]  # list of stage PKs
 
 
 class UpdatePipelineParameterForm(BaseModel):

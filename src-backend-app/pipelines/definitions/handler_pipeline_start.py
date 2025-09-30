@@ -27,13 +27,6 @@ from ..forms import PipelineStartForm
 logger = logging.getLogger(__name__)
 
 
-def get_pipeline_sm_parameter_mapping() -> Dict[str, str]:
-    settings = get_settings()
-    return {
-        'ctgov': f'/{settings.PROJECT_NAME}/{settings.STAGE}/aact/pipeline/tasks'
-    }
-
-
 async def handler_run_pipeline(
     pipeline_id: str,
     payload: PipelineStartForm,
@@ -176,9 +169,7 @@ async def handler_run_pipeline(
 
         # Step 7: Initialize ECS Fargate task execution
         try:
-            # Get the parameter store path for this pipeline
-            parameter_mapping = get_pipeline_sm_parameter_mapping()
-            parameter_store_path = parameter_mapping.get(pipeline_id)
+            parameter_store_path = pipeline_definition.ecs_params
             
             if not parameter_store_path:
                 logger.error(f"No parameter store path found for pipeline {pipeline_id}. Pipeline run created but not executed.")
