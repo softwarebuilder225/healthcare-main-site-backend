@@ -1,13 +1,7 @@
 import logging
-import uuid
-import io
-from datetime import datetime
 from typing import Optional, List
 from fastapi import HTTPException, status, UploadFile
 from pydantic import BaseModel, Field
-from PIL import Image, ImageOps
-import boto3
-from botocore.exceptions import ClientError
 from sqlalchemy.future import select
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,6 +10,11 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import UserProfile, User
 from common.utils.config_settings import get_settings
+from common.utils.utils_photos import (
+    validate_image_file, process_image, upload_photo_to_s3,
+    delete_s3_objects, list_profile_objects, generate_random_key,
+    get_user_profile_prefix
+)
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -28,148 +27,6 @@ class UserProfilePhotoForm(BaseModel):
     """User profile photo upload request model"""
     user_id: Optional[int] = Field(None, description="User ID - Added by system from authentication context")
     file: UploadFile
-
-# Initialize S3 client
-s3_client = boto3.client('s3')
-
-def validate_image_file(file: UploadFile) -> None:
-    """Validate uploaded image file"""
-    # Check file extension
-    if not any(file.filename.lower().endswith(ext) for ext in settings.PROFILE_ALLOWED_EXTENSIONS):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid file type. Allowed: {', '.join(settings.PROFILE_ALLOWED_EXTENSIONS)}"
-        )
-    
-    # Reset file position to beginning
-    file.file.seek(0, 2)  # Seek to end
-    file_size = file.file.tell()
-    file.file.seek(0)  # Reset to beginning
-    
-    if file_size > settings.PROFILE_MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"File too large. Maximum size: {settings.PROFILE_MAX_FILE_SIZE // (1024*1024)}MB"
-        )
-
-def process_image(image_data: bytes, size: tuple, quality: int = 85) -> bytes:
-    """Process image: resize, optimize, convert to WebP"""
-    try:
-        # Open image
-        image = Image.open(io.BytesIO(image_data))
-        
-        # Handle EXIF orientation
-        image = ImageOps.exif_transpose(image)
-        
-        # Convert to RGB if necessary (for WebP conversion)
-        if image.mode in ("RGBA", "P"):
-            image = image.convert("RGB")
-        
-        # Resize image maintaining aspect ratio
-        image.thumbnail(size, Image.Resampling.LANCZOS)
-        
-        # Create a square canvas and center the image
-        canvas = Image.new("RGB", size, (255, 255, 255))  # White background
-        
-        # Calculate position to center the image
-        x = (size[0] - image.size[0]) // 2
-        y = (size[1] - image.size[1]) // 2
-        canvas.paste(image, (x, y))
-        
-        # Save as WebP
-        output_buffer = io.BytesIO()
-        canvas.save(output_buffer, format="WebP", quality=quality, optimize=True)
-        
-        return output_buffer.getvalue()
-        
-    except Exception as e:
-        logger.error(f"Error processing image: {str(e)}")
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid image file or processing error"
-        )
-
-def upload_to_s3(file_data: bytes, key: str, content_type: str = "image/webp") -> bool:
-    """Upload file to S3"""
-    try:
-        s3_client.put_object(
-            Bucket=settings.DATASTORE_BUCKET,
-            Key=key,
-            Body=file_data,
-            ContentType=content_type,
-            Metadata={
-                "uploaded_at": datetime.utcnow().isoformat()
-            }
-        )
-        return True
-    except ClientError as e:
-        logger.error(f"Error uploading to S3: {str(e)}")
-        return False
-
-def list_user_profile_objects(user_id: int) -> List[str]:
-    """List all existing profile photo objects for a user"""
-    try:
-        bucket = settings.DATASTORE_BUCKET
-        prefix = settings.get_authenticated_s3_key(f"user_profile/{user_id}/")
-        
-        logger.info(f"Listing objects in bucket={bucket}, prefix={prefix}")
-        
-        response = s3_client.list_objects_v2(
-            Bucket=bucket,
-            Prefix=prefix
-        )
-        
-        objects = []
-        if 'Contents' in response:
-            objects = [obj['Key'] for obj in response['Contents']]
-            logger.info(f"Found {len(objects)} existing objects: {objects}")
-        else:
-            logger.info("No existing objects found")
-        
-        return objects
-        
-    except ClientError as e:
-        logger.error(f"Error listing S3 objects: {str(e)}")
-        return []
-    except Exception as e:
-        logger.error(f"Unexpected error listing S3 objects: {str(e)}")
-        return []
-
-def delete_s3_objects(object_keys: List[str]) -> None:
-    """Delete multiple S3 objects"""
-    if not object_keys:
-        logger.info("No objects to delete")
-        return
-    
-    try:
-        bucket = settings.DATASTORE_BUCKET
-        logger.info(f"Deleting {len(object_keys)} objects from bucket={bucket}")
-        
-        # Prepare delete request (batch delete for efficiency)
-        delete_objects = {'Objects': [{'Key': key} for key in object_keys]}
-        
-        response = s3_client.delete_objects(
-            Bucket=bucket,
-            Delete=delete_objects
-        )
-        
-        # Log results
-        if 'Deleted' in response:
-            deleted_count = len(response['Deleted'])
-            logger.info(f"Successfully deleted {deleted_count} objects")
-            for deleted in response['Deleted']:
-                logger.info(f"Deleted: {deleted['Key']}")
-        
-        if 'Errors' in response:
-            error_count = len(response['Errors'])
-            logger.error(f"Failed to delete {error_count} objects")
-            for error in response['Errors']:
-                logger.error(f"Delete error - Key: {error['Key']}, Code: {error['Code']}, Message: {error['Message']}")
-                
-    except ClientError as e:
-        logger.error(f"Error deleting S3 objects: {str(e)}")
-    except Exception as e:
-        logger.error(f"Unexpected error deleting S3 objects: {str(e)}")
 
 async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
     """
@@ -196,14 +53,14 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         # Read file data
         file_data = await file.read()
         
-        # Clear ALL existing profile photos for this user before uploading new ones
-        existing_objects = list_user_profile_objects(user_id)
+        # Identify existing profile photos to delete (but don't delete them yet)
+        user_prefix = get_user_profile_prefix(user_id)
+        existing_objects = list_profile_objects(user_prefix)
         if existing_objects:
-            logger.info(f"Clearing {len(existing_objects)} existing profile photos for user {user_id}")
-            delete_s3_objects(existing_objects)
+            logger.info(f"Found {len(existing_objects)} existing profile photos for user {user_id} to delete after successful upload")
         
         # Generate unique filename base
-        random_key = str(uuid.uuid4())
+        random_key = generate_random_key()
         
         # Process and upload images using loop to avoid repetition
         uploaded_keys = {}
@@ -224,7 +81,7 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
             s3_key = settings.get_authenticated_s3_key(cloudfront_path)
             
             # Upload to S3
-            if not upload_to_s3(processed_data, s3_key):
+            if not upload_photo_to_s3(processed_data, s3_key):
                 raise HTTPException(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Failed to upload {variant_name} image"
@@ -253,6 +110,11 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
+        
+        # Only delete old photos after successful database commit
+        if existing_objects:
+            logger.info(f"Deleting {len(existing_objects)} old profile photos after successful upload")
+            delete_s3_objects(existing_objects)
         
         # Return success response with dynamically generated URLs
         return StandardResponse(

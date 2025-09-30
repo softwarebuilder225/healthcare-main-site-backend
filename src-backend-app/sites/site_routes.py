@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Path, Query, Depends
+from fastapi import APIRouter, Path, Query, Depends, File, UploadFile, Form
 from pydantic import BaseModel
 from typing import Dict, Any, List, Optional, Annotated
 import json
@@ -18,6 +18,9 @@ from sites.detail.handler_site_detail_trials_info   import handler as handler_si
 from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
 from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
+from sites.photos.handler_upload_site_photo         import handler as handler_upload_site_photo, SitePhotoUploadForm
+from sites.photos.handler_delete_site_photo         import handler as handler_delete_site_photo, SitePhotoDeleteRequest, delete_all_site_photos_handler
+from sites.photos.handler_list_site_photos          import handler as handler_list_site_photos, SitePhotosListRequest
 
 # Create router with prefix and tag
 sites_router = APIRouter()
@@ -310,6 +313,83 @@ async def site_detail_qa(
     """
     request = SiteDataRequest(profile_id=profile_id)
     return await handler_site_detail_site_qa(request, db)
+
+
+# Site Photo Management Routes
+@sites_router.post("/photos/upload", summary="Upload Site Photos")
+async def upload_site_photos(
+    db: DBSession,
+    photo_data: SitePhotoUploadForm = Depends()
+):
+    """
+    Upload photos for a site. Maximum of 10 photos total per site.
+    
+    - **profile_id**: The Profile ID of the site to upload photos for
+    - **photos**: Dictionary of photo_id (1-10) to photo information and files
+    
+    Features:
+    - Upload up to 10 photos per request (respecting total site limit)
+    - Only one photo can be marked as primary per request
+    - If no photo is marked primary and site has no existing primary, photo_id 1 becomes primary
+    - If photo_id 1 doesn't exist, the lowest photo_id becomes primary
+    - Each photo supports title, description, and primary flag
+    - Replaces existing photos with same photo_id
+    - Atomic operation - all photos upload or none do
+    
+    Supports JPG, PNG, and WebP formats. Images are processed and stored in multiple sizes.
+    """
+    return await handler_upload_site_photo(photo_data, db)
+
+
+@sites_router.get("/photos", summary="List Site Photos")
+async def list_site_photos(
+    db: DBSession,
+    profile_id: str = Query(..., description="Profile ID of the Site to list photos for"),
+    include_inactive: bool = Query(False, description="Include inactive/deleted photos")
+):
+    """
+    List all photos for a site.
+    
+    - **profile_id**: The Profile ID of the site to list photos for
+    - **include_inactive**: Whether to include inactive/deleted photos
+    
+    Returns photos ordered by primary status first, then by upload date (newest first).
+    """
+    request = SitePhotosListRequest(profile_id=profile_id, include_inactive=include_inactive)
+    return await handler_list_site_photos(request, db)
+
+
+@sites_router.delete("/photos/{photo_id}", summary="Delete Site Photo")
+async def delete_site_photo(
+    db: DBSession,
+    photo_id: int = Path(..., description="Photo ID to delete"),
+    profile_id: str = Query(..., description="Profile ID of the Site that owns the photo")
+):
+    """
+    Delete a specific site photo.
+    
+    - **photo_id**: The ID of the photo to delete
+    - **profile_id**: The Profile ID of the site that owns the photo
+    
+    This will mark the photo as inactive and remove the files from S3 storage.
+    """
+    request = SitePhotoDeleteRequest(profile_id=profile_id, photo_id=photo_id)
+    return await handler_delete_site_photo(request, db)
+
+
+@sites_router.delete("/photos", summary="Delete All Site Photos")
+async def delete_all_site_photos(
+    db: DBSession,
+    profile_id: str = Query(..., description="Profile ID of the Site to delete all photos for")
+):
+    """
+    Delete all photos for a site.
+    
+    - **profile_id**: The Profile ID of the site to delete all photos for
+    
+    This will mark all photos as inactive and remove all files from S3 storage.
+    """
+    return await delete_all_site_photos_handler(profile_id, db)
 
 
 # Site Detail Trials Route

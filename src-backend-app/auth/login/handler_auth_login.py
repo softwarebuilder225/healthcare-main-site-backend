@@ -68,7 +68,8 @@ async def handler(login_data: LoginRequest, db: DBSession):
             "email": user.email,
             "active_org_id": org_data["active_org_id"],
             "role": org_data["role"],
-            "org_type": org_data["org_type"]
+            "org_type": org_data["org_type"],
+            "apps": org_data["apps"]
         }
         
         

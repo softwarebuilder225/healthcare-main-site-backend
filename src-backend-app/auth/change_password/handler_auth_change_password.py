@@ -6,18 +6,19 @@ for security purposes.
 """
 
 import logging
-from fastapi import HTTPException, status, Request
+from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from passlib.context import CryptContext
 from sqlalchemy import select
 from datetime import datetime, timezone
+from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.auth.token_blacklist import blacklist_all_user_tokens
 from common.auth.jwt_utils import create_token_pair, decode_token
-from common.auth.dependencies import create_device_fingerprint_from_request, get_client_ip, get_user_agent
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,11 @@ class ChangePasswordRequest(BaseModel):
     new_password: str
     user_id: int = None
     keep_current_session: bool = True  # Whether to keep current session active
+    device_fingerprint: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
 
-async def handler(request: Request, password_data: ChangePasswordRequest, db: DBSession):
+async def handler(password_data: ChangePasswordRequest, db: DBSession):
     """
     Change a user's password with enhanced security:
     - Validates current password
@@ -109,8 +113,10 @@ async def handler(request: Request, password_data: ChangePasswordRequest, db: DB
         # Optionally provide new tokens for current session
         if password_data.keep_current_session:
             try:
-                # Create new tokens for the current session
-                device_fingerprint = create_device_fingerprint_from_request(request)
+                # Get device info from request model
+                device_fingerprint = password_data.device_fingerprint
+                ip_address = password_data.ip_address
+                user_agent = password_data.user_agent
                 
                 # Get user's organization data for new tokens
                 from common.auth.auth_service import get_user_active_org_data
@@ -121,11 +127,9 @@ async def handler(request: Request, password_data: ChangePasswordRequest, db: DB
                     "email": user.email,
                     "active_org_id": org_data["active_org_id"],
                     "role": org_data["role"],
-                    "org_type": org_data["org_type"]
+                    "org_type": org_data["org_type"],
+                    "apps": org_data["apps"]
                 }
-                
-                ip_address = get_client_ip(request)
-                user_agent = get_user_agent(request)
                 
                 access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
                     data=token_data,
@@ -153,11 +157,21 @@ async def handler(request: Request, password_data: ChangePasswordRequest, db: DB
                 logger.error(f"Error creating new session after password change: {str(e)}")
                 response_data["warning"] = "Password changed but new session creation failed. Please log in again."
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="Password changed successfully",
-            data=response_data
+        # Create JSONResponse to allow setting cookies
+        response = JSONResponse(
+            content=StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="Password changed successfully",
+                data=response_data
+            ).model_dump()
         )
+        
+        # Set auth cookies if new session was created
+        if password_data.keep_current_session and "new_session" in response_data:
+            from common.auth.jwt_utils import set_auth_cookies
+            set_auth_cookies(response, access_token, refresh_token, access_expires, refresh_expires)
+        
+        return response
         
     except Exception as e:
         await db.rollback()

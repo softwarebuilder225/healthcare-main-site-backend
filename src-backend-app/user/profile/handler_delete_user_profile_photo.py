@@ -1,8 +1,6 @@
 import logging
 from typing import List
 from fastapi import HTTPException, status
-import boto3
-from botocore.exceptions import ClientError
 from sqlalchemy.future import select
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
@@ -11,80 +9,13 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
+from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_user_profile_prefix
 
 # Set up logging
 logger = logging.getLogger(__name__)
 
 # Get application settings
 settings = get_settings()
-
-# Initialize S3 client
-s3_client = boto3.client('s3')
-
-def list_user_profile_objects(user_id: int) -> List[str]:
-    """List all existing profile photo objects for a user"""
-    try:
-        bucket = settings.DATASTORE_BUCKET
-        prefix = settings.get_authenticated_s3_key(f"user_profile/{user_id}/")
-        
-        logger.info(f"Listing objects in bucket={bucket}, prefix={prefix}")
-        
-        response = s3_client.list_objects_v2(
-            Bucket=bucket,
-            Prefix=prefix
-        )
-        
-        objects = []
-        if 'Contents' in response:
-            objects = [obj['Key'] for obj in response['Contents']]
-            logger.info(f"Found {len(objects)} existing objects: {objects}")
-        else:
-            logger.info("No existing objects found")
-        
-        return objects
-        
-    except ClientError as e:
-        logger.error(f"Error listing S3 objects: {str(e)}")
-        return []
-    except Exception as e:
-        logger.error(f"Unexpected error listing S3 objects: {str(e)}")
-        return []
-
-def delete_s3_objects(object_keys: List[str]) -> None:
-    """Delete multiple S3 objects"""
-    if not object_keys:
-        logger.info("No objects to delete")
-        return
-    
-    try:
-        bucket = settings.DATASTORE_BUCKET
-        logger.info(f"Deleting {len(object_keys)} objects from bucket={bucket}")
-        
-        # Prepare delete request (batch delete for efficiency)
-        delete_objects = {'Objects': [{'Key': key} for key in object_keys]}
-        
-        response = s3_client.delete_objects(
-            Bucket=bucket,
-            Delete=delete_objects
-        )
-        
-        # Log results
-        if 'Deleted' in response:
-            deleted_count = len(response['Deleted'])
-            logger.info(f"Successfully deleted {deleted_count} objects")
-            for deleted in response['Deleted']:
-                logger.info(f"Deleted: {deleted['Key']}")
-        
-        if 'Errors' in response:
-            error_count = len(response['Errors'])
-            logger.error(f"Failed to delete {error_count} objects")
-            for error in response['Errors']:
-                logger.error(f"Delete error - Key: {error['Key']}, Code: {error['Code']}, Message: {error['Message']}")
-                
-    except ClientError as e:
-        logger.error(f"Error deleting S3 objects: {str(e)}")
-    except Exception as e:
-        logger.error(f"Unexpected error deleting S3 objects: {str(e)}")
 
 async def handler(user_id: int, db: DBSession):
     """
@@ -111,7 +42,8 @@ async def handler(user_id: int, db: DBSession):
         ])
         
         # List all existing profile photo objects in S3
-        existing_objects = list_user_profile_objects(user_id)
+        user_prefix = get_user_profile_prefix(user_id)
+        existing_objects = list_profile_objects(user_prefix)
         
         # Check if there's anything to delete
         if not has_photos and not existing_objects:
