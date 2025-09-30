@@ -10,7 +10,7 @@ from sqlalchemy.future import select
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter, KitsaStageParameterAssociation
+    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter, KitsaStageParameterAssociation, ParameterType,
 )
 from common.sqlalchemy_models.user.user import User
 
@@ -29,7 +29,11 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
         logger.debug(f"Fetching pipeline definition with pipeline_id={pipeline_id}...")
         result = await db.execute(
             select(KitsaOperationsPipelineDefinition)
-            .options(selectinload(KitsaOperationsPipelineDefinition.stage_definitions))
+            .options(
+                selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
+                selectinload(KitsaOperationsPipelineDefinition.parameters)
+                .selectinload(KitsaPipelineParameter.associations)
+            )
             .where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id)
         )
         pipeline_definition = result.scalar_one_or_none()
@@ -42,12 +46,14 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
 
         # Update pipeline fields
         pipeline_definition.pipeline_name = form.pipeline_name
+        pipeline_definition.ecs_params = form.ecs_params
         pipeline_definition.resource_config = form.resource_config
         pipeline_definition.updated_by = user_id
 
         # --- Stage update logic ---
         # Fetch existing stages
         existing_stages = {s.stage_id: s for s in pipeline_definition.stage_definitions}
+        stage_id_to_db_id = {}  # Map stage_id to database id for parameter associations
 
         # Prepare new/updated stages
         new_stage_ids = set()
@@ -62,6 +68,7 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
                 stage.display_order = idx
                 stage.stage_run_config = stage_form.stage_run_config
                 updated_stages.append(stage)
+                stage_id_to_db_id[stage_form.stage_id] = stage.id
             else:
                 # Create new stage
                 stage = KitsaOperationsPipelineStageDefinition(
@@ -77,6 +84,9 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
                 )
                 db.add(stage)
                 updated_stages.append(stage)
+                # We'll need to flush to get the ID for new stages
+                await db.flush()
+                stage_id_to_db_id[stage_form.stage_id] = stage.id
 
         # Remove stages not in the new list
         for stage_id, stage in existing_stages.items():
@@ -87,6 +97,63 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
         for idx, stage in enumerate(sorted(updated_stages, key=lambda s: s.display_order), start=1):
             stage.display_order = idx
 
+        # --- Parameter update logic ---
+        # Fetch existing parameters
+        existing_parameters = {p.id: p for p in pipeline_definition.parameters}
+        
+        # Keep track of parameters to keep
+        parameters_to_keep = set()
+        
+        for param_form in form.parameters:
+            if param_form.id and param_form.id in existing_parameters:
+                # Update existing parameter
+                param = existing_parameters[param_form.id]
+                param.name = param_form.name
+                param.description = param_form.description
+                param.param_type = ParameterType(param_form.param_type)
+                param.default = str(param_form.default) if param_form.default else None
+                param.choices = param_form.choices
+                parameters_to_keep.add(param_form.id)
+            else:
+                # Create new parameter
+                param = KitsaPipelineParameter(
+                    pipeline_id=pipeline_id,
+                    name=param_form.name,
+                    description=param_form.description,
+                    param_type=ParameterType(param_form.param_type),
+                    default=str(param_form.default) if param_form.default else None,
+                    choices=param_form.choices
+                )
+                db.add(param)
+                await db.flush()  # Get the ID
+                parameters_to_keep.add(param.id)
+
+            # Handle stage associations
+            # First, remove existing associations for this parameter
+            if param_form.id:
+                # Remove existing associations
+                existing_associations = await db.execute(
+                    select(KitsaStageParameterAssociation)
+                    .where(KitsaStageParameterAssociation.parameter_id == param.id)
+                )
+                for assoc in existing_associations.scalars().all():
+                    await db.delete(assoc)
+
+            # Create new stage associations
+            if param_form.stages:
+                for stage_id in param_form.stages:
+                    if stage_id in stage_id_to_db_id:
+                        association = KitsaStageParameterAssociation(
+                            stage_id=stage_id_to_db_id[stage_id],
+                            parameter_id=param.id
+                        )
+                        db.add(association)
+
+        # Remove parameters not in the form
+        for param_id, param in existing_parameters.items():
+            if param_id not in parameters_to_keep:
+                await db.delete(param)
+
         await db.commit()
         await db.refresh(pipeline_definition)
 
@@ -94,12 +161,41 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
         logger.info(f"Pipeline Definition updated successfully: {pipeline_definition.pipeline_id}")
 
         # Fetch updated stages for response
-        result = await db.execute(
+        stages_result = await db.execute(
             select(KitsaOperationsPipelineStageDefinition).where(
                 KitsaOperationsPipelineStageDefinition.pipeline_id == pipeline_id
             ).order_by(KitsaOperationsPipelineStageDefinition.display_order)
         )
-        stages = result.scalars().all()
+        stages = stages_result.scalars().all()
+
+        # Fetch updated parameters for response
+        params_result = await db.execute(
+            select(KitsaPipelineParameter)
+            .options(selectinload(KitsaPipelineParameter.associations))
+            .where(KitsaPipelineParameter.pipeline_id == pipeline_id)
+        )
+        parameters = params_result.scalars().all()
+
+        # Build stage map for parameter response
+        stage_map = {s.id: {"id": s.id, "stage_id": s.stage_id, "stage_name": s.stage_name} for s in stages}
+        
+        # Format parameters with their stage associations
+        formatted_parameters = []
+        for param in parameters:
+            associated_stages = []
+            for association in param.associations:
+                if association.stage_id in stage_map:
+                    associated_stages.append(stage_map[association.stage_id])
+                    
+            formatted_parameters.append({
+                "id": param.id,
+                "name": param.name,
+                "description": param.description,
+                "param_type": param.param_type.value,
+                "default": param.default,
+                "choices": param.choices,
+                "stages": associated_stages
+            })
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -114,13 +210,18 @@ async def handler(pipeline_id: str, form: UpdatePipelineDefintionForm, db: DBSes
                 "stages": [
                     {
                         "id": s.id,
+                        "pipeline_id": s.pipeline_id,
                         "stage_id": s.stage_id,
                         "stage_name": s.stage_name,
                         "stage_description": s.stage_description,
                         "display_order": s.display_order,
-                        "stage_run_config": s.stage_run_config
+                        "stage_run_config": s.stage_run_config,
+                        "details": s.details,
+                        "tags": s.tags,
+                        "notes": s.notes
                     } for s in stages
-                ]
+                ],
+                "parameters": formatted_parameters
             }
         )
 
@@ -197,7 +298,7 @@ async def update_pipeline_parameters(
         param.name = param_data.name
         param.description = param_data.description
         param.param_type = param_data.param_type
-        param.default = param_data.default
+        param.default = str(param_data.default)
         param.choices = param_data.choices
         param.updated_by = user_id
 

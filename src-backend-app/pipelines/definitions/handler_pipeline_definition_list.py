@@ -9,7 +9,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
     KitsaOperationsPipelineDefinition, KitsaStageParameterAssociation,
-    KitsaOperationsPipelineStageDefinition
+    KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,12 +34,11 @@ async def handler(
 ) -> StandardResponse:
     """List pipeline definitions with filtering and include parameters"""
 
-    # Fixed eager loading - properly load the relationships
+    # Updated eager loading to include direct parameters relationship
     query = select(KitsaOperationsPipelineDefinition).options(
-        selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
-        .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
-        .selectinload(KitsaStageParameterAssociation.parameter),
+        selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
         selectinload(KitsaOperationsPipelineDefinition.parameters)
+        .selectinload(KitsaPipelineParameter.associations)
     )
 
     if keyword:
@@ -61,7 +60,7 @@ async def handler(
 
     pipelines = []
     for pipe in pipeline_definitions:
-        # Create a map of stage info for parameter association
+        # Create a map of stage info
         stage_map = {
             stage.id: {
                 "id": stage.id, 
@@ -71,29 +70,40 @@ async def handler(
             for stage in pipe.stage_definitions
         }
 
-        # Build parameter to stages mapping
-        param_to_stages = {}
+        # Alternative approach: Query ALL parameters for this pipeline directly
+        # This ensures we get every parameter, regardless of association method
+        params_result = await db.execute(
+            select(KitsaPipelineParameter)
+            .options(selectinload(KitsaPipelineParameter.associations))
+            .where(KitsaPipelineParameter.pipeline_id == pipe.pipeline_id)
+        )
+        all_pipeline_parameters = params_result.scalars().all()
 
-        for stage in pipe.stage_definitions:
-            for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
-                param = param_assoc.parameter  # This is KitsaPipelineParameter
-                if param.id not in param_to_stages:
-                    param_to_stages[param.id] = {
-                        "id": param.id,
-                        "name": param.name,
-                        "param_type": param.param_type.value,
-                        "default": param.default,
-                        "choices": param.choices,
-                        "description": param.description,
-                        "stages": []
-                    }
-                # Add stage info to this parameter
-                param_to_stages[param.id]["stages"].append(stage_map[stage.id])
+        # Build parameters list with their stage associations
+        parameters_list = []
+        
+        for param in all_pipeline_parameters:
+            # Find which stages this parameter is associated with
+            associated_stages = []
+            for association in param.associations:
+                if association.stage_id in stage_map:
+                    associated_stages.append(stage_map[association.stage_id])
+            
+            parameters_list.append({
+                "id": param.id,
+                "name": param.name,
+                "param_type": param.param_type.value,
+                "default": param.default,
+                "choices": param.choices,
+                "description": param.description,
+                "stages": associated_stages  # Empty list for pipeline-level, populated for stage-level
+            })
 
         pipelines.append({
             "id": pipe.id,
             "pipeline_id": pipe.pipeline_id,
             "pipeline_name": pipe.pipeline_name,
+            "ecs_params": pipe.ecs_params,
             "resource_config": pipe.resource_config,
             "created_at": str(pipe.created_at),
             "updated_at": str(pipe.updated_at),
@@ -109,7 +119,7 @@ async def handler(
                 'tags': stage.tags,
                 'notes': stage.notes,
             } for stage in pipe.stage_definitions],
-            "parameters": list(param_to_stages.values())
+            "parameters": parameters_list  # ALL parameters: pipeline-level + stage-level
         })
 
     return StandardResponse(
