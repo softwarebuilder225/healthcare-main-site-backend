@@ -287,7 +287,6 @@ def upgrade() -> None:
     create_table_safely('section_content_comments',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('content_version_id', sa.BigInteger(), sa.ForeignKey('protocol.section_content_versions.id', ondelete='CASCADE'), nullable=False),
         sa.Column('parent_comment_id', sa.BigInteger(), sa.ForeignKey('protocol.section_content_comments.id', ondelete='CASCADE'), nullable=True),
         sa.Column('root_comment_id', sa.BigInteger(), sa.ForeignKey('protocol.section_content_comments.id', ondelete='CASCADE'), nullable=True),
         sa.Column('depth_level', sa.Integer(), server_default='0', nullable=True),
@@ -406,7 +405,7 @@ def upgrade() -> None:
         sa.Column('highlighted_text', sa.Text(), nullable=True),
         sa.Column('content_reference', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('status', sa.String(20), server_default='active', nullable=True),
-            sa.Column('confidence_score', sa.Float(), server_default='1.0', nullable=True),
+        sa.Column('confidence_score', sa.Float(), server_default='1.0', nullable=True),
         sa.Column('last_verified_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('position_history', postgresql.JSONB(), server_default='[]', nullable=True),
         # Base class columns
