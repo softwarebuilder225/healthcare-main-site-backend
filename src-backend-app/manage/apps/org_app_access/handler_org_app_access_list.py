@@ -18,18 +18,24 @@ class ListOrgAppAccessForm(BaseModel):
     """Form for listing organization app access with filtering and pagination"""
     
     app_id: Optional[int] = Field(None, description="Filter by app ID")
+    app_uq_name_id: Optional[str] = Field(None, description="Filter by app unique identifier")
     org_id: Optional[int] = Field(None, description="Filter by organization ID")
     is_active: Optional[bool] = Field(None, description="Filter by active status")
     access_level: Optional[str] = Field(None, description="Filter by access level")
+    tags: Optional[List[str]] = Field(None, description="Filter by tags (finds records containing any of these tags)")
+    notes: Optional[str] = Field(None, description="Filter by notes (partial match)")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "app_id": 1,
+                "app_uq_name_id": "mypr",
                 "org_id": 5,
                 "is_active": True,
                 "access_level": "premium",
+                "tags": ["important", "priority"],
+                "notes": "special access",
                 "pagination": {
                     "page": 0,
                     "limit": 20,
@@ -42,24 +48,25 @@ class ListOrgAppAccessForm(BaseModel):
 
 
 class AccessibleApp(BaseModel):
-    """Response model for a single accessible app"""
+    """Response model for a single accessible app with its access details"""
     id: int = Field(..., description="App ID")
+    app_uq_name_id: str = Field(..., description="App unique identifier")
     app_name: str = Field(..., description="App name")
+    is_active: bool = Field(True, description="Whether the app access is active")
+    access_level: str = Field("basic", description="Access level for this app")
+    subscription_start: Optional[str] = Field(None, description="Subscription start date for this app")
+    subscription_end: Optional[str] = Field(None, description="Subscription end date for this app")
+    tags: List[str] = Field(default_factory=list, description="Access tags for this app")
+    notes: Optional[str] = Field(None, description="Access notes for this app")
 
 
 class OrganizationWithAppsResponse(BaseModel):
-    """Organization information with its accessible apps"""
+    """Organization information with its accessible apps and their access details"""
     org_id: int = Field(..., description="Organization ID")
     org_uq_id: Optional[str] = Field(None, description="Organization unique ID")
     org_name: Optional[str] = Field(None, description="Organization name")
     org_type: Optional[str] = Field(None, description="Organization type")
-    is_active: bool = Field(True, description="Whether the access is active")
-    access_level: str = Field("basic", description="Access level")
-    subscription_start: Optional[str] = Field(None, description="Subscription start date")
-    subscription_end: Optional[str] = Field(None, description="Subscription end date")
-    tags: List[str] = Field(default_factory=list, description="Access tags")
-    notes: Optional[str] = Field(None, description="Access notes")
-    accessible_apps: List[AccessibleApp] = Field(default_factory=list, description="Apps accessible to this organization")
+    apps: List[AccessibleApp] = Field(default_factory=list, description="Apps accessible to this organization with access details")
     org_app_count: int = Field(0, description="Number of apps accessible to this organization")
 
 
@@ -68,76 +75,6 @@ class OrgAppAccessListResponse(BaseModel):
     orgs: List[OrganizationWithAppsResponse] = Field(..., description="List of organizations with their accessible apps")
     pagination: Dict[str, Any] = Field(..., description="Pagination information")
     filters: Optional[Dict[str, Any]] = Field(None, description="Applied filters")
-
-
-def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
-    """Build the base filtered query for organizations"""
-    
-    # Always start with all organizations
-    base_query = select(
-        Organization.id,
-        Organization.org_uq_id,
-        Organization.name,
-        Organization.org_type
-    ).select_from(Organization)
-    
-    # Apply org_id filter if specified
-    if filters and filters.get('org_id'):
-        condition = Organization.id == filters['org_id']
-        base_query = base_query.where(condition)
-
-    return base_query
-
-
-async def _format_apps_response(orgs_data, pagination_dict, filters) -> OrgAppAccessListResponse:
-    """Format the response data grouped by organization"""
-    
-    # Group organizations by org_id using defaultdict
-    org_apps_dict = defaultdict(list)
-    
-    # First pass: group apps by organization
-    for row in orgs_data:
-        org_apps_dict[row.org_id].append(row)
-    
-    # Second pass: create OrganizationWithAppsResponse objects
-    org_apps: Dict[int, OrganizationWithAppsResponse] = {}
-    for org_id, org_app_list in org_apps_dict.items():
-        first_app = org_app_list[0]  # Get org info from first app
-        apps_in_org: List[AccessibleApp] = [
-            AccessibleApp(
-                id=app.id,
-                app_name=app.name
-            ) for app in org_app_list if app.id is not None and app.name is not None
-        ]
-        
-        # Get access details from the first app (they should be the same for all apps in the org)
-        access_is_active = first_app.is_active if first_app.is_active is not None else True
-        access_level = first_app.access_level if first_app.access_level is not None else "basic"
-        subscription_start = first_app.subscription_start.isoformat() if first_app.subscription_start else None
-        subscription_end = first_app.subscription_end.isoformat() if first_app.subscription_end else None
-        access_tags = first_app.tags or []
-        access_notes = first_app.notes
-        
-        org_apps[org_id] = OrganizationWithAppsResponse(
-            org_id=org_id,
-            org_uq_id=first_app.org_uq_id,
-            org_name=first_app.org_name,
-            org_type=first_app.org_type,
-            is_active=access_is_active,
-            access_level=access_level,
-            subscription_start=subscription_start,
-            subscription_end=subscription_end,
-            tags=access_tags,
-            notes=access_notes,
-            accessible_apps=apps_in_org,
-            org_app_count=len(apps_in_org)
-        )
-    
-    return OrgAppAccessListResponse(
-        orgs=list(org_apps.values()),
-        pagination=pagination_dict,
-        filters=filters
-    )
 
 
 async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse:
@@ -153,18 +90,73 @@ async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse
         filters = {}
         if form.app_id:
             filters['app_id'] = form.app_id
+        if form.app_uq_name_id:
+            filters['app_uq_name_id'] = form.app_uq_name_id
         if form.org_id:
             filters['org_id'] = form.org_id
         if form.is_active is not None:
             filters['is_active'] = form.is_active
         if form.access_level:
             filters['access_level'] = form.access_level
+        if form.tags:
+            filters['tags'] = form.tags
+        if form.notes:
+            filters['notes'] = form.notes
         
-        # Build the filtered query for organizations
-        filtered_query = _build_filtered_query(filters)
+        # Build base query for organizations with app filtering if needed
+        base_query = select(
+            Organization.id,
+            Organization.org_uq_id,
+            Organization.name,
+            Organization.org_type
+        ).select_from(Organization)
+        
+        # Apply org_id filter if specified
+        if filters.get('org_id'):
+            base_query = base_query.where(Organization.id == filters['org_id'])
+        
+        # Check if any app-specific filters are specified
+        app_filters_specified = any([
+            filters.get('app_id'),
+            filters.get('app_uq_name_id'),
+            filters.get('is_active') is not None,
+            filters.get('access_level'),
+            filters.get('tags'),
+            filters.get('notes')
+        ])
+        
+        # If any app-specific filters are specified, join with OrgAppAccess
+        if app_filters_specified:
+            base_query = base_query.join(
+                OrgAppAccess, Organization.id == OrgAppAccess.org_id
+            ).join(
+                AppList, OrgAppAccess.app_id == AppList.id
+            )
+            
+            # Apply app-specific filters
+            if filters.get('app_id'):
+                base_query = base_query.where(OrgAppAccess.app_id == filters['app_id'])
+            if filters.get('app_uq_name_id'):
+                base_query = base_query.where(AppList.app_uq_name_id == filters['app_uq_name_id'])
+            if filters.get('is_active') is not None:
+                base_query = base_query.where(OrgAppAccess.is_active == filters['is_active'])
+            if filters.get('access_level'):
+                base_query = base_query.where(OrgAppAccess.access_level == filters['access_level'])
+            
+            # Apply tags filter (finds records containing any of the specified tags)
+            if filters.get('tags'):
+                for tag in filters['tags']:
+                    base_query = base_query.where(OrgAppAccess.tags.contains([tag]))
+            
+            # Apply notes filter (partial match)
+            if filters.get('notes'):
+                base_query = base_query.where(OrgAppAccess.notes.ilike(f"%{filters['notes']}%"))
+        
+        # Make sure we get distinct organizations (in case of multiple app access records)
+        base_query = base_query.distinct()
         
         # Count total organizations from the filtered query
-        count_query = select(func.count(func.distinct(filtered_query.subquery().c.id)))
+        count_query = select(func.count(func.distinct(base_query.subquery().c.id)))
         count_result = await db.execute(count_query)
         total_orgs = count_result.scalar() or 0
         
@@ -188,7 +180,7 @@ async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse
             sort_column = sort_column.desc()
 
         # Get filtered organization IDs with pagination
-        paginated_query = filtered_query.order_by(sort_column).offset(page * limit).limit(limit)
+        paginated_query = base_query.order_by(sort_column).offset(page * limit).limit(limit)
         paginated_result = await db.execute(paginated_query)
         filtered_org_ids = [row[0] for row in paginated_result.all()]
         
@@ -203,13 +195,14 @@ async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse
                 ).model_dump()
             )
 
-        # Get all organizations with their app access data - start from organizations
+        # Get all organizations with their app access data
         stmt = select(
             Organization.id,
             Organization.org_uq_id,
             Organization.name,
             Organization.org_type,
             AppList.id.label('app_id'),
+            AppList.app_uq_name_id,
             AppList.name.label('app_name'),
             OrgAppAccess.is_active,
             OrgAppAccess.access_level,
@@ -227,26 +220,22 @@ async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse
             Organization.id.in_(filtered_org_ids)
         )
         
-        # Apply app-specific filters if specified
-        if filters.get('app_id'):
-            stmt = stmt.where(AppList.id == filters['app_id'])
-        if filters.get('is_active') is not None:
-            stmt = stmt.where(OrgAppAccess.is_active == filters['is_active'])
-        if filters.get('access_level'):
-            stmt = stmt.where(OrgAppAccess.access_level == filters['access_level'])
+        # No need to reapply filters here since they were already applied in base_query
+        # The filtered_org_ids already contain only organizations matching all filters
             
         stmt = stmt.order_by(sort_column, AppList.name)
         
         result = await db.execute(stmt)
         rows = result.all()
         
-        # Convert rows to the expected format for _format_apps_response
+        # Convert rows to grouped organization data
         orgs_data = []
-        for (org_id, org_uq_id, org_name, org_type, app_id, app_name, 
+        for (org_id, org_uq_id, org_name, org_type, app_id, app_uq_name_id, app_name, 
              is_active, access_level, subscription_start, subscription_end, tags, notes) in rows:
             # Create a combined object with app and org info
             app_with_org = type('AppWithOrg', (), {
                 'id': app_id,
+                'app_uq_name_id': app_uq_name_id,
                 'name': app_name,
                 'org_id': org_id,
                 'org_uq_id': org_uq_id,
@@ -262,8 +251,50 @@ async def handler(form: ListOrgAppAccessForm, db: DBSession) -> StandardResponse
             
             orgs_data.append(app_with_org)
         
-        # Format the response
-        response = await _format_apps_response(orgs_data, pagination_dict, filters)
+        # Format the response data grouped by organization
+        org_apps_dict = defaultdict(list)
+        
+        # First pass: group apps by organization
+        for row in orgs_data:
+            org_apps_dict[row.org_id].append(row)
+        
+        # Second pass: create OrganizationWithAppsResponse objects
+        org_apps: Dict[int, OrganizationWithAppsResponse] = {}
+        for org_id, org_app_list in org_apps_dict.items():
+            first_row = org_app_list[0]  # Get org info from first row
+            
+            # Create app list with access details for each app
+            apps_in_org: List[AccessibleApp] = []
+            for app_row in org_app_list:
+                if app_row.id is not None and app_row.name is not None:
+                    apps_in_org.append(AccessibleApp(
+                        id=app_row.id,
+                        app_uq_name_id=app_row.app_uq_name_id,
+                        app_name=app_row.name,
+                        is_active=app_row.is_active if app_row.is_active is not None else True,
+                        access_level=app_row.access_level if app_row.access_level is not None else "basic",
+                        subscription_start=app_row.subscription_start.isoformat() if app_row.subscription_start else None,
+                        subscription_end=app_row.subscription_end.isoformat() if app_row.subscription_end else None,
+                        tags=app_row.tags or [],
+                        notes=app_row.notes
+                    ))
+            
+            # Create organization response with only org-level data
+            org_apps[org_id] = OrganizationWithAppsResponse(
+                org_id=org_id,
+                org_uq_id=first_row.org_uq_id,
+                org_name=first_row.org_name,
+                org_type=first_row.org_type,
+                apps=apps_in_org,
+                org_app_count=len(apps_in_org)
+            )
+        
+        # Create final response
+        response = OrgAppAccessListResponse(
+            orgs=list(org_apps.values()),
+            pagination=pagination_dict,
+            filters=filters
+        )
 
         # Return clean JSON response using model_dump()
         return StandardResponse(
@@ -286,10 +317,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     form = ListOrgAppAccessForm(
-        is_active=True,
+        app_uq_name_id= "masi",  # Test with tags filter
         pagination=PaginationRequest(
             page=0,
-            limit=10,
+            limit=5,
             sort_by="org_name",
             sort_dir="asc"
         )
