@@ -184,17 +184,21 @@ async def handler_run_pipeline(
                 # Retrieve task definition info from parameter store
                 cluster_info = await ecs_helper.get_cluster_info(parameter_store_path)
 
-                if pipeline_id not in cluster_info.tasks:
-                    logger.error(f'Unregistered task found: {pipeline_id}')
+                if not cluster_info.tasks:
+                    logger.error(f'No task definition found: {pipeline_id}')
                     pipeline_run.status = PipelineRunStatus.FAILED
                     pipeline_run.run_summary = {
-                        "message": f'Unregistered task found: {pipeline_id}',
+                        "message": f'No task definition found: {pipeline_id}',
                         "requires_manual_execution": True
                     }
                     await db.commit()
 
                 else:
-                    task_definition_info = cluster_info.tasks[pipeline_id]
+                    if len(cluster_info.tasks.keys()) > 1:
+                        logger.warning(f'Multiple task definitions found for pipeline {pipeline_id}. Using the first one.')
+                        # TODO: need to implement the case when the cluster has multiple task definitions
+
+                    task_definition_info, *_ = cluster_info.tasks.values()
                     # Create Fargate task request
                     fargate_request = FargateTaskRequest(
                         cluster_name=cluster_info.name,
