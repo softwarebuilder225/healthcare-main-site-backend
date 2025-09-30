@@ -17,8 +17,6 @@ from common.sqlalchemy_models.operations.pipelines import (
     PipelineRunStatus,
     PipelineStageStatus
 )
-from common.sqlalchemy_models.user.user import User
-from common.utils.config_settings import get_settings
 from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
 
 from pipelines.forms import PipelineRerunForm
@@ -243,17 +241,21 @@ async def handler_rerun_pipeline(
                 # Retrieve task definition info from parameter store
                 cluster_info = await ecs_helper.get_cluster_info(parameter_store_path)
 
-                if pipeline_run.pipeline_id not in cluster_info.tasks:
-                    logger.error(f'Unregistered task found: {pipeline_run.pipeline_id}')
+                if not cluster_info.tasks:
+                    logger.error(f'No task definition found: {pipeline_run.pipeline_id}')
                     pipeline_run.status = PipelineRunStatus.FAILED
                     pipeline_run.run_summary.update({
-                        "message": f'Unregistered task found: {pipeline_run.pipeline_id}',
+                        "message": f'No task definition found: {pipeline_run.pipeline_id}',
                         "requires_manual_execution": True,
                         "rerun_attempt": pipeline_run.run_count
                     })
                     await db.commit()
                 else:
-                    task_definition_info = cluster_info.tasks[pipeline_run.pipeline_id]
+                    if len(cluster_info.tasks.keys()) > 1:
+                        logger.warning(f'Multiple task definitions found for pipeline {pipeline_run.pipeline_id}. Using the first one.')
+                        # TODO: need to implement the case when the cluster has multiple task definitions
+
+                    task_definition_info, *_ = cluster_info.tasks.values()
                     
                     # Create Fargate task request
                     fargate_request = FargateTaskRequest(

@@ -126,7 +126,7 @@ async def handler_pipeline_run_list(
         parameters = []
         for param in parameter_dict[run.pipeline_id]:
             temp = param.copy()
-            if temp['stages'][0]['stage_id'] in original_payload and temp['name'] in original_payload[temp['stages'][0]['stage_id']]:
+            if len(temp['stages']) > 0 and temp['stages'][0]['stage_id'] in original_payload and temp['name'] in original_payload[temp['stages'][0]['stage_id']]:
                 temp['default'] = original_payload[temp['stages'][0]['stage_id']][temp['name']]
             parameters.append(temp)
 
