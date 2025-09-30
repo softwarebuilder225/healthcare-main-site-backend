@@ -223,7 +223,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             org_data = {
                 "active_org_id": None,
                 "role": None,
-                "org_type": None
+                "org_type": None,
+                "apps": []
             }
         
         # Create JWT access and refresh tokens
@@ -232,7 +233,8 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             "email": user.email,
             "active_org_id": org_data["active_org_id"],
             "role": org_data["role"],
-            "org_type": org_data["org_type"]
+            "org_type": org_data["org_type"],
+            "apps": org_data["apps"]
         }
         
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(

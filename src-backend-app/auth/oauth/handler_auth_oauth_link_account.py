@@ -1,6 +1,7 @@
 import secrets
 import logging
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 
@@ -65,19 +66,29 @@ async def handler(account_data: OAuthLinkAccountRequest, db: DBSession):
             user_agent=account_data.user_agent
         )
         
-        return StandardResponse(
-            status=ResponseStatus.SUCCESS,
-            message="OAuth account linked successfully",
-            data={
-                "access_token": access_token,
-                "refresh_token": refresh_token,
-                "token_type": "bearer",
-                "expires_at": int(access_expires.timestamp()),
-                "refresh_expires_at": int(refresh_expires.timestamp()),
-                "provider": account_data.provider,
-                "device_fingerprint": device_fingerprint
-            }
+        response_data = {
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "token_type": "bearer",
+            "expires_at": int(access_expires.timestamp()),
+            "refresh_expires_at": int(refresh_expires.timestamp()),
+            "provider": account_data.provider,
+            "device_fingerprint": device_fingerprint
+        }
+        
+        response = JSONResponse(
+            content=StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="OAuth account linked successfully",
+                data=response_data
+            ).model_dump()
         )
+        
+        # Set auth cookies
+        from common.auth.jwt_utils import set_auth_cookies
+        set_auth_cookies(response, access_token, refresh_token, access_expires, refresh_expires)
+        
+        return response
         
     except Exception as e:
         if isinstance(e, HTTPException):

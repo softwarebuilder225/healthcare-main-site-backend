@@ -147,7 +147,14 @@ async def change_password(
     """Change user password - requires authentication"""
     user_id = user_context["user_id"]
     password_data.user_id = user_id
-    return await change_password_handler(request, password_data, db)
+    
+    # Extract device info from request
+    device_fingerprint, ip_address, user_agent = extract_session_info_from_request(request)
+    password_data.device_fingerprint = device_fingerprint
+    password_data.ip_address = ip_address
+    password_data.user_agent = user_agent
+    
+    return await change_password_handler(password_data, db)
 
 # Set Password
 @auth_router.post("/set-password")

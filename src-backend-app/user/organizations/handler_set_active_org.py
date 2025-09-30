@@ -81,7 +81,8 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     "email": user.email,
                     "active_org_id": None,  # No active org
                     "role": None,  # No role when no active org
-                    "org_type": None  # No org type when no active org
+                    "org_type": None,  # No org type when no active org
+                    "apps": []  # No apps when no active org
                 }
                 
                 new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
@@ -101,24 +102,28 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     data={"error": str(e)}
                 )
 
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="Active organization deactivated successfully",
-                data={
-                    "user_id": user_id,
-                    "org_uq_id": "no-org",
-                    "id": None,
-                    "org_name": "No Organization",
-                    "org_type": "no-org",
-                    "role": "viewer", # Default role when no org is active
-                    # Return new token so frontend can update it immediately
-                    "access_token": new_access_token,
-                    "refresh_token": refresh_token,
-                    "expires_at": int(access_expires.timestamp()),
-                    "refresh_expires_at": int(refresh_expires.timestamp()),
-                    "device_fingerprint": device_fingerprint
-                }
+            response = JSONResponse(
+                content=StandardResponse(
+                    status=ResponseStatus.SUCCESS,
+                    message="Active organization deactivated successfully",
+                    data={
+                        "user_id": user_id,
+                        "org_uq_id": "no-org",
+                        "id": None,
+                        "org_name": "No Organization",
+                        "org_type": "no-org",
+                        "role": "viewer", # Default role when no org is active
+                        # Return new token so frontend can update it immediately
+                        "access_token": new_access_token,
+                        "refresh_token": refresh_token,
+                        "expires_at": int(access_expires.timestamp()),
+                        "refresh_expires_at": int(refresh_expires.timestamp()),
+                        "device_fingerprint": device_fingerprint
+                    }
+                ).model_dump()
             )
+            set_auth_cookies(response, new_access_token, refresh_token, access_expires, refresh_expires)
+            return response
 
         # Check if organization exists
         org_query = select(Organization).where(Organization.id == org_id)
@@ -166,12 +171,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         await db.commit()
 
         # Create new tokens with updated org context
+        # Let create_token_pair fetch the org data automatically to ensure all fields are included
         token_data = {
             "sub": str(user_id),
-            "email": user.email,
-            "active_org_id": org.id,
-            "role": membership.role,
-            "org_type": org.org_type
+            "email": user.email
         }
         
         new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
@@ -244,18 +247,18 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
-    # Test deactivating active organization
-    profile_data_deactivate = SetActiveOrgForm(
-        user_id=1,
-        org_id=None  # Deactivate active organization
-    )
-    result = test_handler(handler, profile_data_deactivate, stage='dev')
-    print("Deactivate result:", result)
+    # # Test deactivating active organization
+    # profile_data_deactivate = SetActiveOrgForm(
+    #     user_id=1,
+    #     org_id=None  # Deactivate active organization
+    # )
+    # result = test_handler(handler, profile_data_deactivate, stage='dev')
+    # print("Deactivate result:", result)
     
     # Test setting active organization
     profile_data_activate = SetActiveOrgForm(
         user_id=1,
-        org_id=1  # Example organization ID
+        org_id=5  # Example organization ID
     )
     result = test_handler(handler, profile_data_activate, stage='dev')
     print("Activate result:", result)

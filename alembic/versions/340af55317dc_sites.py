@@ -158,6 +158,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
         sa.Column('media_type', media_type, nullable=False),
+        sa.Column('media_order', sa.Integer(), nullable=True),
         sa.Column('title', sa.String(255), nullable=True),
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('url', sa.String(512), nullable=False),

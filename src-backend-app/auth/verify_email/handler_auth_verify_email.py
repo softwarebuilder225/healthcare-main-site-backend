@@ -77,7 +77,8 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
             "email": user.email,
             "active_org_id": org_data["active_org_id"],
             "role": org_data["role"],
-            "org_type": org_data["org_type"]
+            "org_type": org_data["org_type"],
+            "apps": org_data["apps"]
         }
         
         access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
