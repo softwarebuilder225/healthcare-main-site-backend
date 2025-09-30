@@ -1,7 +1,7 @@
 import logging
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select, func
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 class AddAppForm(BaseModel):
     """Form for creating a new app"""
     
+    app_uq_name_id: str = Field(..., min_length=1, max_length=50, description="Unique app identifier")
     name: str = Field(..., min_length=1, max_length=255, description="App name")
     description: Optional[str] = Field(None, description="App description")
     category: List[str] = Field(default_factory=list, description="App categories")
@@ -31,9 +32,16 @@ class AddAppForm(BaseModel):
     app_info: Dict[str, Any] = Field(default_factory=dict, description="App information")
     app_config: Dict[str, Any] = Field(default_factory=dict, description="App configuration")
 
+    @field_validator('app_uq_name_id')
+    @classmethod
+    def validate_app_uq_name_id(cls, v: str) -> str:
+        """Convert app_uq_name_id to lowercase"""
+        return v.lower().strip() if v else v
+
     model_config = {
         "json_schema_extra": {
             "example": {
+                "app_uq_name_id": "epic_mychart",
                 "name": "Epic MyChart",
                 "description": "Patient portal for accessing medical records and communicating with healthcare providers",
                 "category": ["EHR", "Patient Portal", "Clinical"],
@@ -130,12 +138,23 @@ async def handler(form: AddAppForm, db: DBSession) -> StandardResponse:
                 data=None
             )
         
-        # Generate unique app ID
-        app_uq_name_id = AppList.generate_app_id(form.name)
+        # Check if app with same app_uq_name_id already exists (case-insensitive)
+        existing_id_query = select(AppList).where(
+            func.lower(AppList.app_uq_name_id) == func.lower(form.app_uq_name_id)
+        )
+        existing_id_result = await db.execute(existing_id_query)
+        existing_id = existing_id_result.scalar_one_or_none()
+        
+        if existing_id:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"App with unique ID '{form.app_uq_name_id}' already exists",
+                data=None
+            )
         
         # Create new app
         new_app = AppList(
-            app_uq_name_id=app_uq_name_id,
+            app_uq_name_id=form.app_uq_name_id,
             name=form.name,
             description=form.description,
             category=form.category,
@@ -209,8 +228,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     form = AddAppForm(
-        name="Test App",
-        description="A test application",
+        app_uq_name_id="Test_Uppercase_ID",  # Different case but should conflict
+        name="Test App Different Case",
+        description="A test application with different case ID",
         category=["Test", "Demo"],
         type=["Software"],
         vendor="Test Vendor",
@@ -227,6 +247,8 @@ if __name__ == "__main__":
         app_config={"api_endpoints": ["/api/test"]}
     )
     
-    print("Testing app creation...")
+    print("Testing app creation with case-insensitive validation...")
+    print(f"Input app_uq_name_id: Test_Uppercase_ID")
+    print(f"Converted app_uq_name_id: {form.app_uq_name_id}")
     result = test_handler(handler, form, stage='dev')
     print(result)
