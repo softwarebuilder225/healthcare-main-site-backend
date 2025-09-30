@@ -9,17 +9,17 @@ from common.auth.dependencies import CurrentUserContext
 #--------------------------
 # Pipeline Defition handlers
 #--------------------------
-from .definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
-from .definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
-from .definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
-from .definitions.handler_pipeline_definition_update  import (
+from pipelines.definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
+from pipelines.definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
+from pipelines.definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
+from pipelines.definitions.handler_pipeline_definition_update  import (
     handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm,
     update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
 )
-from .definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
-from .definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
-from .runs.handler_runs_list                          import handler_pipeline_run_list
-from .runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
+from pipelines.definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
+from pipelines.definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
+from pipelines.runs.handler_runs_list                          import handler_pipeline_run_list
+from pipelines.runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
 
 pipelines_router = APIRouter(tags=["Site Curation"])
 
