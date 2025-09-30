@@ -34,14 +34,14 @@ async def handler(user_id: int, db: DBSession):
                 data={"user_id": user_id, "error": "USER_NOT_FOUND"}
             )
         
-        # Check if user currently has any photos in database (now storing S3 keys)
+        # Check if user currently has any photos in database (S3 keys stored in URL columns)
         has_photos = any([
             user.profile_photo_original_url,
             user.profile_photo_thumbnail_url,
             user.profile_photo_medium_url
         ])
         
-        # List all existing profile photo objects in S3
+        # List all existing profile photo objects in S3 (independent check)
         user_prefix = get_user_profile_prefix(user_id)
         existing_objects = list_profile_objects(user_prefix)
         
@@ -50,7 +50,11 @@ async def handler(user_id: int, db: DBSession):
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="No profile photos to delete",
-                data={"user_id": user_id, "deleted_objects_count": 0}
+                data={
+                    "user_id": user_id, 
+                    "database_had_photos": False,
+                    "s3_objects_found": 0
+                }
             )
         
         # Update database first to clear photo keys (stored in URL columns)
@@ -69,20 +73,33 @@ async def handler(user_id: int, db: DBSession):
         await db.commit()
         logger.info(f"Successfully cleared photo keys from database for user {user_id}")
         
-        # Delete all profile photo objects from S3
+        # Independent S3 cleanup
+        s3_deletion_success = True
+        s3_error_details = None
+        
         if existing_objects:
-            logger.info(f"Deleting {len(existing_objects)} profile photo objects from S3")
-            delete_s3_objects(existing_objects)
+            try:
+                logger.info(f"Deleting {len(existing_objects)} profile photo objects from S3")
+                delete_s3_objects(existing_objects)
+                logger.info(f"Successfully deleted {len(existing_objects)} S3 objects")
+            except Exception as s3_error:
+                s3_deletion_success = False
+                s3_error_details = str(s3_error)
+                logger.error(f"Failed to delete S3 objects: {s3_error}")
         else:
             logger.info("No S3 objects found to delete")
         
-        # Return success response
+        # Return success response with detailed status
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Profile photos deleted successfully",
             data={
                 "user_id": user_id,
-                "deleted_objects_count": len(existing_objects)
+                "database_cleared": True,
+                "database_had_photos": has_photos,
+                "s3_objects_found": len(existing_objects),
+                "s3_deletion_success": s3_deletion_success,
+                "s3_error": s3_error_details
             }
         )
         

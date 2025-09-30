@@ -19,7 +19,7 @@ from sites.detail.handler_site_simplified_detail    import handler as handler_si
 from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
 from sites.photos.handler_upload_site_photo         import handler as handler_upload_site_photo, SitePhotoUploadForm
-from sites.photos.handler_delete_site_photo         import handler as handler_delete_site_photo, SitePhotoDeleteRequest, delete_all_site_photos_handler
+from sites.photos.handler_delete_site_photo         import handler as handler_delete_site_photo, SitePhotoDeleteRequest, delete_all_site_photos_handler, SitePhotosDeleteAllRequest
 from sites.photos.handler_list_site_photos          import handler as handler_list_site_photos, SitePhotosListRequest
 
 # Create router with prefix and tag
@@ -344,18 +344,16 @@ async def upload_site_photos(
 @sites_router.get("/photos", summary="List Site Photos")
 async def list_site_photos(
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Site to list photos for"),
-    include_inactive: bool = Query(False, description="Include inactive/deleted photos")
+    profile_id: str = Query(..., description="Profile ID of the Site to list photos for")
 ):
     """
     List all photos for a site.
     
     - **profile_id**: The Profile ID of the site to list photos for
-    - **include_inactive**: Whether to include inactive/deleted photos
     
     Returns photos ordered by primary status first, then by upload date (newest first).
     """
-    request = SitePhotosListRequest(profile_id=profile_id, include_inactive=include_inactive)
+    request = SitePhotosListRequest(profile_id=profile_id)
     return await handler_list_site_photos(request, db)
 
 
@@ -387,9 +385,10 @@ async def delete_all_site_photos(
     
     - **profile_id**: The Profile ID of the site to delete all photos for
     
-    This will mark all photos as inactive and remove all files from S3 storage.
+    This will delete all photo records and remove all files from S3 storage.
     """
-    return await delete_all_site_photos_handler(profile_id, db)
+    request = SitePhotosDeleteAllRequest(profile_id=profile_id)
+    return await delete_all_site_photos_handler(request, db)
 
 
 # Site Detail Trials Route
