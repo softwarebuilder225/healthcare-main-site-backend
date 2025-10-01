@@ -93,11 +93,11 @@ def upgrade() -> None:
         sa.Column('order', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('category', sa.String(100), nullable=False),
         sa.Column('subcategory', sa.String(100), nullable=True),
-        sa.Column('form_field_type', question_form_field_type, nullable=False),
-        sa.Column('answer_data_type', question_data_type, nullable=False),
+        sa.Column('form_field_type', question_form_field_type, nullable=True),
+        sa.Column('answer_data_type', question_data_type, nullable=True),
         sa.Column('is_required', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('default_value', postgresql.JSONB(), nullable=False, server_default='{}'),
-        sa.Column('allow_multiple', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('allow_multiple', sa.Boolean(), nullable=True),
         sa.Column('allowed_values', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('is_active', sa.Boolean(), nullable=False, server_default='true'),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -136,7 +136,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['question_id'], ['sites.site_data_question_registry.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['question_id'], ['sites.site_data_question_registry.id'], ondelete='RESTRICT'),
         sa.UniqueConstraint('site_id', 'question_id', name='uq_site_public_data'),
     ],
         schema='sites'
