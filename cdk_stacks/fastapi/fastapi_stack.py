@@ -178,6 +178,17 @@ class fastapi_stack(Stack):
             ]
         )
 
+        # EC2 ReadOnly access for networking info
+        policy_ec2_networking_access = _iam.PolicyStatement(
+            actions=[
+                "ec2:DescribeSubnets",
+                "ec2:DescribeSecurityGroups",
+                "ec2:DescribeVpcs"
+            ],
+            effect=_iam.Effect.ALLOW,
+            resources=["*"]  # These APIs require wildcard resource
+        )
+
         # Attach the IAM policy to the IAM role associated with the Fargate task
         fastapi_fargate_task.add_to_task_role_policy(policy_ssm_parameter_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_secret_access)
@@ -185,6 +196,7 @@ class fastapi_stack(Stack):
         fastapi_fargate_task.add_to_task_role_policy(policy_ecs_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_iam_pass_role_access)
         fastapi_fargate_task.add_to_task_role_policy(policy_s3_access)
+        fastapi_fargate_task.add_to_task_role_policy(policy_ec2_networking_access)
 
         # Create a log group with removal policy to avoid issues on cleanup
         fastapi_fargate_log_group = _logs.LogGroup(
