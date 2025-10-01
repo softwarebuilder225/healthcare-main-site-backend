@@ -147,7 +147,8 @@ class fastapi_stack(Stack):
                 "ecs:RunTask",
                 "ecs:DescribeTasks",
                 "ecs:ListTasks",
-                "ecs:DescribeTaskDefinition",
+                "ecs:DescribeTaskDefinition"
+                "ecs:TagResource",
                 "ecr:GetAuthorizationToken",
                 "ecr:BatchGetImage",
                 "ecr:GetRepositoryPolicy"
@@ -156,6 +157,7 @@ class fastapi_stack(Stack):
             resources=[
                 f'arn:aws:ecs:{env_region}:{env_account}:task-definition/*',  # ECS task definition
                 f'arn:aws:ecr:{env_region}:{env_account}:repository/*'  # ECR repository
+                f'arn:aws:ecs:{env_region}:{env_account}:task/kitsa-*',  # ECS task
             ]
         )
         policy_iam_pass_role_access = _iam.PolicyStatement(
