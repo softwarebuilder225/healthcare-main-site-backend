@@ -169,22 +169,6 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
                     
                 logger.info(f"Updated existing question: {question_name}")
             else:
-                # For new questions, provide defaults if not provided
-                if not form_field_type:
-                    form_field_type = 'text'
-                if not answer_data_type:
-                    answer_data_type = 'string'
-                if is_required is None:
-                    is_required = False
-                if default_value is None:
-                    default_value = {}
-                if allow_multiple is None:
-                    allow_multiple = False
-                if allowed_values is None:
-                    allowed_values = {}
-                if is_active is None:
-                    is_active = True
-                
                 # Prepare new question for batch insert
                 question = SiteDataQuestionRegistry(
                     question_group_id=group_id,
@@ -195,11 +179,11 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
                     subcategory=row.get('subcategory') or None,
                     form_field_type=form_field_type,
                     answer_data_type=answer_data_type,
-                    is_required=bool(is_required),
-                    default_value=default_value if isinstance(default_value, dict) else {},
-                    allow_multiple=bool(allow_multiple),
-                    allowed_values=allowed_values if isinstance(allowed_values, dict) else {},
-                    is_active=bool(is_active)
+                    is_required=bool(is_required) if is_required is not None else None,
+                    default_value=default_value if isinstance(default_value, dict) else (default_value if default_value is not None else None),
+                    allow_multiple=bool(allow_multiple) if allow_multiple is not None else None,
+                    allowed_values=allowed_values if isinstance(allowed_values, dict) else (allowed_values if allowed_values is not None else None),
+                    is_active=bool(is_active) if is_active is not None else None
                 )
                 questions_to_add.append(question)
                 logger.info(f"Prepared new question for insertion: {question_name}")
