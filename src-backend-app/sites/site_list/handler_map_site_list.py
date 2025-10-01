@@ -356,7 +356,8 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
                 processed_filters=processed_filters,
                 bounds=(min_lon, min_lat, max_lon, max_lat),
                 user_id=None,  # Don't include user-specific saved status in cached data
-                limit=limit
+                limit=limit,
+                for_map=True  # Use map-specific sorting
             )
             
             # Generate data based on format
