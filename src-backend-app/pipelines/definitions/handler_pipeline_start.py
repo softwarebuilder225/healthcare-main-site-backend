@@ -95,14 +95,17 @@ async def handler_run_pipeline(
         )
         parameters = parameters_result.scalars().all()
         parameters_dict: Dict[int, Tuple[str, List[int]]] = {param.id: (param.name, [item.stage_id for item in param.associations]) for param in parameters}
-        run_config = defaultdict(dict)
+        task_payload = defaultdict(dict)
         for parameter in payload.parameters:
             param_name, param_stages = parameters_dict[parameter.parameter_id]
-            for stage_pk in param_stages:
-                if param_name in run_config[valid_stage_ids[stage_pk]]:
-                    logger.warning(f'Duplicated parameter found: {param_name} for {valid_stage_ids[stage_pk]} stage.')
+            if param_stages:
+                for stage_pk in param_stages:
+                    if param_name in task_payload[valid_stage_ids[stage_pk]]:
+                        logger.warning(f'Duplicated parameter found: {param_name} for {valid_stage_ids[stage_pk]} stage.')
 
-                run_config[valid_stage_ids[stage_pk]][param_name] = parameter.parameter_value
+                    task_payload[valid_stage_ids[stage_pk]][param_name] = parameter.parameter_value
+            else:
+                task_payload['common'][param_name] = parameter.parameter_value
 
         pipeline_run = KitsaOperationsPipelineRun(
             pipeline_id=pipeline_definition.pipeline_id,
@@ -115,7 +118,7 @@ async def handler_run_pipeline(
                     'cpu': payload.resource_config.cpu,
                     'memory': payload.resource_config.memory
                 },
-                'payload': run_config,
+                'payload': task_payload,
                 'selected_stages': [valid_stage_ids[item] for item in payload.stages],
             },
             run_summary={},
@@ -144,7 +147,8 @@ async def handler_run_pipeline(
         for order, stage in enumerate(selected_stages, 1):
             # Merge stage run config with parameters
             stage_run_config = stage.stage_run_config.copy()
-            stage_run_config.update(run_config[stage.stage_id])
+            stage_run_config.update(task_payload.get('common', {}))
+            stage_run_config.update(task_payload[stage.stage_id])
 
             run_detail = KitsaOperationsPipelineRunDetail(
                 run_id=pipeline_run.id,

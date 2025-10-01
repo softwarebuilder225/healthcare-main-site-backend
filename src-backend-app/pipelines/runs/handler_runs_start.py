@@ -116,14 +116,23 @@ async def handler_rerun_pipeline(
         # Apply parameter updates
         for parameter in payload.parameters:
             param_name, param_stages = parameters_dict[parameter.parameter_id]
-            for stage_pk in param_stages:
-                stage_key = valid_stage_ids[stage_pk]
-                if stage_key not in run_config:
-                    run_config[stage_key] = {}
 
-                if param_name in run_config[stage_key]:
-                    logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
-                run_config[stage_key][param_name] = parameter.parameter_value
+            if param_stages:
+                for stage_pk in param_stages:
+                    stage_key = valid_stage_ids[stage_pk]
+                    if stage_key not in run_config:
+                        run_config[stage_key] = {}
+
+                    if param_name in run_config[stage_key]:
+                        logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
+                    run_config[stage_key][param_name] = parameter.parameter_value
+            else:
+                if 'common' not in run_config:
+                    run_config['common'] = {}
+
+                if param_name in run_config['common']:
+                    logger.info(f'Updating common parameter {param_name} in rerun.')
+                run_config['common'][param_name] = parameter.parameter_value
 
         # Step 5: Update existing pipeline run record
         current_time = datetime.now(timezone.utc)
@@ -193,14 +202,13 @@ async def handler_rerun_pipeline(
                 existing_detail.updated_by = user_id
                 
                 # Merge stage run config with updated parameters
-                stage_run_config = stage.stage_run_config.copy()
-                stage_run_config.update(run_config[stage.stage_id])
-                existing_detail.stage_run_config = stage_run_config
-                
+                stage.stage_run_config.update(run_config.get('common', {}))
+                stage.stage_run_config.update(run_config[stage.stage_id])
                 stage_details_to_run.append(existing_detail)
             else:
                 # Create new stage detail if it doesn't exist (edge case)
                 stage_run_config = stage.stage_run_config.copy()
+                stage_run_config.update(run_config.get('common', {}))
                 stage_run_config.update(run_config[stage.stage_id])
 
                 new_detail = KitsaOperationsPipelineRunDetail(
