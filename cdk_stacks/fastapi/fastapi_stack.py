@@ -147,7 +147,7 @@ class fastapi_stack(Stack):
                 "ecs:RunTask",
                 "ecs:DescribeTasks",
                 "ecs:ListTasks",
-                "ecs:DescribeTaskDefinition"
+                "ecs:DescribeTaskDefinition",
                 "ecs:TagResource",
                 "ecr:GetAuthorizationToken",
                 "ecr:BatchGetImage",

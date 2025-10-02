@@ -4,11 +4,13 @@ from typing import Optional, Annotated, List
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import CurrentUserContext
 
-from manage_sites.list.handler_manage_sites_list    import handler as handler_manage_sites_list, GetOrgSitesForm
-from manage_sites.trials.handler_trial_addition     import handler as handler_trial_addition,AddSiteTrialForm
-from manage_sites.trials.handler_trial_deletion     import handler as handler_trial_deletion, DeleteSiteTrialForm
-from manage_sites.trials.handler_list_trials        import handler as handler_list_trials, ListTrialsForm
-from manage_sites.site_data.contact.handler_update_site_contact import handler as handler_update_site_contact, UpdateSiteContactForm
+from manage_sites.list.handler_manage_sites_list                                import handler as handler_manage_sites_list, GetOrgSitesForm
+from manage_sites.update_trials.handler_manage_sites_update_trials_add          import handler as handler_trial_addition,AddSiteTrialForm
+from manage_sites.update_trials.handler_manage_sites_update_trials_delete       import handler as handler_trial_deletion, DeleteSiteTrialForm
+from manage_sites.update_trials.handler_manage_sites_update_trials_list         import handler as handler_list_trials, ListTrialsForm
+from manage_sites.update_info.handler_update_site_data_contact                  import handler as handler_update_site_contact, UpdateSiteContactForm
+from manage_sites.update_qa.handler_update_site_data_qa_def                     import handler as handler_get_qa_definitions, QuestionDefinitionsRequest
+from manage_sites.update_qa.handler_update_site_data_update_qa                  import handler as handler_update_site_qa, UpdateSiteQAForm
 
 
 # Create router with prefix and tag
@@ -213,3 +215,91 @@ async def update_site_contact(
     contact_data.active_org_id = active_org_id
     
     return await handler_update_site_contact(contact_data, db)
+
+
+@manage_sites_router.get("/qa/definitions", summary="Get question definitions for site Q&A form")
+async def get_qa_definitions(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    include_inactive: bool = Query(False, description="Include inactive questions")
+):
+    """
+    Get all question definitions for populating the site Q&A edit form.
+    
+    **Returns:**
+    Question definitions organized by groups with their configuration:
+    - Question labels and IDs
+    - Form field types (text, textarea, multiselect, etc.)
+    - Data types (string, integer, array, etc.)
+    - Allowed values/options for select fields
+    - Required field indicators
+    
+    **Use Case:**
+    Use this endpoint to dynamically generate the site Q&A form on the frontend.
+    """
+    request = QuestionDefinitionsRequest(include_inactive=include_inactive)
+    return await handler_get_qa_definitions(request, db)
+
+
+@manage_sites_router.put("/qa/{site_id}", summary="Update site Q&A information")
+async def update_site_qa(
+    site_id: int,
+    qa_data: UpdateSiteQAForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update Q&A information for a site managed by the active organization.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    - OR must be a Kitsa admin/superadmin
+    
+    **Parameters:**
+    - **site_id**: ID of the site to update Q&A for
+    - **qa_data**: Dictionary of question_name: answer_value pairs
+    
+    **Request Format:**
+    ```json
+    {
+        "answers": {
+            "year_established": 1995,
+            "site_overview": "Leading research center",
+            "total_team": 47,
+            "languages_spoken": {
+                "standard": ["english", "spanish"],
+                "custom": ["American Sign Language"]
+            },
+            "therapeutic_areas_primary": ["oncology", "cardiology"],
+            "phase_1_unit": true,
+            "total_beds": 234
+        }
+    }
+    ```
+    
+    **Data Types Supported:**
+    - **string/text**: Plain text values
+    - **integer/float**: Numeric values
+    - **boolean**: true/false values
+    - **array**: List of values (for multiselect)
+    - **multiselect_with_other**: Object with "standard" and "custom" arrays
+    
+    **Validation:**
+    - Values are validated against question definitions
+    - Standard values must match allowed options
+    - Data types are strictly enforced
+    - Invalid values are rejected with warnings
+    
+    **Returns:**
+    Confirmation of updated questions with validation warnings if any
+    """
+    # Extract user context data
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    # Set system fields
+    qa_data.user_id = user_id
+    qa_data.site_id = site_id
+    qa_data.active_org_id = active_org_id
+    
+    return await handler_update_site_qa(qa_data, db)

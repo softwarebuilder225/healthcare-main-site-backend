@@ -52,10 +52,10 @@ def upgrade() -> None:
     # Site Form ENUMS
     # -----------------
 
-    create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 'time', 
-                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean'], schema='sites')
+    create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json'], schema='sites')
 
-    create_enum_if_not_exists('questiondatatype', ['string', 'integer', 'float', 'boolean', 'date', 'datetime', 'time'], schema='sites')
+    create_enum_if_not_exists('questiondatatype', ['array', 'boolean', 'date', 'datetime', 'time',  'float', 'integer', 'json', 'string'], schema='sites')
 
     # -----------------
     # Manage ENUMS

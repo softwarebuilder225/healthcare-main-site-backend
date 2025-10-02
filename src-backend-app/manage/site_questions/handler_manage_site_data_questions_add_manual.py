@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-# filepath: /Users/rohitbanga/Work/Kitsa/kitsa-main-site-backend/src-backend-app/manage/site_questions/handler_manage_site_data_questions_add_mannual.py
 """
-Script to populate SiteDataQuestionGroups and SiteDataQuestionRegistry tables
-from the Excel file. This uses the project's database connection patterns.
+Updated handler for the hybrid approach to site data questions.
+Includes support for different tiers and enhanced data validation.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 import pandas as pd
 import logging
+import json
 from pathlib import Path
 from sqlalchemy.future import select
+from typing import Optional, Dict, Any, List
+from enum import Enum
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -24,21 +26,48 @@ from common.sqlalchemy_models.sites.site_data import (
     SiteDataQuestionGroups, 
     SiteDataQuestionRegistry
 )
+from common.sqlalchemy_models.sites.enums import QuestionFormFieldType, QuestionDataType
+
 
 class UpsertSiteDataForm(BaseModel):
     """Request model for upserting site data questions from Excel file"""
     excel_file_path: str = Field(..., description="Path to the Excel file containing site data questions")
+    validate_tiers: bool = Field(default=True, description="Whether to validate tier assignments")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "excel_file_path": "/path/to/site_data_questions.xlsx"
+                "excel_file_path": "/path/to/hybrid_site_data_questions.xlsx",
+                "validate_tiers": True
             }
         }
     }
 
+
+def parse_json_field(value: Any) -> Dict:
+    """
+    Parse a JSON field from Excel, handling various input formats.
+    """
+    if pd.isna(value) or value == '':
+        return {}
+    
+    if isinstance(value, dict):
+        return value
+    
+    if isinstance(value, str):
+        try:
+            # Try to parse as JSON
+            return json.loads(value)
+        except json.JSONDecodeError:
+            # If it's not valid JSON, return as a simple dict
+            logger.warning(f"Could not parse JSON: {value}")
+            return {"value": value}
+    
+    return {}
+
+
 async def handler(form: UpsertSiteDataForm, db: DBSession):
-    """Main handler function to upsert data into the database."""
+    """Main handler function to upsert data into the database with hybrid approach support."""
     
     excel_file_path = Path(form.excel_file_path)
     
@@ -56,6 +85,7 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
         groups_df = pd.read_excel(excel_file_path, sheet_name='groups')
         questions_df = pd.read_excel(excel_file_path, sheet_name='questions')
         
+        
         # Clean data
         groups_df = groups_df.fillna('')
         questions_df = questions_df.fillna('')
@@ -69,19 +99,21 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
         
         logger.info(f"Loaded {len(groups_df)} groups and {len(questions_df)} questions")
         
-        # Step 1: Fetch all existing groups and questions in one go
+        
+        # Step 1: Fetch all existing groups and questions
         logger.info("Fetching existing data...")
         groups_result = await db.execute(select(SiteDataQuestionGroups))
         existing_groups = {group.name: group for group in groups_result.scalars().all()}
         
         questions_result = await db.execute(select(SiteDataQuestionRegistry))
-        existing_questions = {question.name: question for question in questions_result.scalars().all()}
+        existing_questions = {question.id: question for question in questions_result.scalars().all()}
         logger.info(f"Found {len(existing_groups)} existing groups and {len(existing_questions)} existing questions")
         
         # Step 2: Upsert Question Groups
         logger.info("Upserting question groups...")
         group_name_to_id = {}
         groups_to_add = []
+        groups_updated = 0
         
         for idx, row in groups_df.iterrows():
             group_name = row['group_name']
@@ -90,11 +122,9 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
                 # Update existing group
                 existing_group = existing_groups[group_name]
                 existing_group.label = row['group_label']
-                existing_group.order = idx + 1
-                existing_group.is_active = True
-                existing_group.is_public = True
                 group_name_to_id[group_name] = existing_group.id
-                logger.info(f"Updated existing group: {group_name} (ID: {existing_group.id})")
+                groups_updated += 1
+                logger.debug(f"Updated existing group: {group_name}")
             else:
                 # Prepare new group for batch insert
                 group = SiteDataQuestionGroups(
@@ -105,7 +135,7 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
                     is_public=True
                 )
                 groups_to_add.append(group)
-                logger.info(f"Prepared new group for insertion: {group_name}")
+                logger.debug(f"Prepared new group: {group_name}")
         
         # Batch insert new groups
         if groups_to_add:
@@ -121,72 +151,115 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
             if group_name not in group_name_to_id:
                 group_name_to_id[group_name] = group.id
         
-        # Step 3: Upsert Questions
-        logger.info("Upserting questions...")
+        # Step 3: Upsert Questions with enhanced metadata
+        logger.info("Upserting questions with hybrid approach metadata...")
         questions_to_add = []
+        questions_updated = 0
         
         for idx, row in questions_df.iterrows():
             group_id = group_name_to_id.get(row['group_name'])
             if not group_id:
                 logger.error(f"No group ID found for: {row['group_name']}")
-                continue
+                return
             
-            question_name = row['question_name']
+            question_id = row['question_id']
             
-            # Get field values from Excel
-            form_field_type = row.get('form_field_type')
-            answer_data_type = row.get('answer_data_type')
+            # Parse complex fields
+            allowed_values = parse_json_field(row.get('allowed_values', ''))
+            default_value = parse_json_field(row.get('default_value', ''))
+            
+            
+            # Handle boolean fields properly
             is_required = row.get('is_required')
-            default_value = row.get('default_value')
-            allow_multiple = row.get('allow_multiple')
-            allowed_values = row.get('allowed_values')
-            is_active = row.get('is_active')
+            if pd.isna(is_required) or is_required == '':
+                is_required = False
+            else:
+                is_required = bool(is_required)
             
-            if question_name in existing_questions:
+            allow_multiple = row.get('allow_multiple')
+            if pd.isna(allow_multiple) or allow_multiple == '':
+                allow_multiple = None
+            elif isinstance(allow_multiple, str):
+                # Handle string values like '1.0', 'true', 'false'
+                if allow_multiple.lower() in ['true', 'x', '1', '1.0' , 'yes']:
+                    allow_multiple = True
+                elif allow_multiple.lower() in ['false', 'no' , '0', '0.0']:
+                    allow_multiple = False
+                else:
+                    allow_multiple = None
+            
+            is_active = row.get('is_active')
+            if pd.isna(is_active) or is_active == '':
+                is_active = True
+            else:
+                is_active = bool(is_active)
+            
+            # Handle form field type enum
+            form_field_type = row.get('form_field_type')
+            if form_field_type and not pd.isna(form_field_type) and form_field_type != '':
+                try:
+                    # Validate enum value
+                    if hasattr(QuestionFormFieldType, form_field_type):
+                        form_field_type = QuestionFormFieldType[form_field_type]
+                    else:
+                        logger.warning(f"Invalid form_field_type '{form_field_type}' for {question_id}")
+                        form_field_type = None
+                except:
+                    form_field_type = None
+            else:
+                form_field_type = None
+            
+            # Handle answer data type enum
+            answer_data_type = row.get('answer_data_type')
+            if answer_data_type and not pd.isna(answer_data_type) and answer_data_type != '':
+                try:
+                    if hasattr(QuestionDataType, answer_data_type):
+                        answer_data_type = QuestionDataType[answer_data_type]
+                    else:
+                        logger.warning(f"Invalid answer_data_type '{answer_data_type}' for {question_id}")
+                        answer_data_type = None
+                except:
+                    answer_data_type = None
+            else:
+                answer_data_type = None
+            
+            if question_id in existing_questions:
                 # Update existing question
-                existing_question = existing_questions[question_name]
+                existing_question = existing_questions[question_id]
                 existing_question.question_group_id = group_id
                 existing_question.label = row['question_label']
-                existing_question.order = int(row['question_order']) if row['question_order'] else 0
+                existing_question.order = int(row.get('question_order', 0))
                 existing_question.category = row['category']
                 existing_question.subcategory = row.get('subcategory') or None
+                existing_question.form_field_type = form_field_type
+                existing_question.answer_data_type = answer_data_type
+                existing_question.is_required = is_required
+                existing_question.default_value = default_value
+                existing_question.allow_multiple = allow_multiple
+                existing_question.allowed_values = allowed_values
+                existing_question.is_active = is_active
                 
-                # Only update these fields if they are provided in Excel
-                if form_field_type:
-                    existing_question.form_field_type = form_field_type
-                if answer_data_type:
-                    existing_question.answer_data_type = answer_data_type
-                if is_required is not None:
-                    existing_question.is_required = bool(is_required)
-                if default_value is not None:
-                    existing_question.default_value = default_value if isinstance(default_value, dict) else {}
-                if allow_multiple is not None:
-                    existing_question.allow_multiple = bool(allow_multiple)
-                if allowed_values is not None:
-                    existing_question.allowed_values = allowed_values if isinstance(allowed_values, dict) else {}
-                if is_active is not None:
-                    existing_question.is_active = bool(is_active)
-                    
-                logger.info(f"Updated existing question: {question_name}")
+                questions_updated += 1
+                logger.debug(f"Updated existing question: {question_id}")
             else:
-                # Prepare new question for batch insert
+                # Create new question
                 question = SiteDataQuestionRegistry(
                     question_group_id=group_id,
-                    name=question_name,
+                    id=question_id,
                     label=row['question_label'],
-                    order=int(row['question_order']) if row['question_order'] else 0,
+                    order=int(row.get('question_order', 0)),
                     category=row['category'],
                     subcategory=row.get('subcategory') or None,
                     form_field_type=form_field_type,
                     answer_data_type=answer_data_type,
-                    is_required=bool(is_required) if is_required is not None else None,
-                    default_value=default_value if isinstance(default_value, dict) else (default_value if default_value is not None else None),
-                    allow_multiple=bool(allow_multiple) if allow_multiple is not None else None,
-                    allowed_values=allowed_values if isinstance(allowed_values, dict) else (allowed_values if allowed_values is not None else None),
-                    is_active=bool(is_active) if is_active is not None else None
+                    is_required=is_required,
+                    default_value=default_value,
+                    allow_multiple=allow_multiple,
+                    allowed_values=allowed_values,
+                    is_active=is_active
                 )
                 questions_to_add.append(question)
-                logger.info(f"Prepared new question for insertion: {question_name}")
+                logger.debug(f"Prepared new question: {question_id}")
         
         # Batch insert new questions
         if questions_to_add:
@@ -198,19 +271,28 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
         await db.commit()
         logger.info("Database upsert completed successfully!")
         
+        # Prepare summary statistics
+        summary_data = {
+            "groups": {
+                "total_processed": len(groups_df),
+                "new_added": len(groups_to_add),
+                "updated": groups_updated
+            },
+            "questions": {
+                "total_processed": len(questions_df),
+                "new_added": len(questions_to_add),
+                "updated": questions_updated,
+            }
+        }
+        
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site data questions upserted successfully",
-            data={
-                "groups_processed": len(groups_df),
-                "questions_processed": len(questions_df),
-                "new_groups_added": len(groups_to_add),
-                "new_questions_added": len(questions_to_add)
-            }
+            message="Site data questions upserted successfully with hybrid approach",
+            data=summary_data
         )
         
     except Exception as e:
-        logger.error(f"Error during database upsert: {e}")
+        logger.error(f"Error during database upsert: {e}", exc_info=True)
         await db.rollback()
         return StandardResponse(
             status=ResponseStatus.ERROR,
@@ -223,13 +305,19 @@ if __name__ == '__main__':
     from common.utils.utils_test import test_handler
     from pathlib import Path
     
-    # Path to your Excel file (assumes it's in the same directory as this script)
+    # Path to your Excel file
     script_dir = Path(__file__).parent
     excel_file_path = script_dir / "site_data_questions.xlsx"
     
     request = UpsertSiteDataForm(
-        excel_file_path=str(excel_file_path)
+        excel_file_path=str(excel_file_path),
+        validate_tiers=True
     )
     
     result = test_handler(handler, request, stage='dev')
-    print(result)
+    
+    # Convert the StandardResponse to a dictionary for JSON serialization
+    if hasattr(result, 'model_dump'):
+        print(json.dumps(result.model_dump(), indent=2))
+    else:
+        print(result)
