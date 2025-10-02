@@ -3,7 +3,6 @@ import logging
 from fastapi            import HTTPException, status
 from fastapi.responses  import JSONResponse
 from pydantic           import BaseModel, EmailStr, field_validator
-from passlib.context    import CryptContext
 from typing             import Optional
 
 from common.db.dependencies                 import DBSession
@@ -12,12 +11,11 @@ from common.models.api_models               import StandardResponse, ResponseSta
 from common.auth.jwt_utils                  import create_token_pair
 from common.auth.config                     import TokenConstants
 from common.auth.auth_service               import validate_password, verify_email_create_user, get_user_active_org_data
+from common.auth.password_utils             import hash_password
 from common.utils.config_settings           import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Define request model
 class VerifyEmailRequest(BaseModel):
@@ -48,7 +46,7 @@ async def handler(verification_data: VerifyEmailRequest, db: DBSession):
         device_fingerprint = verification_data.device_fingerprint
 
         if verification_data.password:
-            hashed_password = pwd_context.hash(verification_data.password)
+            hashed_password = hash_password(verification_data.password)
             user = await verify_email_create_user(
                 db=db,
                 email=verification_data.email,

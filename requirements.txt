@@ -12,7 +12,7 @@ pydantic-settings
 gunicorn
 httpx
 python-jose[cryptography]
-passlib[bcrypt]
+bcrypt
 python-multipart
 email-validator
 tenacity
