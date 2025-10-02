@@ -108,8 +108,8 @@ def convert_values_to_labels(value: Any, question: SiteDataQuestionRegistry) -> 
 
 async def handler(request: SiteDataDisplayRequest, db: DBSession):
     """
-    Get site Q&A data in the same format as UpdateSiteQAForm.
-    Returns a simple dictionary of question_name: value pairs.
+    Get site Q&A data organized by groups.
+    Returns a dictionary of group_name: {question_name: value} pairs.
     """
     try:
         # 1. Get site based on profile_id or site_id
@@ -134,11 +134,16 @@ async def handler(request: SiteDataDisplayRequest, db: DBSession):
                 data=None
             )
         
-        # 2. Get all active questions with their answers for this site
+        # 2. Get all active questions with their groups and answers for this site
         query = (
             select(
+                SiteDataQuestionGroups,
                 SiteDataQuestionRegistry,
                 SiteDataAnswerRegistry
+            )
+            .join(
+                SiteDataQuestionRegistry,
+                SiteDataQuestionGroups.id == SiteDataQuestionRegistry.question_group_id
             )
             .outerjoin(
                 SiteDataAnswerRegistry,
@@ -148,29 +153,43 @@ async def handler(request: SiteDataDisplayRequest, db: DBSession):
                     SiteDataAnswerRegistry.is_active == True
                 )
             )
-            .where(SiteDataQuestionRegistry.is_active == True)
+            .where(
+                and_(
+                    SiteDataQuestionGroups.is_active == True,
+                    SiteDataQuestionRegistry.is_active == True
+                )
+            )
+            .order_by(
+                SiteDataQuestionGroups.order,
+                SiteDataQuestionRegistry.order
+            )
         )
         
         result = await db.execute(query)
         rows = result.all()
         
-        # 3. Build answers dictionary (same format as UpdateSiteQAForm)
-        answers = {}
+        # 3. Build answers dictionary organized by groups
+        groups = {}
         
-        for question, answer in rows:
+        for group, question, answer in rows:
+            # Initialize group if not exists
+            if group.name not in groups:
+                groups[group.name] = {}
+            
+            # Get value from answer if exists
             if answer:
                 value = get_final_value_and_source(answer)
                 if value is not None:
                     # Convert values to labels for standard items
                     labeled_value = convert_values_to_labels(value, question)
-                    answers[question.id] = labeled_value
+                    groups[group.name][question.id] = labeled_value
         
-        # 4. Return response in simple format
+        # 4. Return response organized by groups
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Site Q&A data retrieved successfully",
             data={
-                "answers": answers
+                "groups": groups
             }
         )
         

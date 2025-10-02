@@ -40,7 +40,7 @@ class UpdateSiteQAForm(BaseModel):
                     "total_pi": 9,
                     "total_crc": 15,
                     "languages_spoken": {
-                        "standard": ["english", "spanish"],
+                        "standard": ["English", "Spanish"],
                         "custom": ["American Sign Language"]
                     },
                     "therapeutic_areas_primary": ["oncology", "cardiology"],
@@ -340,7 +340,7 @@ if __name__ == "__main__":
             "total_pi": 12,
             "total_crc": 18,
             "languages_spoken": {
-                "standard": ["english", "spanish", "mandarin"],
+                "standard": ["English", "Spanish", "Mandarin"],
                 "custom": ["American Sign Language", "Haitian Creole"]
             },
             
