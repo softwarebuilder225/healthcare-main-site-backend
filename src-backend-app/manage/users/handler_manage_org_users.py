@@ -2,7 +2,6 @@ import logging
 
 from fastapi                                import HTTPException, status
 from pydantic                               import BaseModel, Field, EmailStr
-from passlib.context                        import CryptContext
 
 from sqlalchemy.future                      import select
 from sqlalchemy.exc                         import SQLAlchemyError, IntegrityError
@@ -15,10 +14,6 @@ from common.sqlalchemy_models.user.user     import User
 from common.utils.util_user_permissions     import check_kitsa_admin_status
 from common.auth.auth_service               import get_user_by_email, create_verification_token
 from common.auth.email_service              import EmailService
-
-# Add this near the top with other imports and setup
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 
 # Set up logging
 logger = logging.getLogger(__name__)

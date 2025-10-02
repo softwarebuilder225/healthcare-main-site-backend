@@ -9,7 +9,6 @@ import logging
 from fastapi import HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from passlib.context import CryptContext
 from sqlalchemy import select
 from datetime import datetime, timezone
 from typing import Optional
@@ -19,10 +18,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.auth.token_blacklist import blacklist_all_user_tokens
 from common.auth.jwt_utils import create_token_pair, decode_token
+from common.auth.password_utils import hash_password, verify_password
 
 logger = logging.getLogger(__name__)
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
@@ -55,7 +53,7 @@ async def handler(password_data: ChangePasswordRequest, db: DBSession):
             )
         
         # Verify the current password
-        if not pwd_context.verify(password_data.current_password, user.password):
+        if not verify_password(password_data.current_password, user.password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Current password is incorrect"
@@ -94,7 +92,7 @@ async def handler(password_data: ChangePasswordRequest, db: DBSession):
             )
 
         # Hash the new password and update
-        hashed_password = pwd_context.hash(password_data.new_password)
+        hashed_password = hash_password(password_data.new_password)
         user.password = hashed_password
         
         # Save password change first

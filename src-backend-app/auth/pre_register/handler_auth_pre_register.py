@@ -5,15 +5,12 @@ import logging
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import Optional, Dict
 from fastapi import APIRouter, Depends, HTTPException, status
-from passlib.context import CryptContext
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.auth.auth_service import validate_password, get_user_by_email, create_verification_token
 from common.auth.email_service import EmailService
-
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+from common.auth.password_utils import hash_password
 
 
 # Set up logging
@@ -62,7 +59,7 @@ async def handler(user_data: PreRegisterRequest, db: DBSession):
             )
         
         # Hash the password for secure storage
-        hashed_password = pwd_context.hash(user_data.password)
+        hashed_password = hash_password(user_data.password)
         
         # Store details in the verification token
         user_info = {
