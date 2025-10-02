@@ -37,6 +37,7 @@ async def handler(
     # Updated eager loading to include direct parameters relationship
     query = select(KitsaOperationsPipelineDefinition).options(
         selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
+        selectinload(KitsaOperationsPipelineDefinition.recurring_runs),
         selectinload(KitsaOperationsPipelineDefinition.parameters)
         .selectinload(KitsaPipelineParameter.associations)
     )

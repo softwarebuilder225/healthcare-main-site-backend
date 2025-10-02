@@ -20,6 +20,9 @@ from pipelines.definitions.handler_pipeline_definition_delete  import handler as
 from pipelines.definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
 from pipelines.runs.handler_runs_list                          import handler_pipeline_run_list
 from pipelines.runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
+from pipelines.recurring_runs.handler_recurring_run_create     import handler as handler_recurring_run_create, CreateRecurringRunForm
+from pipelines.recurring_runs.handler_recurring_run_update     import handler as handler_recurring_run_update, UpdateRecurringRunForm
+from pipelines.recurring_runs.handler_recurring_run_delete     import handler as handler_recurring_run_delete
 
 pipelines_router = APIRouter(tags=["Site Curation"])
 
@@ -186,6 +189,91 @@ async def delete_pipeline_definition(
     user_id = user_context["user_id"]
     
     return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
+
+@pipelines_router.post("/definitions/{pipeline_id}/recurring-run", summary="Create a new recurring run for a Pipeline definition")
+async def create_recurring_run(
+    db: DBSession,
+    form: CreateRecurringRunForm,
+    user_context: CurrentUserContext,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition to create a recurring run for"),
+):
+    """
+    Create a new recurring run for a Pipeline definition.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition to create a recurring run for
+    - **form**: The form data for creating a new recurring run
+    - **user_context**: The authenticated user context
+    - **db**: Database session dependency
+    Example request:
+    ```
+    POST /pipelines/definitions/ctgov/recurring-run
+    {
+        "recurring_run_name": "Daily CT.gov Update",
+        "schedule_type": "CRON",
+        "schedule_expression": "0 2 * * ? *",
+        "enabled": true
+    }
+    ```
+    """
+    # Extract user ID from context
+    form.pipeline_id = pipeline_id
+    form.user_id = user_context["user_id"]
+    
+    return await handler_recurring_run_create(form, db)
+
+@pipelines_router.put('definitions/{pipeline_id}/recurring-run/{recurring_run_id}', summary="Update an existing recurring run for a Pipeline definition")
+async def update_recurring_run(
+    db: DBSession,
+    form: UpdateRecurringRunForm,
+    user_context: CurrentUserContext,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition"),
+    recurring_run_id: int = Path(..., description="The unique identifier of the recurring run to update"),
+):
+    """
+    Update an existing recurring run for a Pipeline definition.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition
+    - **recurring_run_id**: The unique identifier of the recurring run to update
+    - **form**: The form data for updating the recurring run
+    - **user_context**: The authenticated user context
+    - **db**: Database session dependency
+    Example request:
+    ```
+    PUT /pipelines/definitions/ctgov/recurring-run/1
+    {
+        "recurring_run_name": "Updated Daily CT.gov Update",
+        "schedule_expression": "0 3 * * ? *",
+        "enabled": false
+    }
+    ```
+    """
+    # Extract user ID from context
+    form.user_id = user_context["user_id"]
+    form.pipeline_id = pipeline_id
+    form.recurring_run_id = recurring_run_id
+
+    return await handler_recurring_run_update(form, db)
+
+@pipelines_router.delete("/definitions/{pipeline_id}/recurring-run/{recurring_run_id}", summary="Delete a recurring run for a Pipeline definition")
+async def delete_recurring_run(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline definition"),
+    recurring_run_id: int = Path(..., description="The unique identifier of the recurring run to delete"),
+):
+    """
+    Delete a recurring run for a Pipeline definition.
+    
+    - **pipeline_id**: The unique identifier of the Pipeline definition
+    - **recurring_run_id**: The unique identifier of the recurring run to delete
+    - **user_context**: The authenticated user context
+    - **db**: Database session dependency
+    Example request:
+    ```
+    DELETE /pipelines/definitions/ctgov/recurring-run/1
+    ```
+    """
+    return await handler_recurring_run_delete(pipeline_id, recurring_run_id, db)
 
 @pipelines_router.put("/definitions/{pipeline_id}/run", summary="Update an existing Pipeline parameters")
 async def run_pipeline(
