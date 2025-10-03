@@ -47,6 +47,13 @@ def upgrade() -> None:
         create_type=False
     )
     
+    site_curation_team_role = ENUM(
+        'KITSA_SITE_OWNER', 'CURATION_TEAM_MEMBER',
+        name='sitecurationteamrole',
+        schema='kitsa',
+        create_type=False
+    )
+    
     
     # Create site_curation_master table
     create_table_safely('site_curation_master',
@@ -195,10 +202,32 @@ def upgrade() -> None:
         schema='kitsa'
     )
     
+    
+    # Create site_curation_team_member table
+    create_table_safely('site_curation_team_member',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('kitsa_id', sa.String(16), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
+        sa.Column('role', site_curation_team_role, nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['kitsa_id'], ['kitsa.site_curation_master.kitsa_id']),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id']),
+    ],
+        schema='kitsa'
+    )
+    
 
 def downgrade() -> None:
     
     # Drop tables in reverse order
+    op.drop_table('site_curation_team_member', schema='kitsa')
     op.drop_table('site_curation_visibility', schema='kitsa')
     op.drop_table('site_curation_coordinates', schema='kitsa')
     op.drop_table('site_curation_location', schema='kitsa')

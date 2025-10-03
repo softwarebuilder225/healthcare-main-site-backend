@@ -131,7 +131,10 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_sites_is_parent', 'sites', ['is_parent'], 'sites')
     create_index_if_not_exists('idx_sites_organization_type', 'sites', ['organization_type'], 'sites')
     create_index_if_not_exists('idx_sites_profile_completion', 'sites', ['profile_completion'], 'sites')
-        
+
+    # GIN index for tags array in sites
+    op.execute(""" CREATE INDEX IF NOT EXISTS idx_sites_site_tags_gin ON sites.sites USING GIN (site_tags) """)
+       
     # Site Contact table indexes (new table)
     create_indexes_for_unique_constraints(list_uq_idx, 'site_contact', 'sites')
     create_index_if_not_exists('idx_site_contact_site_id', 'site_contact', ['site_id'], 'sites')
@@ -626,6 +629,20 @@ def upgrade() -> None:
         CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_visibility 
         ON kitsa.site_curation_visibility (kitsa_id, is_current) 
         WHERE is_current = true
+    """)
+
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_team_member'     , 'kitsa')
+    create_index_if_not_exists('idx_site_curation_team_member_kitsa_id', 'site_curation_team_member', ['kitsa_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_team_member_user_id', 'site_curation_team_member', ['user_id'], 'kitsa')
+    create_index_if_not_exists('idx_site_curation_team_member_role', 'site_curation_team_member', ['role'], 'kitsa')
+    # Composite index for common queries: find all team members for a site with a specific role
+    create_index_if_not_exists('idx_site_curation_team_member_kitsa_role', 'site_curation_team_member', ['kitsa_id', 'role'], 'kitsa')
+    # Composite index for user-centric queries: find all sites a user is assigned to
+    create_index_if_not_exists('idx_site_curation_team_member_user_kitsa', 'site_curation_team_member', ['user_id', 'kitsa_id'], 'kitsa')
+    # Unique constraint to prevent duplicate role assignments
+    op.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_team_member 
+        ON kitsa.site_curation_team_member (kitsa_id, user_id, role)
     """)
 
     print("********************************************************************")
