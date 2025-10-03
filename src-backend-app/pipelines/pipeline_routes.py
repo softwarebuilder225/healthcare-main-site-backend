@@ -190,7 +190,7 @@ async def delete_pipeline_definition(
     
     return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
 
-@pipelines_router.post("/definitions/{pipeline_id}/recurring-run", summary="Create a new recurring run for a Pipeline definition")
+@pipelines_router.post("/recurring-run/create/{pipeline_id}", summary="Create a new recurring run for a Pipeline definition")
 async def create_recurring_run(
     db: DBSession,
     form: CreateRecurringRunForm,
@@ -206,7 +206,7 @@ async def create_recurring_run(
     - **db**: Database session dependency
     Example request:
     ```
-    POST /pipelines/definitions/ctgov/recurring-run
+    POST /pipelines/recurring-run/create/ctgov
     {
         "recurring_run_name": "Daily CT.gov Update",
         "schedule_type": "CRON",
@@ -221,7 +221,7 @@ async def create_recurring_run(
     
     return await handler_recurring_run_create(form, db)
 
-@pipelines_router.put('definitions/{pipeline_id}/recurring-run/{recurring_run_id}', summary="Update an existing recurring run for a Pipeline definition")
+@pipelines_router.put('/recurring-run/update/{pipeline_id}/{recurring_run_id}', summary="Update an existing recurring run for a Pipeline definition")
 async def update_recurring_run(
     db: DBSession,
     form: UpdateRecurringRunForm,
@@ -239,7 +239,7 @@ async def update_recurring_run(
     - **db**: Database session dependency
     Example request:
     ```
-    PUT /pipelines/definitions/ctgov/recurring-run/1
+    PUT /pipelines/recurring-run/update/ctgov/1
     {
         "recurring_run_name": "Updated Daily CT.gov Update",
         "schedule_expression": "0 3 * * ? *",
@@ -254,7 +254,7 @@ async def update_recurring_run(
 
     return await handler_recurring_run_update(form, db)
 
-@pipelines_router.delete("/definitions/{pipeline_id}/recurring-run/{recurring_run_id}", summary="Delete a recurring run for a Pipeline definition")
+@pipelines_router.delete("/recurring-run/delete/{pipeline_id}/{recurring_run_id}", summary="Delete a recurring run for a Pipeline definition")
 async def delete_recurring_run(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -270,7 +270,7 @@ async def delete_recurring_run(
     - **db**: Database session dependency
     Example request:
     ```
-    DELETE /pipelines/definitions/ctgov/recurring-run/1
+    DELETE /pipelines/recurring-run/delete/ctgov/1
     ```
     """
     return await handler_recurring_run_delete(pipeline_id, recurring_run_id, db)
