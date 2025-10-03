@@ -1,22 +1,31 @@
+#!/usr/bin/env python3
+"""
+Handler for retrieving site Q&A data formatted for frontend display.
+Returns data organized by groups and categories with proper value resolution.
+"""
+
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, and_
+from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-
-# Import the necessary models
 from common.sqlalchemy_models.sites.site import KitsaSite
-from common.sqlalchemy_models.sites.site_data import SiteDataAnswerRegistry, SiteDataQuestionRegistry
+from common.sqlalchemy_models.sites.site_data import (
+    SiteDataAnswerRegistry, 
+    SiteDataQuestionRegistry,
+    SiteDataQuestionGroups
+)
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO)
 
 
-class SiteDataRequest(BaseModel):
-    """Request model for retrieving site question/answer data"""
-    profile_id: str = Field(..., description="The Profile ID of the site to retrieve data for")
+class SiteDataDisplayRequest(BaseModel):
+    """Request model for retrieving site data for display"""
+    profile_id: Optional[str] = Field(None, description="Profile ID of the site")
+    site_id: Optional[int] = Field(None, description="Site ID")
     
     model_config = {
         "json_schema_extra": {
@@ -27,103 +36,168 @@ class SiteDataRequest(BaseModel):
     }
 
 
-class SiteDataResponse(BaseModel):
-    """Response model for site question/answer data"""
-    site_id: int
-    profile_id: str
-    site_data: Dict[str, Any]  # Organized site data from answer registry
-
-
-def get_value_and_source(answer_data: SiteDataAnswerRegistry) -> tuple[Any, str]:
+def get_final_value_and_source(answer: SiteDataAnswerRegistry) -> Any:
     """
-    Determine the final value and its source based on priority: override > ctgov > google > public > ai
-    Returns a tuple of (value, source)
+    Determine the final value based on priority.
+    Priority: override > public > ctgov > google > ai
     """
-    # Define priority order with (field_name, source_name) pairs
     priority_sources = [
-        (answer_data.value_override, "override"),
-        (answer_data.value_ctgov, "ctgov"),
-        (answer_data.value_google, "google"),
-        (answer_data.value_public, "public"),
-        (answer_data.value_ai, "ai")
+        answer.value_override,
+        answer.value_public,
+        answer.value_ctgov,
+        answer.value_google,
+        answer.value_ai
     ]
     
-    # Return the first non-empty value and its source
-    for value, source in priority_sources:
-        if value is not None and value != "":
-            return value, source
+    for value in priority_sources:
+        if value is not None and value != {} and value != "":
+            # Extract actual value if it's wrapped in {"value": ...}
+            if isinstance(value, dict) and "value" in value:
+                return value["value"]
+            return value
     
-    return None, "none"
+    return None
 
 
-async def handler(request: SiteDataRequest, db: DBSession):
-    """Get site question/answer data from SiteDataAnswerRegistry."""
-    try:
-        # Get all site data from SiteDataAnswerRegistry by joining with KitsaSite
-        site_data_query = (
-            select(SiteDataAnswerRegistry, SiteDataQuestionRegistry, KitsaSite)
-            .join(SiteDataQuestionRegistry, SiteDataAnswerRegistry.question_id == SiteDataQuestionRegistry.id)
-            .join(KitsaSite, SiteDataAnswerRegistry.site_id == KitsaSite.id)
-            .where(KitsaSite.profile_id == request.profile_id)
-            .where(SiteDataAnswerRegistry.is_active == True)
-            .where(SiteDataQuestionRegistry.is_active == True)
-        )
-        site_data_result = await db.execute(site_data_query)
-        site_data_rows = site_data_result.all()
+def convert_values_to_labels(value: Any, question: SiteDataQuestionRegistry) -> Any:
+    """
+    Convert values to labels for standard items when labels are available in allowed_values.
+    For multiselect_with_other: converts standard values only, leaves custom values as-is.
+    For regular arrays: converts all values if labels are available.
+    For other types: returns value as-is.
+    """
+    if value is None or not question.allowed_values or "options" not in question.allowed_values:
+        return value
+    
+    options = question.allowed_values["options"]
+    if not options:
+        return value
+    
+    # Build value-to-label mapping if options have label/value structure
+    value_to_label = {}
+    if isinstance(options[0], dict) and "value" in options[0] and "label" in options[0]:
+        value_to_label = {opt["value"]: opt["label"] for opt in options}
+    else:
+        # No labels available, return as-is
+        return value
+    
+    # Handle multiselect_with_other format (dict with standard/custom)
+    if isinstance(value, dict) and ("standard" in value or "custom" in value):
+        result = {}
         
-        # If no data found, return empty result
-        if not site_data_rows:
+        # Convert standard values to labels
+        if "standard" in value and isinstance(value["standard"], list):
+            result["standard"] = [value_to_label.get(v, v) for v in value["standard"]]
+        
+        # Keep custom values as-is
+        if "custom" in value:
+            result["custom"] = value["custom"]
+        
+        return result
+    
+    # Handle regular array values
+    if isinstance(value, list):
+        return [value_to_label.get(v, v) for v in value]
+    
+    # Handle single values
+    if value in value_to_label:
+        return value_to_label[value]
+    
+    return value
+
+
+async def handler(request: SiteDataDisplayRequest, db: DBSession):
+    """
+    Get site Q&A data organized by groups.
+    Returns a dictionary of group_name: {question_name: value} pairs.
+    """
+    try:
+        # 1. Get site based on profile_id or site_id
+        if request.profile_id:
+            site_query = select(KitsaSite).where(KitsaSite.profile_id == request.profile_id)
+        elif request.site_id:
+            site_query = select(KitsaSite).where(KitsaSite.id == request.site_id)
+        else:
             return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="No site data found",
+                status=ResponseStatus.ERROR,
+                message="Either profile_id or site_id must be provided",
                 data=None
             )
         
-        # Organize site data by categories and questions
-        site_data = {}
-        site = None
+        site_result = await db.execute(site_query)
+        site = site_result.scalars().first()
         
-        for answer_data, question, kitsa_site in site_data_rows:
-            # Get site info from first iteration
-            if site is None:
-                site = kitsa_site
-            category = question.category
-            subcategory = question.subcategory
-            question_name = question.name
-            question_label = question.label
-            
-            if category not in site_data:
-                site_data[category] = {}
-            if subcategory not in site_data[category]:
-                site_data[category][subcategory] = {}
-            
-            final_value, value_source = get_value_and_source(answer_data)
-            if final_value is not None:  # Only include if value is not None
-                site_data[category][subcategory][question_name] = {
-                    "label": question_label,
-                    "value": final_value,
-                    "data_type": question.answer_data_type.value if question.answer_data_type else None,
-                    "source": value_source
-                }
+        if not site:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Site not found",
+                data=None
+            )
         
-        # Create response
-        response = SiteDataResponse(
-            site_id=site.id,
-            profile_id=site.profile_id,
-            site_data=site_data
+        # 2. Get all active questions with their groups and answers for this site
+        query = (
+            select(
+                SiteDataQuestionGroups,
+                SiteDataQuestionRegistry,
+                SiteDataAnswerRegistry
+            )
+            .join(
+                SiteDataQuestionRegistry,
+                SiteDataQuestionGroups.id == SiteDataQuestionRegistry.question_group_id
+            )
+            .outerjoin(
+                SiteDataAnswerRegistry,
+                and_(
+                    SiteDataAnswerRegistry.question_id == SiteDataQuestionRegistry.id,
+                    SiteDataAnswerRegistry.site_id == site.id,
+                    SiteDataAnswerRegistry.is_active == True
+                )
+            )
+            .where(
+                and_(
+                    SiteDataQuestionGroups.is_active == True,
+                    SiteDataQuestionRegistry.is_active == True
+                )
+            )
+            .order_by(
+                SiteDataQuestionGroups.order,
+                SiteDataQuestionRegistry.order
+            )
         )
         
+        result = await db.execute(query)
+        rows = result.all()
+        
+        # 3. Build answers dictionary organized by groups
+        groups = {}
+        
+        for group, question, answer in rows:
+            # Initialize group if not exists
+            if group.name not in groups:
+                groups[group.name] = {}
+            
+            # Get value from answer if exists
+            if answer:
+                value = get_final_value_and_source(answer)
+                if value is not None:
+                    # Convert values to labels for standard items
+                    labeled_value = convert_values_to_labels(value, question)
+                    groups[group.name][question.id] = labeled_value
+        
+        # 4. Return response organized by groups
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site data retrieved successfully",
-            data=response.model_dump()
+            message="Site Q&A data retrieved successfully",
+            data={
+                "groups": groups
+            }
         )
         
     except Exception as e:
-        logger.error(f"Error retrieving site data: {str(e)}")
+        logger.error(f"Error retrieving site Q&A data: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
-            message=f"Error retrieving site data: {str(e)}",
+            message=f"Error retrieving site Q&A data: {str(e)}",
             data=None
         )
 
@@ -131,8 +205,9 @@ async def handler(request: SiteDataRequest, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
-    request = SiteDataRequest(
-        profile_id="910-medical-minneapoli-minnesota-92674d"
+    # Test retrieval
+    request = SiteDataDisplayRequest(
+        profile_id="clinical-resear-philadelph-pennsylvania-f7b195"
     )
     
     result = test_handler(handler, request, stage='dev')

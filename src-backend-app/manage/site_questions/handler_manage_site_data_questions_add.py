@@ -115,8 +115,8 @@ class QuestionResponse(BaseModel):
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
     subcategory: Optional[str] = Field(None, description="Question subcategory")
-    form_field_type: str = Field(..., description="Form field type")
-    answer_data_type: str = Field(..., description="Answer data type")
+    form_field_type: Optional[str] = Field(None, description="Form field type")
+    answer_data_type: Optional[str] = Field(None, description="Answer data type")
     is_required: bool = Field(..., description="Whether the question is required")
     default_value: Dict[str, Any] = Field(..., description="Default value")
     allow_multiple: bool = Field(..., description="Whether multiple answers are allowed")
@@ -271,8 +271,8 @@ async def add_question_handler(form: AddQuestionForm, db: DBSession) -> Standard
             order=new_question.order,
             category=new_question.category,
             subcategory=new_question.subcategory,
-            form_field_type=new_question.form_field_type.value,
-            answer_data_type=new_question.answer_data_type.value,
+            form_field_type=new_question.form_field_type,
+            answer_data_type=new_question.answer_data_type,
             is_required=new_question.is_required,
             default_value=new_question.default_value,
             allow_multiple=new_question.allow_multiple,
@@ -318,14 +318,14 @@ if __name__ == "__main__":
         is_public=False
     )
     
-    print("Testing question group creation...")
-    result = test_handler(add_question_group_handler, group_form, stage='dev')
-    print(result)
+    # print("Testing question group creation...")
+    # result = test_handler(add_question_group_handler, group_form, stage='dev')
+    # print(result)
     
     # Test question creation
     question_form = AddQuestionForm(
         question_group_id=1,
-        name="test_question",
+        name="test_question4",
         label="Test Question",
         order=1,
         category="Test Category",

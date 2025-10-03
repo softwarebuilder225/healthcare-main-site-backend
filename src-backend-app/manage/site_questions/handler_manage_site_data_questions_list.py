@@ -106,8 +106,8 @@ class QuestionListItem(BaseModel):
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
     subcategory: Optional[str] = Field(None, description="Question subcategory")
-    form_field_type: str = Field(..., description="Form field type")
-    answer_data_type: str = Field(..., description="Answer data type")
+    form_field_type: Optional[str] = Field(None, description="Form field type")
+    answer_data_type: Optional[str] = Field(None, description="Answer data type")
     is_required: bool = Field(..., description="Whether the question is required")
     is_active: bool = Field(..., description="Whether the question is active")
 
@@ -158,9 +158,10 @@ async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSessi
         # Apply pagination and sorting
         offset = form.pagination.page * form.pagination.limit
         
-        # Apply sorting
-        sort_column = getattr(SiteDataQuestionGroups, form.pagination.sort_by, SiteDataQuestionGroups.order)
-        if form.pagination.sort_dir.lower() == "desc":
+        # Apply sorting - handle None sort_by
+        sort_by = form.pagination.sort_by or "order"  # Default to "order" if None
+        sort_column = getattr(SiteDataQuestionGroups, sort_by, SiteDataQuestionGroups.order)
+        if form.pagination.sort_dir and form.pagination.sort_dir.lower() == "desc":
             query = query.order_by(desc(sort_column))
         else:
             query = query.order_by(asc(sort_column))
@@ -272,9 +273,10 @@ async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> Stan
         # Apply pagination and sorting
         offset = form.pagination.page * form.pagination.limit
         
-        # Apply sorting
-        sort_column = getattr(SiteDataQuestionRegistry, form.pagination.sort_by, SiteDataQuestionRegistry.order)
-        if form.pagination.sort_dir.lower() == "desc":
+        # Apply sorting - handle None sort_by
+        sort_by = form.pagination.sort_by or "question_group_id"  # Default to "question_group_id" if None
+        sort_column = getattr(SiteDataQuestionRegistry, sort_by, SiteDataQuestionRegistry.id)
+        if form.pagination.sort_dir and form.pagination.sort_dir.lower() == "desc":
             query = query.order_by(desc(sort_column))
         else:
             query = query.order_by(asc(sort_column))
@@ -301,8 +303,8 @@ async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> Stan
                 order=question.order,
                 category=question.category,
                 subcategory=question.subcategory,
-                form_field_type=question.form_field_type.value,
-                answer_data_type=question.answer_data_type.value,
+                form_field_type=question.form_field_type,
+                answer_data_type=question.answer_data_type,
                 is_required=question.is_required,
                 is_active=question.is_active
             )
@@ -356,12 +358,9 @@ if __name__ == "__main__":
         is_active=True,
         pagination=PaginationRequest(
             page=0,
-            limit=10,
-            sort_by="order",
-            sort_dir="asc"
+            limit=10
         )
     )
     
-    print("\nTesting questions list...")
     result = test_handler(list_questions_handler, questions_form, stage='dev')
     print(result)

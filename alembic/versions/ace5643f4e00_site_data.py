@@ -23,17 +23,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
-    
-    # Create enum types for site data questions
-    create_enum_if_not_exists('questionformfieldtype', [
-        'text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 
-        'time', 'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean'
-    ], schema='sites')
-    
-    create_enum_if_not_exists('questiondatatype', [
-        'string', 'integer', 'float', 'boolean', 'date', 'datetime', 'time'
-    ], schema='sites')
-    
+
     
     # Define enum types for table creation
     recruitment_status = ENUM(
@@ -47,15 +37,15 @@ def upgrade() -> None:
     
     # Define enum types for table creation
     question_form_field_type = ENUM(
-        'text', 'textarea', 'number', 'select', 'multiselect', 'checkbox', 'radio', 'date', 
-        'time', 'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean',
+        'text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json',
         name='questionformfieldtype',
         schema='sites',
         create_type=False
     )
     
     question_data_type = ENUM(
-        'string', 'integer', 'float', 'boolean', 'date', 'datetime', 'time',
+        'array', 'boolean', 'date', 'datetime', 'time',  'float', 'integer', 'json', 'string',   
         name='questiondatatype',
         schema='sites',
         create_type=False
@@ -86,18 +76,17 @@ def upgrade() -> None:
     # Create site_data_question_registry table
     create_table_safely('site_data_question_registry',
     [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('id', sa.String(100), nullable=False),
         sa.Column('question_group_id', sa.BigInteger(), nullable=False),
-        sa.Column('name', sa.String(100), nullable=False),
         sa.Column('label', sa.String(200), nullable=False),
         sa.Column('order', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('category', sa.String(100), nullable=False),
         sa.Column('subcategory', sa.String(100), nullable=True),
-        sa.Column('form_field_type', question_form_field_type, nullable=False),
-        sa.Column('answer_data_type', question_data_type, nullable=False),
+        sa.Column('form_field_type', question_form_field_type, nullable=True),
+        sa.Column('answer_data_type', question_data_type, nullable=True),
         sa.Column('is_required', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('default_value', postgresql.JSONB(), nullable=False, server_default='{}'),
-        sa.Column('allow_multiple', sa.Boolean(), nullable=False, server_default='false'),
+        sa.Column('allow_multiple', sa.Boolean(), nullable=True),
         sa.Column('allowed_values', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('is_active', sa.Boolean(), nullable=False, server_default='true'),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -108,7 +97,6 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['question_group_id'], ['sites.site_data_question_groups.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('name', name='uq_site_data_question_registry_name'),
     ],
         schema='sites'
     )
@@ -118,7 +106,7 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_id', sa.BigInteger(), nullable=False),
-        sa.Column('question_id', sa.BigInteger(), nullable=False),
+        sa.Column('question_id', sa.String(100), nullable=False),
         sa.Column('value_ctgov', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('value_google', postgresql.JSONB(), nullable=False, server_default='{}'),
         sa.Column('value_public', postgresql.JSONB(), nullable=False, server_default='{}'),
@@ -136,7 +124,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['question_id'], ['sites.site_data_question_registry.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['question_id'], ['sites.site_data_question_registry.id'], ondelete='RESTRICT'),
         sa.UniqueConstraint('site_id', 'question_id', name='uq_site_public_data'),
     ],
         schema='sites'

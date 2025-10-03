@@ -107,8 +107,8 @@ class UpdatedQuestionResponse(BaseModel):
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
     subcategory: Optional[str] = Field(None, description="Question subcategory")
-    form_field_type: str = Field(..., description="Form field type")
-    answer_data_type: str = Field(..., description="Answer data type")
+    form_field_type: Optional[str] = Field(None, description="Form field type")
+    answer_data_type: Optional[str] = Field(None, description="Answer data type")
     is_required: bool = Field(..., description="Whether the question is required")
     default_value: Dict[str, Any] = Field(..., description="Default value")
     allow_multiple: bool = Field(..., description="Whether multiple answers are allowed")
@@ -324,8 +324,8 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
             order=updated_question.order,
             category=updated_question.category,
             subcategory=updated_question.subcategory,
-            form_field_type=updated_question.form_field_type.value,
-            answer_data_type=updated_question.answer_data_type.value,
+            form_field_type=updated_question.form_field_type,
+            answer_data_type=updated_question.answer_data_type,
             is_required=updated_question.is_required,
             default_value=updated_question.default_value,
             allow_multiple=updated_question.allow_multiple,
@@ -370,13 +370,13 @@ if __name__ == "__main__":
         is_active=False
     )
     
-    print("Testing question group update...")
-    result = test_handler(update_question_group_handler, group_form, stage='dev')
-    print(result)
+    # print("Testing question group update...")
+    # result = test_handler(update_question_group_handler, group_form, stage='dev')
+    # print(result)
     
     # Test question update
     question_form = UpdateQuestionForm(
-        question_id=1,
+        question_id=60,
         label="Updated Test Question Label",
         order=3,
         is_required=True,

@@ -890,9 +890,12 @@ async def list_org_app_access(
     user_context: KitsaViewerContext,  # Read access for manage routes
     db: DBSession,
     app_id: Optional[int] = Query(None, description="Filter by app ID"),
+    app_uq_name_id: Optional[str] = Query(None, description="Filter by app unique identifier"),
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
     access_level: Optional[str] = Query(None, description="Filter by access level"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags (finds records containing any of these tags)"),
+    notes: Optional[str] = Query(None, description="Filter by notes (partial match)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(20, ge=1, le=100, description="Max number of results per page"),
     sort_by: str = Query("org_name", description="Sort by field (org_name, app_name, access_level, etc.)"),
@@ -906,17 +909,23 @@ async def list_org_app_access(
     - **sort_by**: Sort by field (org_name, app_name, access_level, etc.)
     - **sort_dir**: Sort direction (asc/desc)
     - **app_id**: Filter by app ID
+    - **app_uq_name_id**: Filter by app unique identifier
     - **org_id**: Filter by organization ID
     - **is_active**: Filter by active status
     - **access_level**: Filter by access level (basic, premium, enterprise)
+    - **tags**: Filter by tags (finds records containing any of these tags)
+    - **notes**: Filter by notes (partial match)
     """
     
     # Create the form object with the request parameters
     form = ListOrgAppAccessForm(
         app_id=app_id,
+        app_uq_name_id=app_uq_name_id,
         org_id=org_id,
         is_active=is_active,
         access_level=access_level,
+        tags=tags,
+        notes=notes,
         pagination={
             "page": page,
             "limit": limit,
@@ -935,14 +944,24 @@ async def update_org_app_access(
     db: DBSession
 ):
     """
-    Update app access for an organization - add new access and remove old access.
+    Update app access for an organization with detailed per-app configurations.
     
     This endpoint synchronizes the organization's app access by:
-    - Creating access for apps in target_app_ids that don't have access
-    - Removing access for apps not in target_app_ids that currently have access
+    - Creating access for apps in target_apps that don't have access
+    - Updating access for apps in target_apps that already have access
+    - Removing access for apps not in target_apps that currently have access
     - Validating that the organization and all app IDs exist in the system
     
-    - **access_data**: Form containing organization ID, app IDs, and access configuration
+    Each app in target_apps can have individual configurations for:
+    - is_active: Whether the app access is active
+    - access_level: Access level (basic, premium, enterprise, etc.)
+    - subscription_start/end: Individual subscription periods
+    - tags: App-specific access tags
+    - notes: App-specific access notes
+    - additional_config: Custom configuration per app
+    - usage_metrics: Usage tracking per app
+    
+    - **access_data**: Form containing organization ID and list of app configurations
     """
     access_data.user_id = user_context["user_id"]
     return await update_org_app_access_handler(access_data, db)

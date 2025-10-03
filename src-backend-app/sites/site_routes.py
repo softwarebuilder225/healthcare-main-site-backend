@@ -13,7 +13,7 @@ from common.cache.redis_dependencies import RedisSession
 from sites.site_list.handler_map_site_list          import handler as handler_map_site_list, MapSiteListForm
 from sites.site_list.handler_site_list              import handler as handler_site_list, SiteListForm
 from sites.detail.handler_site_detail_site_info     import handler as handler_site_detail, SiteDetailRequest
-from sites.detail.handler_site_detail_site_qa       import handler as handler_site_detail_site_qa, SiteDataRequest
+from sites.detail.handler_site_detail_site_qa       import handler as handler_site_detail_site_qa, SiteDataDisplayRequest
 from sites.detail.handler_site_detail_trials_info   import handler as handler_site_detail_trials, SiteDetailTrialsRequest
 from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
 from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
@@ -302,16 +302,32 @@ async def site_detail_qa(
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve Q&A data for")
 ):
     """
-    Get question and answer data for a specific site organized by categories and subcategories.
+    Get question and answer data for a specific site in a simple key-value format.
     
     This endpoint retrieves site data from the SiteDataAnswerRegistry, prioritizing values from
-    different sources (override > ctgov > google > public > ai) and organizing them by category.
+    different sources (override > public > ctgov > google > ai) and returning them as a simple
+    dictionary of question_name: value pairs.
     
     - **profile_id**: The Profile ID of the site to retrieve Q&A data for
     
-    Returns organized site data with questions, answers, data types, and sources.
+    Returns:
+    ```json
+    {
+        "answers": {
+            "year_established": 1995,
+            "site_overview": "Leading research center",
+            "therapeutic_areas_primary": ["Oncology", "Cardiology"],
+            "languages_spoken": {
+                "standard": ["English", "Spanish"],
+                "custom": ["American Sign Language"]
+            }
+        }
+    }
+    ```
+    
+    Note: Standard values are returned as labels (human-readable) instead of value codes.
     """
-    request = SiteDataRequest(profile_id=profile_id)
+    request = SiteDataDisplayRequest(profile_id=profile_id)
     return await handler_site_detail_site_qa(request, db)
 
 
