@@ -4,7 +4,7 @@ from typing import Annotated, List, Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import (
-    CurrentUserContext, OrgAdminContext, OrgMemberContext, OrgContext
+    CurrentUserContext, OrgAdminContext, OrgMemberContext, OrgViewerContext, OrgContext
 )
 
 # Import handlers
@@ -121,7 +121,7 @@ async def remove_user_from_org(
 
 @org_router.get("/get_org_users")
 async def get_organization_users(
-    user_context: OrgMemberContext,  # Requires org membership to view users
+    user_context: OrgViewerContext,  # Requires org membership to view users
     db: DBSession,
     role            : Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
     email           : Optional[str] = Query(None, description="Filter by email (partial match)"),

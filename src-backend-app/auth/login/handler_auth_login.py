@@ -4,7 +4,6 @@ from typing import Dict, Any, Optional, List
 from fastapi import HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr
-from passlib.context import CryptContext
 
 from common.db.dependencies     import DBSession
 from common.models.api_models   import StandardResponse, ResponseStatus
@@ -18,9 +17,6 @@ from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-# Create password context for hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Define request model
 class LoginRequest(BaseModel):
@@ -42,8 +38,7 @@ async def handler(login_data: LoginRequest, db: DBSession):
         user = await authenticate_user(
             db=db,
             email=login_data.email,
-            password=login_data.password,
-            pwd_context=pwd_context
+            password=login_data.password
         )
         
         if not user:

@@ -213,7 +213,7 @@ if __name__ == "__main__":
     
     # Test question group deletion
     group_form = DeleteQuestionGroupForm(
-        question_group_id=1
+        question_group_id=2
     )
     
     print("\nTesting question group deletion...")

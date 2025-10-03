@@ -1,7 +1,6 @@
 import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel, EmailStr, constr
-from passlib.context import CryptContext
 from datetime import datetime, timezone
 from sqlalchemy.future import select
 
@@ -9,12 +8,10 @@ from common.db.dependencies             import DBSession
 from common.models.api_models           import StandardResponse, ResponseStatus
 from common.auth.auth_service           import get_user_by_email
 from common.sqlalchemy_models.user.user import User, PasswordResetToken
+from common.auth.password_utils         import hash_password
 
 # Set up logging
 logger = logging.getLogger(__name__)
-
-# Create password context for hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 # Define request model - requiring a password of at least 8 characters
 class ResetPasswordRequest(BaseModel):
@@ -66,7 +63,7 @@ async def handler(request_data: ResetPasswordRequest, db: DBSession):
             )
         
         # Hash the new password
-        hashed_password = pwd_context.hash(request_data.new_password)
+        hashed_password = hash_password(request_data.new_password)
         
         # Update user password
         user.password = hashed_password

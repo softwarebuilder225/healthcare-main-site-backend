@@ -194,6 +194,31 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_data_answer_registry_value_public', 'site_data_answer_registry', ['value_public'], 'sites')
     create_index_if_not_exists('idx_site_data_answer_registry_is_active', 'site_data_answer_registry', ['is_active'], 'sites')
     
+    # JSONB indexes for value_override field performance
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_data_answer_registry_value_override_gin 
+        ON sites.site_data_answer_registry USING GIN (value_override)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_data_answer_registry_value_override_btree 
+        ON sites.site_data_answer_registry USING BTREE (value_override)
+    """)
+    
+    # Functional index for extracting 'value' key from JSONB (most important for Q&A queries)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_data_answer_registry_value_override_value 
+        ON sites.site_data_answer_registry ((value_override->>'value'))
+    """)
+    
+    # Composite functional index for site + question + extracted value
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_data_answer_registry_site_question_value 
+        ON sites.site_data_answer_registry (site_id, question_id, (value_override->>'value'))
+    """)
+    
+    # Common query pattern: site + question + value_override existence
+    create_index_if_not_exists('idx_site_data_answer_registry_site_question', 'site_data_answer_registry', ['site_id', 'question_id'], 'sites')
+    
     # Site Data CTGov Trials indexes - MOST ESSENTIAL for performance
     create_indexes_for_unique_constraints(list_uq_idx, 'site_data_ctgov_trials', 'sites')
     create_index_if_not_exists('idx_site_data_ctgov_trials_site_id', 'site_data_ctgov_trials', ['site_id'], 'sites')
