@@ -43,7 +43,7 @@ async def handler(
             )
             .where(KitsaOperationsPipelineRecurringRun.id == form.recurring_run_id)
         )
-        recurring_run = result.scalar_one_or_none()
+        recurring_run: KitsaOperationsPipelineRecurringRun = result.scalar_one_or_none()
         
         if not recurring_run:
             raise HTTPException(
@@ -53,7 +53,7 @@ async def handler(
         
         # TODO: Add permission check
 
-        parameter_store_path = recurring_run.pipeline_id.ecs_params
+        parameter_store_path = recurring_run.pipeline.ecs_params
         ecs_helper = ECSFargateHelper()
             
         if not parameter_store_path:
@@ -100,7 +100,7 @@ async def handler(
             schedule_changed = True
         
         if form.schedule_config is not None:
-            recurring_run.schedule_config = form.schedule_config
+            recurring_run.schedule_config.update(form.schedule_config)
         
         if form.status is not None:
             if recurring_run.status != form.status:
@@ -139,19 +139,19 @@ async def handler(
             try:
                 logger.info(f"Updating EventBridge schedule for recurring_run_id: {form.recurring_run_id}")
                 
-                schedule_arn = eventbridge_helper.update_schedule(
-                    scheduler_name=recurring_run.scheduler_name,
+                scheduler_arn = eventbridge_helper.update_schedule(
+                    schedule_name=recurring_run.scheduler_name,
                     schedule_type=recurring_run.schedule_type.value if schedule_changed else None,
                     schedule_expression=recurring_run.schedule_expression if schedule_changed else None,
-                    run_config=recurring_run.default_run_config if config_changed else None,
+                    run_config=recurring_run.schedule_config,
                     state='ENABLED' if recurring_run.status == RecurringRunStatus.ACTIVE else 'DISABLED' if state_changed else None,
                     start_date=recurring_run.start_date if schedule_changed else None,
                     end_date=recurring_run.end_date if schedule_changed else None
                 )
                 
                 # Update schedule ARN if it changed
-                if schedule_arn != recurring_run.schedule_arn:
-                    recurring_run.schedule_arn = schedule_arn
+                if scheduler_arn != recurring_run.scheduler_arn:
+                    recurring_run.scheduler_arn = scheduler_arn
                     await db.commit()
                     
             except Exception as eb_error:
@@ -168,7 +168,6 @@ async def handler(
                             "schedule_type": recurring_run.schedule_type.value,
                             "schedule_expression": recurring_run.schedule_expression,
                             "schedule_config": recurring_run.schedule_config,
-                            "schedule_arn": recurring_run.schedule_arn,
                             "status": recurring_run.status.value,
                             "last_run_time": str(recurring_run.last_run_time) if recurring_run.last_run_time else None,
                             "start_date": str(recurring_run.start_date) if recurring_run.start_date else None,
@@ -205,7 +204,6 @@ async def handler(
                 "schedule_type": recurring_run.schedule_type.value,
                 "schedule_expression": recurring_run.schedule_expression,
                 "schedule_config": recurring_run.schedule_config,
-                "schedule_arn": recurring_run.schedule_arn,
                 "status": recurring_run.status.value,
                 "last_run_time": str(recurring_run.last_run_time) if recurring_run.last_run_time else None,
                 "start_date": str(recurring_run.start_date) if recurring_run.start_date else None,

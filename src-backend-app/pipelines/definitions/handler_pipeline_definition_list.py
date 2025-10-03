@@ -108,6 +108,16 @@ async def handler(
             "resource_config": pipe.resource_config,
             "created_at": str(pipe.created_at),
             "updated_at": str(pipe.updated_at),
+            'recurring_run': {
+                'pipeline_id': pipe.recurring_runs[0].pipeline_id,
+                'id': pipe.recurring_runs[0].id,
+                'start_date': pipe.recurring_runs[0].start_date,
+                'end_date': pipe.recurring_runs[0].end_date,
+                'recurring_run_name': pipe.recurring_runs[0].recurring_run_name,
+                'schedule_type': pipe.recurring_runs[0].schedule_type.value,
+                'schedule_expression': pipe.recurring_runs[0].schedule_expression,
+                'status': pipe.recurring_runs[0].status
+            } if pipe.recurring_runs else None,
             "stages": [{
                 'id': stage.id,
                 'pipeline_id': stage.pipeline_id,

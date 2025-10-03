@@ -2,6 +2,7 @@ import logging
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -35,7 +36,9 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
         # 1. Verify pipeline exists
         logger.debug(f"Verifying pipeline exists: {form.pipeline_id}")
         pipeline_result = await db.execute(
-            select(KitsaOperationsPipelineDefinition)
+            select(KitsaOperationsPipelineDefinition).options(
+                selectinload(KitsaOperationsPipelineDefinition.recurring_runs)
+            )
             .where(KitsaOperationsPipelineDefinition.pipeline_id == form.pipeline_id)
         )
         pipeline = pipeline_result.scalar_one_or_none()
@@ -44,6 +47,13 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Pipeline '{form.pipeline_id}' not found"
+            )
+        
+        if pipeline.recurring_runs:
+            logger.warning(f"Pipeline '{form.pipeline_id}' already has recurring runs.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Pipeline '{form.pipeline_id}' has existing recurring runs"
             )
         
         parameter_store_path = pipeline.ecs_params
@@ -104,24 +114,25 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
         # 4. Create EventBridge schedule
         try:
             logger.info(f"Creating EventBridge schedule for recurring_run_id: {recurring_run.id}")
-            schedule_arn = eventbridge_helper.create_schedule(
+            recurring_run.schedule_config.update({
+                "PIPELINE_ID": form.pipeline_id,
+                'RECURRING_RUN_ID': str(recurring_run.id)
+            })
+            scheduler_arn = eventbridge_helper.create_schedule(
                 schedule_name=recurring_run.scheduler_name,
                 schedule_type=form.schedule_type.value,
                 schedule_expression=form.schedule_expression,
                 ecs_cluster_name=cluster_info.name,
                 ecs_task_definition_arn=task_definition_info.task_definition_arn,
                 container_name=task_definition_info.container_name,
-                run_config={
-                    "PIPELINE_ID": form.pipeline_id,
-                    'RECURRING_RUN_ID': str(recurring_run.id)
-                },
+                run_config=recurring_run.schedule_config,
                 start_date=form.start_date,
                 end_date=form.end_date,
                 state='ENABLED' if form.enabled else 'DISABLED'
             )
             
             # 5. Store schedule ARN in database
-            recurring_run.schedule_arn = schedule_arn
+            recurring_run.scheduler_arn = scheduler_arn
             await db.commit()
             await db.refresh(recurring_run)
             
@@ -136,7 +147,6 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
                     "recurring_run_name": recurring_run.recurring_run_name,
                     "schedule_type": recurring_run.schedule_type.value,
                     "schedule_expression": recurring_run.schedule_expression,
-                    "schedule_arn": recurring_run.schedule_arn,
                     "status": recurring_run.status.value,
                     "start_date": str(recurring_run.start_date) if recurring_run.start_date else None,
                     "end_date": str(recurring_run.end_date) if recurring_run.end_date else None,

@@ -156,39 +156,15 @@ class PipelineStartForm(BaseModel):
 class PipelineRerunForm(BaseModel):
     """Form for rerunning an existing pipeline run with custom parameters"""
     
-    stages: Optional[List[int]] = Field(
-        default=None, 
-        description="List of stage keys to run. If None, runs all original stages"
-    )
+    stages          : Optional[List[int]]       = Field(default=None, description="List of stage keys to run. If None, runs all original stages")
+    resource_config : ResourceConfig            = Field(description="Resource configuration for the rerun")
+    parameters      : List[ParameterValueForm]  = Field(default_factory=list, description="Updated parameter values for the rerun")
 
-    resource_config: ResourceConfig = Field(
-        description="Resource configuration for the rerun"
-    )
-    
-    parameters: List[ParameterValueForm] = Field(
-        default_factory=list,
-        description="Updated parameter values for the rerun"
-    )
-    
-    notify_on_failure: Optional[bool] = Field(
-        default=None,
-        description="Override notification on failure setting"
-    )
-    
-    notify_on_success: Optional[bool] = Field(
-        default=None, 
-        description="Override notification on success setting"
-    )
-    
-    tags: Optional[List[str]] = Field(
-        default=None,
-        description="Additional tags for the rerun"
-    )
-    
-    notes: Optional[str] = Field(
-        default=None,
-        description="Notes for the rerun"
-    )
+    notify_on_failure   : Optional[bool]        = Field(default=None, description="Override notification on failure setting")
+    notify_on_success   : Optional[bool]        = Field(default=None, description="Override notification on success setting")
+
+    tags            : Optional[List[str]]       = Field(default=None, description="Additional tags for the rerun")
+    notes           : Optional[str]             = Field(default=None, description="Notes for the rerun")
     
     class Config:
         json_schema_extra = {
@@ -411,64 +387,5 @@ class UpdateRecurringRunForm(BaseModel):
                     "max_failures": 5
                 }
             ]
-        }
-    }
-
-
-class PauseResumeRecurringRunForm(BaseModel):
-    """Form for pausing or resuming a recurring run"""
-    
-    action: Literal["pause", "resume"] = Field(
-        ...,
-        description="Action to perform: 'pause' or 'resume'"
-    )
-    
-    notes: Optional[str] = Field(
-        default=None,
-        description="Optional reason for pausing/resuming"
-    )
-    
-    model_config = {
-        "json_schema_extra": {
-            "examples": [
-                {
-                    "action": "pause",
-                    "notes": "Pausing for system maintenance"
-                },
-                {
-                    "action": "resume",
-                    "notes": "Resuming after maintenance completion"
-                }
-            ]
-        }
-    }
-
-
-class RecurringRunStatsResponse(BaseModel):
-    """Response model for recurring run statistics"""
-    
-    id: int
-    recurring_run_name: str
-    status: str
-    total_runs: int
-    successful_runs: int
-    failed_runs: int
-    success_rate: float
-    last_run_time: Optional[str]
-    next_scheduled_run: Optional[str]
-    
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "id": 1,
-                "recurring_run_name": "Daily AACT Refresh",
-                "status": "active",
-                "total_runs": 100,
-                "successful_runs": 98,
-                "failed_runs": 2,
-                "success_rate": 98.0,
-                "last_run_time": "2025-10-02T02:00:00Z",
-                "next_scheduled_run": "2025-10-03T02:00:00Z"
-            }
         }
     }
