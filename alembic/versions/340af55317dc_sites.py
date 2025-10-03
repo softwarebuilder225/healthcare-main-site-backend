@@ -64,6 +64,8 @@ def upgrade() -> None:
         sa.Column('profile_photo_thumbnail_url'     , sa.String(512)        , nullable=True),
         sa.Column('profile_photo_medium_url'        , sa.String(512)        , nullable=True),
 
+        sa.Column('site_tags'                       , postgresql.ARRAY(sa.String()), nullable=False, server_default='{}'),
+
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -125,7 +127,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_id', 'name', name='uq_sites_site_locations', deferrable=True, initially='DEFERRED'),
+        sa.UniqueConstraint('site_id', name='uq_sites_site_locations', deferrable=True, initially='DEFERRED'),
     ],
         schema='sites'
     )

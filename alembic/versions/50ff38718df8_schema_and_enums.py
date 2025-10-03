@@ -71,6 +71,8 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('curationverificationstatus', ['PENDING', 'APPROVED', 'REJECTED'], schema='kitsa')
 
+    create_enum_if_not_exists('sitecurationteamrole', ['KITSA_SITE_OWNER', 'CURATION_TEAM_MEMBER'], schema='kitsa')
+
     # -----------------
     # Pipeline ENUMS
     # -----------------
@@ -137,6 +139,7 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS kitsa.pipelinerunstatus')
 
     # Curation enums
+    op.execute('DROP TYPE IF EXISTS kitsa.sitecurationteamrole')
     op.execute('DROP TYPE IF EXISTS kitsa.curationstatus')
     op.execute('DROP TYPE IF EXISTS kitsa.curationverificationstatus')
 
