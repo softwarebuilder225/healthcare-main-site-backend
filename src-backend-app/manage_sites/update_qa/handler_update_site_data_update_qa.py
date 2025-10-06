@@ -340,7 +340,7 @@ if __name__ == "__main__":
             "total_pi": 12,
             "total_crc": 18,
             "languages_spoken": {
-                "standard": ["English", "Spanish", "Mandarin"],
+                "standard": ["english", "spanish", "mandarin"],
                 "custom": ["American Sign Language", "Haitian Creole"]
             },
             
