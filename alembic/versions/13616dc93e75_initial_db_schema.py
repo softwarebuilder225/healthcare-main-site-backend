@@ -22,6 +22,7 @@ def upgrade() -> None:
     op.execute('CREATE SCHEMA IF NOT EXISTS kitsa')
     op.execute('CREATE SCHEMA IF NOT EXISTS users')
     op.execute('CREATE SCHEMA IF NOT EXISTS ctgov')
+    op.execute('CREATE SCHEMA IF NOT EXISTS pipelines')
 
     op.execute('CREATE EXTENSION IF NOT EXISTS postgis')
     op.execute('CREATE EXTENSION IF NOT EXISTS vector')
