@@ -22,8 +22,8 @@ from curation.update.handler_curation_update_org_site_association           impo
 from curation.update.handler_curation_bulk_add_org_to_sites                 import handler as handler_curation_bulk_add_org_to_sites, BulkAddOrgToSitesForm
 from curation.update.handler_curation_bulk_remove_org_from_sites             import handler as handler_curation_bulk_remove_org_from_sites, BulkRemoveOrgFromSitesForm
 from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
-from curation.update.handler_curation_update_site_tags                      import handler as handler_curation_update_site_tags, UpdateSiteTagsForm
-from curation.update.handler_curation_update_team_members                   import handler as handler_curation_update_team_members, UpdateTeamMembersForm
+from curation.update.handler_curation_update_site_tags                      import handler as handler_curation_update_site_tags, SiteTagsUpdateRequest
+from curation.update.handler_curation_update_team_members                   import handler as handler_curation_update_team_members, TeamMemberUpdateRequest
 from curation.update.handler_curation_bulk_add_tags                         import handler as handler_curation_bulk_add_tags, BulkAddTagsForm
 from curation.update.handler_curation_bulk_remove_tags                      import handler as handler_curation_bulk_remove_tags, BulkRemoveTagsForm
 from curation.update.handler_curation_bulk_add_team_members                 import handler as handler_curation_bulk_add_team_members, BulkAddTeamMembersForm
@@ -524,7 +524,7 @@ async def bulk_remove_organization_from_sites(
 
 @curation_router.post("/update/site_tags", summary="Update Site Tags in KitsaSite Table")
 async def update_site_tags(
-    form_data: UpdateSiteTagsForm,
+    form_data: SiteTagsUpdateRequest,
     db: DBSession
 ):
     """
@@ -556,7 +556,7 @@ async def update_site_tags(
 
 @curation_router.post("/update/team_members", summary="Update Site Curation Team Members")
 async def update_team_members(
-    form_data: UpdateTeamMembersForm,
+    form_data: TeamMemberUpdateRequest,
     db: DBSession
 ):
     """
