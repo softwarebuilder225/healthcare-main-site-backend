@@ -22,6 +22,12 @@ from curation.update.handler_curation_update_org_site_association           impo
 from curation.update.handler_curation_bulk_add_org_to_sites                 import handler as handler_curation_bulk_add_org_to_sites, BulkAddOrgToSitesForm
 from curation.update.handler_curation_bulk_remove_org_from_sites             import handler as handler_curation_bulk_remove_org_from_sites, BulkRemoveOrgFromSitesForm
 from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
+from curation.update.handler_curation_update_site_tags                      import handler as handler_curation_update_site_tags, UpdateSiteTagsForm
+from curation.update.handler_curation_update_team_members                   import handler as handler_curation_update_team_members, UpdateTeamMembersForm
+from curation.update.handler_curation_bulk_add_tags                         import handler as handler_curation_bulk_add_tags, BulkAddTagsForm
+from curation.update.handler_curation_bulk_remove_tags                      import handler as handler_curation_bulk_remove_tags, BulkRemoveTagsForm
+from curation.update.handler_curation_bulk_add_team_members                 import handler as handler_curation_bulk_add_team_members, BulkAddTeamMembersForm
+from curation.update.handler_curation_bulk_remove_team_members              import handler as handler_curation_bulk_remove_team_members, BulkRemoveTeamMembersForm
 
 
 #--------------------------
@@ -514,6 +520,258 @@ async def bulk_remove_organization_from_sites(
     ```
     """
     return await handler_curation_bulk_remove_org_from_sites(form_data, db)
+
+
+@curation_router.post("/update/site_tags", summary="Update Site Tags in KitsaSite Table")
+async def update_site_tags(
+    form_data: UpdateSiteTagsForm,
+    db: DBSession
+):
+    """
+    Update the site_tags column in the KitsaSite table for a specific site.
+    
+    This endpoint allows you to update tags stored directly in the sites.sites table,
+    which is different from the tags in the site_curation_master table.
+    
+    **Parameters:**
+    - **kitsa_id**: The Kitsa ID of the site to update
+    - **site_tags**: List of tags to set for the site (replaces existing tags)
+    
+    **Response includes:**
+    - **kitsa_id**: The Kitsa ID that was updated
+    - **site_tags**: The new tags that were set
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "site_tags": ["teaching_hospital", "level_1_trauma", "research_center"]
+    }
+    ```
+    """
+    return await handler_curation_update_site_tags(form_data, db)
+
+
+@curation_router.post("/update/team_members", summary="Update Site Curation Team Members")
+async def update_team_members(
+    form_data: UpdateTeamMembersForm,
+    db: DBSession
+):
+    """
+    Update the team members associated with a site in the curation system.
+    
+    This endpoint allows you to manage the curation team for a site by specifying
+    which users should have access and what roles they should have.
+    
+    **Parameters:**
+    - **kitsa_id**: The Kitsa ID of the site to update team members for
+    - **team_members**: List of team member objects with user_id and role
+    
+    **Roles:**
+    - **KITSA_SITE_OWNER**: Primary owner with full access
+    - **CURATION_TEAM_MEMBER**: Team member with curation access
+    
+    **Response includes:**
+    - **kitsa_id**: The Kitsa ID that was updated
+    - **added_members**: Team members that were added
+    - **removed_members**: Team members that were removed
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Notes:**
+    - The same user can have multiple roles for the same site
+    - Only the team members specified will remain; others will be removed
+    
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "team_members": [
+            {"user_id": "user123", "role": "KITSA_SITE_OWNER"},
+            {"user_id": "user456", "role": "CURATION_TEAM_MEMBER"},
+            {"user_id": "user456", "role": "KITSA_SITE_OWNER"}
+        ]
+    }
+    ```
+    """
+    return await handler_curation_update_team_members(form_data, db)
+
+
+@curation_router.post("/update/bulk_add_tags", summary="Bulk Add Tags to Site Curation Master")
+async def bulk_add_tags(
+    form_data: BulkAddTagsForm,
+    db: DBSession
+):
+    """
+    Add tags to multiple sites at once in the site_curation_master table.
+    
+    This endpoint allows you to efficiently add tags to many sites simultaneously,
+    which is useful for bulk categorization or tagging operations.
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to add tags to
+    - **tags**: Tags to add to all specified sites
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **updated_sites**: Kitsa IDs that were updated
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **tags_added**: Tags that were added
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Tags are appended to existing tags (not replaced)
+    - Duplicate tags are automatically prevented
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "tags": ["cardiology", "research", "phase3"]
+    }
+    ```
+    """
+    return await handler_curation_bulk_add_tags(form_data, db)
+
+
+@curation_router.post("/update/bulk_remove_tags", summary="Bulk Remove Tags from Site Curation Master")
+async def bulk_remove_tags(
+    form_data: BulkRemoveTagsForm,
+    db: DBSession
+):
+    """
+    Remove tags from multiple sites at once in the site_curation_master table.
+    
+    This endpoint allows you to efficiently remove tags from many sites simultaneously,
+    which is useful for bulk cleanup or recategorization operations.
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to remove tags from
+    - **tags**: Tags to remove from all specified sites
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **updated_sites**: Kitsa IDs that were updated
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **tags_removed**: Tags that were removed
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Only removes specified tags; other tags remain
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "tags": ["oncology", "phase2"]
+    }
+    ```
+    """
+    return await handler_curation_bulk_remove_tags(form_data, db)
+
+
+@curation_router.post("/update/bulk_add_team_members", summary="Bulk Add Team Members to Sites")
+async def bulk_add_team_members(
+    form_data: BulkAddTeamMembersForm,
+    db: DBSession
+):
+    """
+    Add a team member with a specific role to multiple sites at once.
+    
+    This endpoint allows you to efficiently assign a user to many sites simultaneously,
+    which is useful for onboarding new team members or assigning curation responsibilities.
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to add the team member to
+    - **user_id**: User ID to add to all specified sites
+    - **role**: Role to assign (KITSA_SITE_OWNER or CURATION_TEAM_MEMBER)
+    
+    **Roles:**
+    - **KITSA_SITE_OWNER**: Primary owner with full access
+    - **CURATION_TEAM_MEMBER**: Team member with curation access
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **added_to_sites**: Kitsa IDs where the member was added
+    - **already_member_of_sites**: Kitsa IDs where the member already had this role
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **user_id**: The user ID that was added
+    - **role**: The role that was assigned
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Idempotent - won't create duplicates if already exists
+    - Same user can have multiple roles for the same site
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "user_id": "user123",
+        "role": "CURATION_TEAM_MEMBER"
+    }
+    ```
+    """
+    return await handler_curation_bulk_add_team_members(form_data, db)
+
+
+@curation_router.post("/update/bulk_remove_team_members", summary="Bulk Remove Team Members from Sites")
+async def bulk_remove_team_members(
+    form_data: BulkRemoveTeamMembersForm,
+    db: DBSession
+):
+    """
+    Remove a team member with a specific role from multiple sites at once.
+    
+    This endpoint allows you to efficiently remove a user from many sites simultaneously,
+    which is useful for offboarding team members or removing curation responsibilities.
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to remove the team member from
+    - **user_id**: User ID to remove from all specified sites
+    - **role**: Role to remove (KITSA_SITE_OWNER or CURATION_TEAM_MEMBER)
+    
+    **Roles:**
+    - **KITSA_SITE_OWNER**: Primary owner with full access
+    - **CURATION_TEAM_MEMBER**: Team member with curation access
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **removed_from_sites**: Kitsa IDs where the member was removed
+    - **not_member_of_sites**: Kitsa IDs where the member didn't have this role
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **user_id**: The user ID that was removed
+    - **role**: The role that was removed
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Only removes the specific user+role combination
+    - If user has multiple roles, only the specified role is removed
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "user_id": "user123",
+        "role": "CURATION_TEAM_MEMBER"
+    }
+    ```
+    """
+    return await handler_curation_bulk_remove_team_members(form_data, db)
 
 
 #=========================
