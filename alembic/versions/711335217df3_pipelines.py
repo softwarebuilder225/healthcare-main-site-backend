@@ -131,6 +131,7 @@ def upgrade() -> None:
             sa.Column('notification_config', postgresql.JSONB(), nullable=False, server_default='{}'),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
             sa.Column('notes', sa.String(), nullable=True),
+            sa.Column('scheduler_arn', sa.String(), nullable=True),
             # Base columns
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by', sa.BigInteger(), nullable=True),
