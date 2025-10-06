@@ -156,7 +156,7 @@ class fastapi_stack(Stack):
             effect=_iam.Effect.ALLOW,
             resources=[
                 f'arn:aws:ecs:{env_region}:{env_account}:task-definition/*',  # ECS task definition
-                f'arn:aws:ecr:{env_region}:{env_account}:repository/*'  # ECR repository
+                f'arn:aws:ecr:{env_region}:{env_account}:repository/*',  # ECR repository
                 f'arn:aws:ecs:{env_region}:{env_account}:task/kitsa-*',  # ECS task
             ]
         )
