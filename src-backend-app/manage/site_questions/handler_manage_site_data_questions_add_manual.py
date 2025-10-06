@@ -302,6 +302,10 @@ async def handler(form: UpsertSiteDataForm, db: DBSession):
 
 
 if __name__ == '__main__':
+    import os
+    os.environ["STAGE"] = "prd"
+
+
     from common.utils.utils_test import test_handler
     from pathlib import Path
     
@@ -314,7 +318,7 @@ if __name__ == '__main__':
         validate_tiers=True
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='prd')
     
     # Convert the StandardResponse to a dictionary for JSON serialization
     if hasattr(result, 'model_dump'):
