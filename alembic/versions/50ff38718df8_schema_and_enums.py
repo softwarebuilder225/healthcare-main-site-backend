@@ -73,19 +73,6 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('sitecurationteamrole', ['KITSA_SITE_OWNER', 'CURATION_TEAM_MEMBER'], schema='kitsa')
 
-    # -----------------
-    # Pipeline ENUMS
-    # -----------------
-
-    create_enum_if_not_exists('pipelinerunstatus', ['initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout'], schema='kitsa')
-
-    create_enum_if_not_exists('pipelinestagestatus', ['pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout'], schema='kitsa')
-
-    create_enum_if_not_exists('recurringscheduletype', ['interval', 'cron', 'daily', 'weekly', 'monthly', 'manual'], schema='kitsa')
-
-    create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='kitsa')
-
-    create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='kitsa')
 
     # -----------------
     # Protocol ENUMS
@@ -113,8 +100,24 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('modeltype', ['base', 'finetuned'], schema='kitsa')
 
+    # ------------------
+    # pipelines ENUMs
+    # ------------------
+    create_enum_if_not_exists('pipelinerunstatus', ['initiated', 'queued', 'running', 'completed', 'failed', 'cancelled', 'timeout'], schema='pipelines')
+    create_enum_if_not_exists('pipelinestagestatus', ['pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout'], schema='pipelines')
+    create_enum_if_not_exists('recurringscheduletype', ['interval', 'cron', 'daily', 'weekly', 'monthly', 'manual'], schema='pipelines')
+    create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='pipelines')
+    create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='pipelines')
+
 
 def downgrade() -> None:
+
+    # pipeline enums
+    op.execute("DROP TYPE IF EXISTS pipelines.pipelinestagestatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.pipelinerunstatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.recurringrunstatus")
+    op.execute("DROP TYPE IF EXISTS pipelines.recurringscheduletype")
+    op.execute("DROP TYPE IF EXISTS pipelines.parametertype")
 
     # MLops enums
     op.execute('DROP TYPE IF EXISTS kitsa.modeltype')
