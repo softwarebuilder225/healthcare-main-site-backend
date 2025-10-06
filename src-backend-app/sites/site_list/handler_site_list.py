@@ -38,7 +38,9 @@ class SiteListForm(BaseModel):
                     "zip": "94103",
                     "country": "USA",
                     "facility_name": "Mayo Clinic",
-                    "nct_id": "NCT04567890"
+                    "nct_id": "NCT04567890",
+                    "site_tags": ["teaching_hospital", "level_1_trauma"],
+                    "org_id": 123
                 },
                 "pagination": {
                     "page": 0,
@@ -170,11 +172,13 @@ if __name__ == "__main__":
         filters={
             #  "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "recruit_status": "RECRUITING",
-            "conditions": ["Tumors"],
-            "sponsors": ["Corcept"],
-            "state": "Illinois",
-            "nct_id": "NCT02762981",
-            "facility_name": "01",
+            # "conditions": ["Tumors"],
+            # "sponsors": ["Corcept"],
+            # "state": "Illinois",
+            # "nct_id": "NCT02762981",
+            # "facility_name": "01",
+            "site_tags": ["test tags"],
+            # "org_id": 1
         },
         pagination={
             "page": 0,

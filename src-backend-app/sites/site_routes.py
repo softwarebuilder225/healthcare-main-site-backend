@@ -44,6 +44,8 @@ async def get_site_list_mvt(
     city                    : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
+    site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
     """
@@ -59,6 +61,8 @@ async def get_site_list_mvt(
     - **city**: Optional city filter
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
+    - **site_tags**: Optional site tags filter (comma-separated)
+    - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
     """
     # Create simple filters dict from query parameters
@@ -81,6 +85,10 @@ async def get_site_list_mvt(
         filters["facility_name"] = facility_name
     if nct_id:
         filters["nct_id"] = nct_id
+    if site_tags:
+        filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if org_id:
+        filters["org_id"] = org_id
     if limit and limit != 10000:
         filters["limit"] = limit
     
@@ -108,6 +116,8 @@ async def get_site_list_geojson(
     city                    : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
+    site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
     """
@@ -123,6 +133,8 @@ async def get_site_list_geojson(
     - **city**: Optional city filter
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
+    - **site_tags**: Optional site tags filter (comma-separated)
+    - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
     """
     # Create simple filters dict from query parameters
@@ -145,6 +157,10 @@ async def get_site_list_geojson(
         filters["facility_name"] = facility_name
     if nct_id:
         filters["nct_id"] = nct_id
+    if site_tags:
+        filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if org_id:
+        filters["org_id"] = org_id
     if limit and limit != 10000:
         filters["limit"] = limit
     
@@ -169,6 +185,8 @@ async def get_site_list_table(
     country                 : Optional[str] = Query(None, description="Country to filter by"),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
+    site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
+    org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
     sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
@@ -188,6 +206,8 @@ async def get_site_list_table(
     - **state/city/zip/country**: Location filters
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
+    - **site_tags**: Filter by site tags (matches if site has any of these tags)
+    - **org_id**: Filter by organization ID (shows sites associated with this organization)
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls
     - **west/south/east/north**: Map bounds for geographic filtering
@@ -214,6 +234,10 @@ async def get_site_list_table(
         filters["facility_name"] = facility_name
     if nct_id:
         filters["nct_id"] = nct_id
+    if site_tags:
+        filters["site_tags"] = site_tags
+    if org_id:
+        filters["org_id"] = org_id
     
     # Create bounds if all coordinates are provided
     bounds = None
