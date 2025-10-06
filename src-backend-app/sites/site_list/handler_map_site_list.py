@@ -63,7 +63,9 @@ class MapSiteListForm(BaseModel):
                     "state": "CA",
                     "city": "San Francisco",
                     "facility_name": "Mayo Clinic",
-                    "nct_id": "NCT04567890"
+                    "nct_id": "NCT04567890",
+                    "site_tags": ["teaching_hospital", "level_1_trauma"],
+                    "org_id": 123
                 }
             }
         }
