@@ -669,6 +669,7 @@ async def get_organization_users(
     user_context: KitsaAdminContext,  # Kitsa admin only
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by specific organization ID. Use 0 for users with no organization."),
+    org_uq_id: Optional[str] = Query(None, description="Filter by specific organization unique string ID."),
     role: Optional[str] = Query(None, description="Filter by role (superadmin, admin, member, viewer)"),
     email: Optional[str] = Query(None, description="Filter by email (partial match)"),
     name: Optional[str] = Query(None, description="Filter by name (partial match)"),
@@ -681,6 +682,7 @@ async def get_organization_users(
     form = GetOrgUsersForm(
         user_id=user_context["user_id"],
         org_id=org_id,
+        org_uq_id=org_uq_id,
         role=role,
         email=email,
         name=name,

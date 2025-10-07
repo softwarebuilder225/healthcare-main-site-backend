@@ -20,6 +20,7 @@ class GetOrgUsersForm(BaseModel):
     """Request parameters for retrieving organization users"""
     user_id         : int = Field(..., description="User ID making the request")
     org_id          : Optional[int] = Field(None, description="Filter by organization ID (use 0 for users with no organization)")
+    org_uq_id       : Optional[str] = Field(None, description="Filter by organization unique string ID")
     role            : Optional[str] = Field(None, description="Filter by role (admin, member, viewer, superadmin)")
     email           : Optional[str] = Field(None, description="Filter by email (partial match)")
     name            : Optional[str] = Field(None, description="Filter by name (partial match)")
@@ -49,7 +50,10 @@ def apply_filters_to_query(query: Select, form: GetOrgUsersForm) -> Select:
             query = query.where(Organization.id.is_(None))
         else:
             query = query.where(Organization.id == form.org_id)
-    
+
+    if isinstance(form.org_uq_id, str):
+        query = query.where(Organization.org_uq_id == form.org_uq_id)
+
     # Role filter - only apply if role is provided and we have OrganizationMember in the query
     if form.role:
         if isinstance(form.role, str):
