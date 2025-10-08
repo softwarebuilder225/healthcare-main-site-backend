@@ -20,7 +20,7 @@ from curation.list.handler_reject_pending                                   impo
 from curation.update.handler_curation_update_badges                         import handler as handler_curation_update_badges, SiteIsVerifiedAndEHRConnectedRequest
 from curation.update.handler_curation_update_org_site_association           import handler as handler_curation_update_org_site_association, UpdateOrganisationSiteAssociationForm
 from curation.update.handler_curation_bulk_add_org_to_sites                 import handler as handler_curation_bulk_add_org_to_sites, BulkAddOrgToSitesForm
-from curation.update.handler_curation_bulk_remove_org_from_sites             import handler as handler_curation_bulk_remove_org_from_sites, BulkRemoveOrgFromSitesForm
+from curation.update.handler_curation_bulk_remove_org_from_sites            import handler as handler_curation_bulk_remove_org_from_sites, BulkRemoveOrgFromSitesForm
 from curation.update.handler_curation_update_tag_notes                      import handler as handler_curation_update_tag_notes, SiteTagsNotesRequest
 from curation.update.handler_curation_update_site_tags                      import handler as handler_curation_update_site_tags, SiteTagsUpdateRequest
 from curation.update.handler_curation_update_team_members                   import handler as handler_curation_update_team_members, TeamMemberUpdateRequest
@@ -28,6 +28,8 @@ from curation.update.handler_curation_bulk_add_tags                         impo
 from curation.update.handler_curation_bulk_remove_tags                      import handler as handler_curation_bulk_remove_tags, BulkRemoveTagsForm
 from curation.update.handler_curation_bulk_add_team_members                 import handler as handler_curation_bulk_add_team_members, BulkAddTeamMembersForm
 from curation.update.handler_curation_bulk_remove_team_members              import handler as handler_curation_bulk_remove_team_members, BulkRemoveTeamMembersForm
+from curation.update.handler_site_bulk_add_site_tags                        import handler as handler_site_bulk_add_site_tags, BulkAddSiteTagsForm
+from curation.update.handler_site_bulk_remove_site_tags                     import handler as handler_site_bulk_remove_site_tags, BulkRemoveSiteTagsForm
 
 
 #--------------------------
@@ -101,6 +103,8 @@ async def list_master_sites(
     is_verified: Optional[bool] = Query(None, description="Filter by verification status"),
     is_ehr_connected: Optional[bool] = Query(None, description="Filter by EHR connection status"),
     is_parent: Optional[bool] = Query(None, description="Filter by parent site status"),
+    site_tags: Optional[List[str]] = Query(None, description="Filter by site tags (finds sites containing any of these tags in sites.sites.site_tags)", alias="site_tags[]"),
+    team_member_user_ids: Optional[List[int]] = Query(None, description="Filter by team member user IDs (finds sites with any of these users as team members)", alias="team_member_user_ids[]"),
     
     # Add download option
     download_results: bool = Query(False, description="If True, returns Excel file instead of JSON"),
@@ -136,6 +140,8 @@ async def list_master_sites(
     - **is_verified**: Filter by verification status
     - **is_ehr_connected**: Filter by EHR connection status
     - **is_parent**: Filter by parent site status
+    - **site_tags**: Filter by site tags (finds sites containing any of these tags in sites.sites.site_tags)
+    - **team_member_user_ids**: Filter by team member user IDs (finds sites with any of these users as team members)
     
     **Download Options:**
     - **download_results**: If True, returns Excel file instead of JSON (Default: False)
@@ -153,6 +159,8 @@ async def list_master_sites(
     GET /curation/list?city=New%20York&city=Los%20Angeles&zip=10001&zip=90210
     GET /curation/list?kitsa_id=KS-12345678
     GET /curation/list?last_updated_datetime_start=2024-01-01T00:00:00Z&last_updated_datetime_end=2024-12-31T23:59:59Z
+    GET /curation/list?site_tags=teaching_hospital&site_tags=level_1_trauma
+    GET /curation/list?team_member_user_ids=123&team_member_user_ids=456
     GET /curation/list?download_results=true&org_id=1  # Download Excel file
     ```
     """
@@ -177,6 +185,8 @@ async def list_master_sites(
         is_verified=is_verified,
         is_ehr_connected=is_ehr_connected,
         is_parent=is_parent,
+        site_tags=site_tags,
+        team_member_user_ids=team_member_user_ids,
         download_results=download_results,
         page=page,
         limit=limit
@@ -772,6 +782,99 @@ async def bulk_remove_team_members(
     ```
     """
     return await handler_curation_bulk_remove_team_members(form_data, db)
+
+
+@curation_router.post("/update/bulk_add_site_tags", summary="Bulk Add Site Tags to KitsaSite Table")
+async def bulk_add_site_tags(
+    form_data: BulkAddSiteTagsForm,
+    db: DBSession
+):
+    """
+    Add site_tags to multiple sites at once in the KitsaSite table (sites.sites).
+    
+    This endpoint allows you to efficiently add site_tags to many sites simultaneously,
+    which is useful for bulk categorization operations on the main sites table.
+    
+    **Table:** sites.sites (KitsaSite)  
+    **Column:** site_tags
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to add site_tags to
+    - **site_tags**: Site tags to add to all specified sites
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **updated_sites**: Kitsa IDs that were updated
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **site_tags_added**: Site tags that were added
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Site tags are appended to existing tags (not replaced)
+    - Duplicate tags are automatically prevented
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    **Difference from /update/bulk_add_tags:**
+    - `/update/bulk_add_tags`: Updates `tags` column in `site_curation_master` table
+    - `/update/bulk_add_site_tags`: Updates `site_tags` column in `sites.sites` table
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "site_tags": ["teaching_hospital", "level_1_trauma", "research_center"]
+    }
+    ```
+    """
+    return await handler_site_bulk_add_site_tags(form_data, db)
+
+
+@curation_router.post("/update/bulk_remove_site_tags", summary="Bulk Remove Site Tags from KitsaSite Table")
+async def bulk_remove_site_tags(
+    form_data: BulkRemoveSiteTagsForm,
+    db: DBSession
+):
+    """
+    Remove site_tags from multiple sites at once in the KitsaSite table (sites.sites).
+    
+    This endpoint allows you to efficiently remove site_tags from many sites simultaneously,
+    which is useful for bulk cleanup or recategorization operations on the main sites table.
+    
+    **Table:** sites.sites (KitsaSite)  
+    **Column:** site_tags
+    
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to remove site_tags from
+    - **site_tags**: Site tags to remove from all specified sites
+    
+    **Response includes:**
+    - **total_sites_requested**: Total number of sites in the request
+    - **updated_sites**: Kitsa IDs that were updated
+    - **invalid_kitsa_ids**: Kitsa IDs that don't exist
+    - **site_tags_removed**: Site tags that were removed
+    - **status**: Success or error status
+    - **message**: Detailed message about the operation
+    
+    **Features:**
+    - Only removes specified tags; other tags remain
+    - Invalid Kitsa IDs are identified and reported
+    - Provides detailed feedback on all operations
+    
+    **Difference from /update/bulk_remove_tags:**
+    - `/update/bulk_remove_tags`: Updates `tags` column in `site_curation_master` table
+    - `/update/bulk_remove_site_tags`: Updates `site_tags` column in `sites.sites` table
+    
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B", "KS-ABC12345"],
+        "site_tags": ["level_1_trauma", "research_center"]
+    }
+    ```
+    """
+    return await handler_site_bulk_remove_site_tags(form_data, db)
 
 
 #=========================
