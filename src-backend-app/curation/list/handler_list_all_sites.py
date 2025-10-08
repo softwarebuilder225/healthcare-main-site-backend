@@ -130,6 +130,7 @@ class CurationMasterResponse(BaseModel):
     is_ehr_connected: Optional[bool] = None
     is_parent: Optional[bool] = None
     profile_completion: Optional[float] = None
+    site_tags: Optional[List[str]] = None
     
     # KitsaSiteNameLocation fields
     site_name: Optional[str] = None
@@ -166,6 +167,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSite.is_ehr_connected,
                 KitsaSite.is_parent,
                 KitsaSite.profile_completion,
+                KitsaSite.site_tags,
                 KitsaSiteNameLocation.name.label('site_name'),
                 KitsaSiteNameLocation.alternate_name,
                 KitsaSiteNameLocation.address,
@@ -211,6 +213,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSite.is_ehr_connected,
                 KitsaSite.is_parent,
                 KitsaSite.profile_completion,
+                KitsaSite.site_tags,
                 KitsaSiteNameLocation.name,
                 KitsaSiteNameLocation.alternate_name,
                 KitsaSiteNameLocation.address,
@@ -385,6 +388,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 is_ehr_connected=row.is_ehr_connected,
                 is_parent=row.is_parent,
                 profile_completion=row.profile_completion,
+                site_tags=row.site_tags,
                 
                 # KitsaSiteNameLocation fields
                 site_name=row.site_name,
