@@ -12,8 +12,9 @@ from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.user import Organization, Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.ctgov_clone import Studies, Facilities
-from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation
-from common.sqlalchemy_models.sites.curation import SiteCurationMaster
+from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation, KitsaSite
+from common.sqlalchemy_models.sites.curation import SiteCurationMaster, SiteCurationTeamMember
+from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.apps.app import AppList
 from common.utils.pipelines.templates import get_pipeline_templates
@@ -425,16 +426,40 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     'cities': [row.value for row in queries[3].fetchall()]
                 }
             
-            # Execute all location queries in parallel
-            location_values = await get_unique_location_values()
+            # Prepare additional queries: site_tags distinct from KitsaSite, and team members
+            site_tags_query = select(
+                func.lower(func.unnest(KitsaSite.site_tags)).label('value')
+            ).distinct().order_by('value')
+
+            team_members_query = select(
+                User.id.label('id'),
+                func.coalesce(User.name, User.email).label('name')
+            ).join(
+                SiteCurationTeamMember, SiteCurationTeamMember.user_id == User.id
+            ).distinct().order_by('name')
+
+            # Execute location, site_tags and team_members in parallel
+            location_values, site_tags_result, team_members_result = await asyncio.gather(
+                get_unique_location_values(),
+                db.execute(site_tags_query),
+                db.execute(team_members_query)
+            )
+
+            site_tags_values = [row.value for row in site_tags_result.fetchall()]
+            team_members = [
+                {"id": row.id, "name": row.name}
+                for row in team_members_result.fetchall()
+            ]
 
             # Return lowercase values (most efficient, uses your indexes perfectly)
             output = {
-                'tags': [tag.title() for tag in unique_tags],
+                'tags': unique_tags,
                 'zips': [zip_code.title() for zip_code in location_values['zips']],
                 'states': [state.title() for state in location_values['states']],
                 'countries': [country.title() for country in location_values['countries']],
-                'cities': [city.title() for city in location_values['cities']]
+                'cities': [city.title() for city in location_values['cities']],
+                'site_tags': site_tags_values,
+                'team_members': team_members
             }
 
         elif module == 'kitsa_admin_manage_pipelines':
