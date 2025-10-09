@@ -371,11 +371,16 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         if form.is_parent is not None:
             query = query.where(KitsaSite.is_parent == form.is_parent)
         
-        # Apply site_tags filter using array overlap operator
+        # Apply site_tags filter (positive match only; tags_not_flag does NOT apply here)
         if form.site_tags:
             if isinstance(form.site_tags, list) and form.site_tags:
-                # Use PostgreSQL array overlap operator
-                query = query.where(KitsaSite.site_tags.overlap(form.site_tags))
+                site_tag_conditions = []
+                for tag in form.site_tags:
+                    site_tag_conditions.append(
+                        func.array_to_string(KitsaSite.site_tags, '§§§').ilike(f'%{tag}%')
+                    )
+                if site_tag_conditions:
+                    query = query.where(or_(*site_tag_conditions))
         
         # Apply team_member_user_ids filter using IN subquery
         if form.team_member_user_ids:
