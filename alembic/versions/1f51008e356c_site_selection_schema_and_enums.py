@@ -29,7 +29,7 @@ def upgrade() -> None:
     # Site Selection ENUMS
     # ---------------------
     create_enum_if_not_exists('siteselectionstatus', ['in_progress', 'completed', 'archived'], schema='site_selection')
-    create_enum_if_not_exists('sitestatus',['qualified', 'disqualified', 'in_progress'], schema='site_selection')
+    create_enum_if_not_exists('sitestatus',['shortlisted', 'qualified', 'disqualified', 'in_progress', 'archived'], schema='site_selection')
 
     # ----------------------
     # Site Feasibility ENUMS
