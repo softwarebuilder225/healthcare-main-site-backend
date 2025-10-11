@@ -279,14 +279,64 @@ def upgrade() -> None:
         schema='sites'
     )
 
+    # Create site_team_members table
+    create_table_safely(
+        'site_team_members',
+        [
+            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            
+            # Personal Information
+            sa.Column('first_name', sa.String(100), nullable=False),
+            sa.Column('last_name', sa.String(100), nullable=False),
+            sa.Column('middle_name', sa.String(100), nullable=True),
+            sa.Column('title', sa.String(255), nullable=True),
+            sa.Column('email', sa.String(255), nullable=True),
+            sa.Column('phone', sa.String(50), nullable=True),
+            sa.Column('mobile_phone', sa.String(50), nullable=True),
+            
+            # Role and Status
+            sa.Column('department', sa.String(255), nullable=True),
+            sa.Column('role', sa.String(100), nullable=False),
+            sa.Column('job_title', sa.String(255), nullable=True),
+            sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
+            
+            sa.Column('credentials', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
+            sa.Column('qualifications', postgresql.JSONB(), server_default='{}', nullable=True),
+            sa.Column('social_profiles', postgresql.JSONB(), server_default='{}', nullable=True),
+
+            # CV and Documents
+            sa.Column('cv_url', sa.String(512), nullable=True),
+            sa.Column('cv_filename', sa.String(255), nullable=True),
+            sa.Column('cv_info', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
+            
+            # Additional metadata
+            sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
+            sa.Column('notes', sa.Text(), nullable=True),
+            sa.Column('external_references', postgresql.JSONB(), server_default='{}', nullable=True),
+            
+            # Base columns
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [   
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
+        ],
+        schema='sites'
+    )
+
 
 def downgrade() -> None:
     # Drop tables in reverse order
+    op.drop_table('site_team_members', schema='sites')
+    op.drop_table('organization_site_association', schema='sites')
+    op.drop_table('register_site_request', schema='sites')
+    op.drop_table('claim_site_request', schema='sites')
     op.drop_table('site_media', schema='sites')
     op.drop_table('ctgov_site_mappings', schema='sites')
     op.drop_table('site_locations', schema='sites')
     op.drop_table('site_contact', schema='sites')
     op.drop_table('sites', schema='sites')
-    op.drop_table('organization_site_association', schema='sites')
-    op.drop_table('register_site_request', schema='sites')
-    op.drop_table('claim_site_request', schema='sites')

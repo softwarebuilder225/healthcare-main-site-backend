@@ -25,7 +25,7 @@ def upgrade() -> None:
 
     # Create ENUM references for use in tables (enums already exist from schema file)
     site_selection_status = ENUM('in_progress', 'completed', 'archived', name='siteselectionstatus', schema='site_selection', create_type=False)
-    site_status = ENUM('qualified', 'disqualified', 'in_progress', name='sitestatus', schema='site_selection', create_type=False)
+    site_status = ENUM('shortlisted', 'qualified', 'disqualified', 'in_progress', 'archived', name='sitestatus', schema='site_selection', create_type=False)
     activity_type = ENUM('note', 'document_upload', 'status_update', 'meeting_scheduled', 'task_assigned', 'follow_up_request', name='activitytype', schema='site_selection', create_type=False)
     priority_type = ENUM('low', 'medium', 'high', 'urgent', name='prioritytype', schema='site_selection', create_type=False)
 
