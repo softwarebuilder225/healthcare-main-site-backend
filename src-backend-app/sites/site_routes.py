@@ -1,11 +1,8 @@
-from fastapi import APIRouter, Path, Query, Depends, File, UploadFile, Form
-from pydantic import BaseModel
-from typing import Dict, Any, List, Optional, Annotated
-import json
-
+from typing import List, Optional
+from fastapi import APIRouter, Path, Query, Depends
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import OptionalUserContext, CurrentUserContext
+from common.auth.dependencies   import OptionalUserContext
 from common.cache.redis_dependencies import RedisSession
 
 
@@ -324,7 +321,7 @@ async def site_detail_info(
 async def site_detail_team_members(
     db: DBSession,
     profile_id: str,
-    user_context: CurrentUserContext,
+    user_context: OptionalUserContext,
 ):
     """
     Get all the team members of the given Site
@@ -333,8 +330,7 @@ async def site_detail_team_members(
     """
     request = SiteMembersDetailForm(
         profile_id=profile_id,
-        user_id=user_context['user_id'],
-        active_org_id=user_context['active_org_id']
+        user_id=user_context["user_id"] if user_context else None
     )
     return await handler_site_detail_team_members(request, db)
 
