@@ -5,7 +5,7 @@ import json
 
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import OptionalUserContext
+from common.auth.dependencies   import OptionalUserContext, CurrentUserContext
 from common.cache.redis_dependencies import RedisSession
 
 
@@ -21,6 +21,7 @@ from sites.featured_sites.handler_featured_sites    import handler as handler_fe
 from sites.photos.handler_upload_site_photo         import handler as handler_upload_site_photo, SitePhotoUploadForm
 from sites.photos.handler_delete_site_photo         import handler as handler_delete_site_photo, SitePhotoDeleteRequest, delete_all_site_photos_handler, SitePhotosDeleteAllRequest
 from sites.photos.handler_list_site_photos          import handler as handler_list_site_photos, SitePhotosListRequest
+from sites.detail.handler_site_detail_team_members  import handler as handler_site_detail_team_members, SiteMembersDetailForm
 
 # Create router with prefix and tag
 sites_router = APIRouter()
@@ -318,6 +319,24 @@ async def site_detail_info(
     """
     request = SiteDetailRequest(profile_id=profile_id)
     return await handler_site_detail(request, db)
+
+@sites_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Site")
+async def site_detail_team_members(
+    db: DBSession,
+    profile_id: str,
+    user_context: CurrentUserContext,
+):
+    """
+    Get all the team members of the given Site
+
+    - **profile_id**: The Profile ID of the site to retrieve all the team members for
+    """
+    request = SiteMembersDetailForm(
+        profile_id=profile_id,
+        user_id=user_context['user_id'],
+        active_org_id=user_context['active_org_id']
+    )
+    return await handler_site_detail_team_members(request, db)
 
 # Site Q&A Data Route
 @sites_router.get("/detail/qa", summary="Get Site Question/Answer Data")
