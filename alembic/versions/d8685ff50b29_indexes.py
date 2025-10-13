@@ -171,6 +171,34 @@ def upgrade() -> None:
         ON sites.organization_site_association USING GIN (tags)
     """)
 
+    # Site Team Members indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'site_team_members', 'sites')
+    create_index_if_not_exists('idx_site_team_members_site_id', 'site_team_members', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_team_members_email', 'site_team_members', ['email'], 'sites')
+    create_index_if_not_exists('idx_site_team_members_role', 'site_team_members', ['role'], 'sites')
+    create_index_if_not_exists('idx_site_team_members_is_active', 'site_team_members', ['is_active'], 'sites')
+    
+    # Composite indexes for common query patterns
+    create_index_if_not_exists('idx_site_team_members_site_role', 'site_team_members', ['site_id', 'role'], 'sites')
+    create_index_if_not_exists('idx_site_team_members_site_active', 'site_team_members', ['site_id', 'is_active'], 'sites')
+    create_index_if_not_exists('idx_site_team_members_site_email', 'site_team_members', ['site_id', 'email'], 'sites')
+    
+    # Text search indexes for names
+    create_lower_index_if_not_exists('idx_site_team_members_first_name_lower', 'site_team_members', 'first_name', 'sites')
+    create_lower_index_if_not_exists('idx_site_team_members_last_name_lower', 'site_team_members', 'last_name', 'sites')
+    create_lower_index_if_not_exists('idx_site_team_members_job_title_lower', 'site_team_members', 'job_title', 'sites')
+    create_lower_index_if_not_exists('idx_site_team_members_department_lower', 'site_team_members', 'department', 'sites')
+    
+    # GIN indexes for array and JSONB fields
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_team_members_credentials_gin 
+        ON sites.site_team_members USING GIN (credentials)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_team_members_tags_gin 
+        ON sites.site_team_members USING GIN (tags)
+    """)
+
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
