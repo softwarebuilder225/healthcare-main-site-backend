@@ -546,7 +546,7 @@ if __name__ == "__main__":
     #         ("updated_at", "updated_at"),
     #         ("kitsa_id", "kitsa_id"), 
     #         ("action_type", "action_type"),
-    #         ("site_name", "site_name"),
+    #         ("name", "site_name"),
     #         ("address", "address"),
     #         ("address2", "address2"),
     #         ("city", "city"),
