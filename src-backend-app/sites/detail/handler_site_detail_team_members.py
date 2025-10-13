@@ -11,8 +11,7 @@ from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.sites.site import KitsaSite, OrganizationSiteAssociation
-from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
+from common.sqlalchemy_models.sites.site import KitsaSite
 
 
 logger = logging.getLogger(__name__)
@@ -24,7 +23,6 @@ class SiteMembersDetailForm(BaseModel):
     
     # System fields - will be set by the route handler
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
-    active_org_id: Optional[int] = Field(None, description="Active organization ID - Added by system")
     
     model_config = {
         "json_schema_extra": {
@@ -43,9 +41,6 @@ async def handler(request: SiteMembersDetailForm, db: DBSession):
     Kitsa admins/superadmins can view any site regardless of organization association.
     """
     try:
-        user_id = request.user_id
-        active_org_id = request.active_org_id
-        
         # 1. Get site based on profile_id with team members eagerly loaded
         if not request.profile_id:
             return StandardResponse(
@@ -69,41 +64,8 @@ async def handler(request: SiteMembersDetailForm, db: DBSession):
                 message="Site not found",
                 data=None
             )
-        
-        # 2. Check if user is a Kitsa admin/superadmin (they can view any site)
-        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(user_id, db)
-        
-        if not is_kitsa_admin_superadmin:
-            # If not Kitsa admin, check organization-site association and org permissions
-            
-            # Check if the organization has access to this site
-            org_site_query = select(OrganizationSiteAssociation).where(
-                and_(
-                    OrganizationSiteAssociation.org_id == active_org_id,
-                    OrganizationSiteAssociation.site_id == site.id
-                )
-            )
-            org_site_result = await db.execute(org_site_query)
-            org_site_association = org_site_result.scalars().first()
-            
-            if not org_site_association:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Organization does not have access to this site",
-                    data=None
-                )
 
-            # Check user permissions - must be admin/superadmin of the organization
-            has_permission = await check_org_admin_superadmin(user_id, active_org_id, db)
-            
-            if not has_permission:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="You don't have permission to view site team members. Organization admin or superadmin role required.",
-                    data=None
-                )
-        
-        # 3. Format team members data
+        # 2. Format team members data
         members_data = []
         for member in site.team_members:
             member_dict = {
@@ -160,8 +122,7 @@ if __name__ == "__main__":
     # Test retrieval
     request = SiteMembersDetailForm(
         profile_id="clinical-resear-philadelph-pennsylvania-f7b195",
-        user_id=47,
-        active_org_id=1
+        # user_id=47,
     )
     
     result = test_handler(handler, request, stage='dev')
