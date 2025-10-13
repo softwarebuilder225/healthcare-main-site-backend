@@ -12,6 +12,10 @@ from manage_sites.update_info.handler_update_site_data_contact                  
 from manage_sites.update_qa.handler_update_site_data_qa_def                     import handler as handler_get_qa_definitions, QuestionDefinitionsRequest
 from manage_sites.update_qa.handler_update_site_data_update_qa                  import handler as handler_update_site_qa, UpdateSiteQAForm
 
+from manage_sites.update_team_members.handler_create_site_team_member           import handler as handler_create_site_team_member, CreateSiteMemberForm
+from manage_sites.update_team_members.handler_update_site_team_member           import handler as handler_update_site_team_member, UpdateSiteMemberForm
+from manage_sites.update_team_members.handler_delete_site_team_member           import handler as handler_delete_site_team_member, DeleteSiteMemberForm
+
 
 # Create router with prefix and tag
 manage_sites_router = APIRouter()
@@ -303,3 +307,164 @@ async def update_site_qa(
     qa_data.active_org_id = active_org_id
     
     return await handler_update_site_qa(qa_data, db)
+
+@manage_sites_router.post("/team-members/create", summary="Create a new site team member")
+async def create_site_team_member(
+    form: CreateSiteMemberForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Create a new team member for a site managed by the active organization.
+        
+        **Required Fields:**
+        - **profile_id**: Profile ID of the site
+        - **first_name**: Team member's first name
+        - **last_name**: Team member's last name
+        - **role**: Team member's role (e.g., "Principal Investigator", "Clinical Coordinator")
+        
+        **Optional Fields:**
+        - **middle_name**: Middle name
+        - **title**: Professional title (Dr., Prof., etc.)
+        - **email**: Email address
+        - **phone**: Office phone number
+        - **mobile_phone**: Mobile phone number
+        - **department**: Department name
+        - **job_title**: Specific job title
+        - **is_active**: Active status (default: true)
+        - **credentials**: List of credentials (e.g., ["MD", "PhD"])
+        - **qualifications**: JSON object with additional qualifications
+        - **social_profiles**: JSON object with social media profiles
+        - **cv_url**: URL to CV document
+        - **cv_filename**: Original CV filename
+        - **cv_info**: List of CV details
+        - **tags**: List of tags for skills/expertise
+        - **notes**: Internal notes
+        - **external_references**: JSON object with external profile links
+        
+    **Request Example:**
+    ```json
+        {
+            "profile_id": "clinical-resear-philadelph-pennsylvania-f7b195",
+            "first_name": "John",
+            "last_name": "Smith",
+            "middle_name": "Michael",
+            "title": "Dr.",
+            "email": "john.smith@example.com",
+            "role": "Principal Investigator",
+            "credentials": ["MD", "PhD"],
+            "tags": ["oncology", "clinical trials"]
+        }
+    ```
+    **Returns:**
+    Created team member with full details including generated ID and display_name
+    """
+
+    form.user_id = user_context['user_id']
+    form.active_org_id = user_context['active_org_id']
+
+    return await handler_create_site_team_member(form, db)
+
+@manage_sites_router.put("/team-members/{member_id}", summary="Update an existing site team member")
+async def update_site_team_member(
+    member_id: int,
+    update_data: UpdateSiteMemberForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update information for an existing site team member.
+
+    **Parameters:**
+    - **member_id**: ID of the team member to update
+
+    **Partial Updates Supported:**
+    All fields are optional - only provided fields will be updated.
+    This allows for partial updates without needing to send the entire member object.
+
+    **Updatable Fields:**
+    - **first_name**: First name
+    - **last_name**: Last name
+    - **middle_name**: Middle name
+    - **title**: Professional title
+    - **email**: Email address
+    - **phone**: Office phone number
+    - **mobile_phone**: Mobile phone number
+    - **department**: Department name
+    - **role**: Role
+    - **job_title**: Job title
+    - **is_active**: Active status
+    - **credentials**: List of credentials
+    - **qualifications**: JSON object with qualifications
+    - **social_profiles**: JSON object with social profiles
+    - **cv_url**: URL to CV document
+    - **cv_filename**: CV filename
+    - **cv_info**: List of CV details
+    - **tags**: List of tags
+    - **notes**: Internal notes
+    - **external_references**: JSON object with external references
+
+    **Request Example (partial update):**
+    ```json
+        {
+            "email": "john.smith.new@example.com",
+            "phone": "+1-555-9999",
+            "department": "Advanced Clinical Research",
+            "tags": ["oncology", "immunotherapy", "CAR-T"]
+        }
+    ```
+    **Returns:**
+    Updated team member information with list of fields that were changed
+    """
+    # Set the member_id from path parameter
+    update_data.member_id = member_id
+    update_data.user_id = user_context['user_id']
+    update_data.active_org_id = user_context['active_org_id']
+
+    return await handler_update_site_team_member(update_data, db)
+
+@manage_sites_router.delete("/team-members/{member_id}", summary="Delete a site team member")
+async def delete_site_team_member(
+    member_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete a team member from a site.
+
+    **Parameters:**
+    - **member_id**: ID of the team member to delete
+
+    **Warning:**
+    This action permanently removes the team member from the database.
+    This operation cannot be undone.
+
+    **Returns:**
+    Confirmation of deletion with basic information about the deleted member
+    (ID, display_name, role, and site_id)
+
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Site team member deleted successfully",
+            "data": {
+                "deleted_member": {
+                    "id": 123,
+                    "display_name": "Dr. John Smith",
+                    "full_name": "John Michael Smith",
+                    "role": "Principal Investigator",
+                    "site_id": 456
+                }
+            }
+        }
+    ```
+    """
+    # Create form with member_id
+    form = DeleteSiteMemberForm(
+        member_id=member_id,
+        user_id=user_context['user_id'],
+        active_org_id=user_context['active_org_id'],
+    )
+
+    return await handler_delete_site_team_member(form, db)
