@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 class UpdateSiteMemberForm(BaseModel):
     """Request model for updating a site team member"""
-    member_id: int = Field(..., description="ID of the team member to update")
+    member_id: Optional[int] = Field(None, description="ID of the team member to update")
     
     # Personal Information (all optional for partial updates)
     first_name: Optional[str] = Field(None, min_length=1, max_length=100, description="First name")
