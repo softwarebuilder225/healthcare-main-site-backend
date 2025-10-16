@@ -167,7 +167,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('site_selection_site_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection_sites.id', ondelete="CASCADE"), nullable=False),
 
-        sa.Column('activity_type', activity_type, nullable=False),
+        sa.Column('activity_type', sa.String(100), nullable=False),
         sa.Column('activity_detail', sa.String(512), nullable=True),
         sa.Column('activity_info', postgresql.JSONB(), server_default='{}'),
 
@@ -212,10 +212,38 @@ def upgrade() -> None:
     ],
         schema='site_selection'
     )
+
+    create_table_safely('site_selection_documents',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
+
+        sa.Column('title', sa.String(255), nullable=False),
+        sa.Column('version_number', sa.Float(), nullable=False),
+        sa.Column('document_type', sa.String(255), nullable=False),
+        sa.Column('file_name', sa.String(255), nullable=False),
+        sa.Column('file_path', sa.String(512), nullable=False),
+        sa.Column('file_size', sa.BigInteger()),
+        sa.Column('mime_type', sa.String(100)),
+        sa.Column('description', sa.Text()),
+
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
+    ],
+        schema='site_selection'
+    )
  
 
 def downgrade() -> None:
     # Drop tables in reverse order
+    op.drop_table('site_selection_documents', schema='site_selection')
     op.drop_table('site_selection_activity_documents', schema='site_selection')
     op.drop_table('site_selection_activities', schema='site_selection')
     
