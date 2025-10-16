@@ -90,6 +90,12 @@ async def handler(password_data: ChangePasswordRequest, db: DBSession):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)"
             )
+        
+        if (password_data.new_password == password_data.current_password):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be different from the current password"
+            )
 
         # Hash the new password and update
         hashed_password = hash_password(password_data.new_password)
@@ -187,9 +193,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = ChangePasswordRequest(
-        user_id=2,
-        current_password="current_password",
-        new_password="NewSecurePassword123!",
+        user_id=33,
+        current_password="current_passord#",
+        new_password="current_passord123!",
         keep_current_session=True
     )
     
