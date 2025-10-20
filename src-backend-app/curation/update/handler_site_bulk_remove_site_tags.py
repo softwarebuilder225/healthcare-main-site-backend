@@ -40,7 +40,8 @@ async def handler(form: BulkRemoveSiteTagsForm, db: DBSession):
     """Remove site tags from multiple sites at once. Only removes specified tags, leaves others intact."""
     try:
         kitsa_ids = form.kitsa_ids
-        site_tags_to_remove = form.site_tags
+        # Convert site_tags to lowercase for consistent matching with stored tags
+        site_tags_to_remove = [tag.lower().strip() for tag in form.site_tags]
 
         if not site_tags_to_remove:
             return StandardResponse(

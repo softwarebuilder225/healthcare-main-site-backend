@@ -34,11 +34,14 @@ class SiteTagsUpdateResponse(BaseModel):
 async def handler(request: SiteTagsUpdateRequest, db: DBSession) -> StandardResponse:
     """Update site_tags for a KitsaSite record"""
     try:
+        # Convert site_tags to lowercase for consistent storage
+        site_tags_lower = [tag.lower().strip() for tag in request.site_tags]
+        
         # Perform the update
         result = await db.execute(
             update(KitsaSite)
             .where(KitsaSite.kitsa_id == request.kitsa_id)
-            .values(site_tags=request.site_tags)
+            .values(site_tags=site_tags_lower)
         )
         
         # Check if any rows were affected (site exists)
@@ -57,7 +60,7 @@ async def handler(request: SiteTagsUpdateRequest, db: DBSession) -> StandardResp
             message=message,
             data=SiteTagsUpdateResponse(
                 kitsa_id=request.kitsa_id,
-                site_tags=request.site_tags
+                site_tags=site_tags_lower
             ).model_dump()
         )
         
