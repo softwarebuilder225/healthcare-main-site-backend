@@ -41,7 +41,8 @@ async def handler(form: BulkAddSiteTagsForm, db: DBSession):
     """Add site tags to multiple sites at once. Tags are appended to existing site_tags."""
     try:
         kitsa_ids = form.kitsa_ids
-        site_tags_to_add = form.site_tags
+        # Convert site_tags to lowercase for consistent storage
+        site_tags_to_add = [tag.lower().strip() for tag in form.site_tags]
 
         if not site_tags_to_add:
             return StandardResponse(
