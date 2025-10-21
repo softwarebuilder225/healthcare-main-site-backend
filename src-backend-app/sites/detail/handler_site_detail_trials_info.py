@@ -21,6 +21,8 @@ logging.basicConfig(level=logging.INFO)
 class SiteDetailTrialsRequest(BaseModel):
     profile_id: str = Field(..., description="The Profile ID of the site to retrieve trials for")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
+    nct_id: Optional[str] = Field(None, description="Filter trials by specific NCT ID")
+    show_visible: Optional[bool] = Field(None, description="Filter by visibility: True=show only visible trials, False=show only hidden trials, None=show all trials")
 
 
 class FacilityInvestigatorResponse(BaseModel):
@@ -72,8 +74,11 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
     
     Logic:
     1. Show ALL trials from KitsaCtGovSiteMapping (auto-mapped from ctgov)
-    2. PLUS additional trials from SiteDataCtGovTrials with is_visible=True/None 
-    3. MINUS trials from SiteDataCtGovTrials with is_visible=False (user-hidden)
+    2. PLUS trials from SiteDataCtGovTrials based on show_visible parameter:
+       - show_visible=True: only visible trials (is_visible=True or NULL)
+       - show_visible=False: only hidden trials (is_visible=False)
+       - show_visible=None: all trials (regardless of is_visible status)
+    3. Optional nct_id filter to show only specific trial
     """
     
     # First, get the site by profile_id
@@ -112,21 +117,61 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 SiteDataCtGovTrials.site_id == site_id
             )
         ).where(
-            or_(
-                # Auto-mapped trials from ctgov (not explicitly hidden)
-                and_(
-                    KitsaCtGovSiteMapping.site_id == site_id,
-                    or_(
-                        SiteDataCtGovTrials.trial_id.is_(None),      # No override record
-                        SiteDataCtGovTrials.is_visible != False      # Not explicitly hidden
-                    )
-                ),
-                # User-added trials (explicitly visible)  
-                and_(
-                    SiteDataCtGovTrials.site_id == site_id,
-                    or_(
-                        SiteDataCtGovTrials.is_visible.is_(None),    # NULL = visible
-                        SiteDataCtGovTrials.is_visible == True       # Explicitly visible
+            and_(
+                # Apply nct_id filter if provided
+                Studies.nct_id == form.nct_id if form.nct_id else True,
+                or_(
+                    # Auto-mapped trials from ctgov (only show if show_visible is None or True, never for False)
+                    and_(
+                        KitsaCtGovSiteMapping.site_id == site_id,
+                        or_(
+                            # No user override exists (only for show_visible=None or True)
+                            and_(
+                                SiteDataCtGovTrials.trial_id.is_(None),
+                                or_(
+                                    form.show_visible is None,
+                                    form.show_visible == True
+                                )
+                            ),
+                            # User override exists and is visible (for show_visible=True or None)
+                            and_(
+                                SiteDataCtGovTrials.site_id == site_id,
+                                or_(
+                                    # If show_visible is True, only show visible overrides
+                                    and_(
+                                        form.show_visible == True,
+                                        or_(
+                                            SiteDataCtGovTrials.is_visible == True,
+                                            SiteDataCtGovTrials.is_visible.is_(None)
+                                        )
+                                    ),
+                                    # If show_visible is None, show all overrides
+                                    form.show_visible is None
+                                )
+                            )
+                        )
+                    ),
+                    # User-added trials (filter by show_visible)
+                    and_(
+                        SiteDataCtGovTrials.site_id == site_id,
+                        # Apply visibility filter based on show_visible parameter
+                        or_(
+                            # If show_visible is True, show only visible trials
+                            and_(
+                                form.show_visible == True,
+                                or_(
+                                    SiteDataCtGovTrials.is_visible == True,
+                                    SiteDataCtGovTrials.is_visible.is_(None)
+                                )
+                            ),
+                            # If show_visible is False, show only hidden trials
+                            and_(
+                                form.show_visible == False,
+                                SiteDataCtGovTrials.is_visible == False
+                            ),
+                            # If show_visible is None, show all trials
+                            form.show_visible is None
+                        )
                     )
                 )
             )
@@ -195,21 +240,61 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         ).outerjoin(
             Sponsors, Studies.nct_id == Sponsors.nct_id
         ).where(
-            or_(
-                # Auto-mapped trials from ctgov (not explicitly hidden)
-                and_(
-                    KitsaCtGovSiteMapping.site_id == site_id,
-                    or_(
-                        SiteDataCtGovTrials.trial_id.is_(None),      # No override record
-                        SiteDataCtGovTrials.is_visible != False      # Not explicitly hidden
-                    )
-                ),
-                # User-added trials (explicitly visible)  
-                and_(
-                    SiteDataCtGovTrials.site_id == site_id,
-                    or_(
-                        SiteDataCtGovTrials.is_visible.is_(None),    # NULL = visible
-                        SiteDataCtGovTrials.is_visible == True       # Explicitly visible
+            and_(
+                # Apply nct_id filter if provided
+                Studies.nct_id == form.nct_id if form.nct_id else True,
+                or_(
+                    # Auto-mapped trials from ctgov (only show if show_visible is None or True, never for False)
+                    and_(
+                        KitsaCtGovSiteMapping.site_id == site_id,
+                        or_(
+                            # No user override exists (only for show_visible=None or True)
+                            and_(
+                                SiteDataCtGovTrials.trial_id.is_(None),
+                                or_(
+                                    form.show_visible is None,
+                                    form.show_visible == True
+                                )
+                            ),
+                            # User override exists and is visible (for show_visible=True or None)
+                            and_(
+                                SiteDataCtGovTrials.site_id == site_id,
+                                or_(
+                                    # If show_visible is True, only show visible overrides
+                                    and_(
+                                        form.show_visible == True,
+                                        or_(
+                                            SiteDataCtGovTrials.is_visible == True,
+                                            SiteDataCtGovTrials.is_visible.is_(None)
+                                        )
+                                    ),
+                                    # If show_visible is None, show all overrides
+                                    form.show_visible is None
+                                )
+                            )
+                        )
+                    ),
+                    # User-added trials (filter by show_visible)
+                    and_(
+                        SiteDataCtGovTrials.site_id == site_id,
+                        # Apply visibility filter based on show_visible parameter
+                        or_(
+                            # If show_visible is True, show only visible trials
+                            and_(
+                                form.show_visible == True,
+                                or_(
+                                    SiteDataCtGovTrials.is_visible == True,
+                                    SiteDataCtGovTrials.is_visible.is_(None)
+                                )
+                            ),
+                            # If show_visible is False, show only hidden trials
+                            and_(
+                                form.show_visible == False,
+                                SiteDataCtGovTrials.is_visible == False
+                            ),
+                            # If show_visible is None, show all trials
+                            form.show_visible is None
+                        )
                     )
                 )
             )

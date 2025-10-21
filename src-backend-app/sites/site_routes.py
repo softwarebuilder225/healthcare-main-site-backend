@@ -454,20 +454,25 @@ async def site_detail_trials(
     page: int = Query(0, ge=0, description="Page number for clinical trials (0-indexed)"),
     limit: int = Query(10, ge=1, le=100, description="Number of trials per page"),
     sort_by: str = Query("start_date", description="Field to sort trials by (start_date, completion_date, phase, overall_status, title, recruitment_status)"),
-    sort_dir: str = Query("desc", description="Sort direction (asc or desc)")
+    sort_dir: str = Query("desc", description="Sort direction (asc or desc)"),
+    nct_id: Optional[str] = Query(None, description="Filter trials by specific NCT ID"),
+    show_visible: Optional[bool] = Query(None, description="Filter by visibility: True=show only visible trials, False=show only hidden trials, None=show all trials")
 ):
     """
     Get detailed clinical trials information for a specific site with comprehensive trial data
     including investigators, contacts, conditions, and sponsors.
     
-    This endpoint handles both auto-mapped trials from ClinicalTrials.gov and user-added trials,
-    with proper visibility filtering based on site administrator preferences.
+    This endpoint returns trials associated with the site based on visibility filtering:
+    - Auto-mapped trials from ClinicalTrials.gov
+    - User-added trials with visibility filtering based on show_visible parameter
     
     - **profile_id**: The Profile ID of the site to retrieve trials for
     - **page**: Page number for clinical trials pagination (0-indexed)
     - **limit**: Number of clinical trials per page (1-100)
     - **sort_by**: Field to sort trials by (start_date, completion_date, phase, overall_status, title, recruitment_status)
     - **sort_dir**: Sort direction for trials (asc or desc)
+    - **nct_id**: Optional filter to return only trials matching a specific NCT ID
+    - **show_visible**: Filter by visibility: True=show only visible trials, False=show only hidden trials, None=show all trials
     """
     request = SiteDetailTrialsRequest(
         profile_id=profile_id,
@@ -476,7 +481,9 @@ async def site_detail_trials(
             "limit": limit,
             "sort_by": sort_by,
             "sort_dir": sort_dir
-        }
+        },
+        nct_id=nct_id,
+        show_visible=show_visible
     )
     return await handler_site_detail_trials(request, db)
 
