@@ -15,7 +15,7 @@ from sites.detail.handler_site_detail_trials_info   import handler as handler_si
 from sites.detail.handler_site_simplified_detail    import handler as handler_site_simplified_detail, SiteSimplifiedDetailRequest
 from sites.detail.handler_site_profile_id           import handler as handler_site_profile_id, SiteProfileIdRequest
 from sites.featured_sites.handler_featured_sites    import handler as handler_featured_sites, FeaturedSitesForm
-from sites.photos.handler_upload_site_photo         import handler as handler_upload_site_photo, SitePhotoUploadForm
+from sites.photos.handler_upload_site_photo         import handler as handler_upload_site_photo, SitePhotoUploadForm, parse_site_photo_upload_form
 from sites.photos.handler_delete_site_photo         import handler as handler_delete_site_photo, SitePhotoDeleteRequest, delete_all_site_photos_handler, SitePhotosDeleteAllRequest
 from sites.photos.handler_list_site_photos          import handler as handler_list_site_photos, SitePhotosListRequest
 from sites.detail.handler_site_detail_team_members  import handler as handler_site_detail_team_members, SiteMembersDetailForm
@@ -374,7 +374,7 @@ async def site_detail_qa(
 @sites_router.post("/photos/upload", summary="Upload Site Photos")
 async def upload_site_photos(
     db: DBSession,
-    photo_data: SitePhotoUploadForm = Depends()
+    photo_data: SitePhotoUploadForm = Depends(parse_site_photo_upload_form)
 ):
     """
     Upload photos for a site. Maximum of 10 photos total per site.
