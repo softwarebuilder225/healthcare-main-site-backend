@@ -1,6 +1,6 @@
 import logging
 from typing import List, Optional, Dict
-from fastapi import HTTPException, status, UploadFile
+from fastapi import HTTPException, status, UploadFile, Form, Depends, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.future import select
 from sqlalchemy import and_, update
@@ -22,6 +22,94 @@ logger = logging.getLogger(__name__)
 
 # Get application settings
 settings = get_settings()
+
+# Custom dependency to parse multipart form data for site photo uploads
+async def parse_site_photo_upload_form(request: Request) -> 'SitePhotoUploadForm':
+    """
+    Custom dependency to parse multipart form data for site photo uploads.
+    Handles the complex nested structure: photos[1][file], photos[1][title], etc.
+    """
+    try:
+        # Parse multipart form data
+        form_data = await request.form()
+        
+        # Extract profile_id
+        profile_id = form_data.get("profile_id")
+        if not profile_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="profile_id is required"
+            )
+        
+        # Parse photos from form data
+        photos_dict = {}
+        
+        # Find all photo entries by looking for keys that start with "photos["
+        photo_keys = [key for key in form_data.keys() if key.startswith("photos[")]
+        
+        # Group by photo_id (extract number from photos[N])
+        photo_ids = set()
+        for key in photo_keys:
+            # Extract photo_id from "photos[N][field]"
+            if "[" in key and "]" in key:
+                try:
+                    photo_id_str = key.split("[")[1].split("]")[0]
+                    photo_id = int(photo_id_str)
+                    photo_ids.add(photo_id)
+                except (ValueError, IndexError):
+                    continue
+        
+        # Process each photo_id
+        for photo_id in photo_ids:
+            # Get file
+            file_key = f"photos[{photo_id}][file]"
+            file = form_data.get(file_key)
+            
+            if not file or not hasattr(file, 'filename'):
+                continue  # Skip if no file for this photo_id
+            
+            # Get other fields
+            title_key = f"photos[{photo_id}][title]"
+            description_key = f"photos[{photo_id}][description]"
+            is_primary_key = f"photos[{photo_id}][is_primary]"
+            
+            title = form_data.get(title_key)
+            description = form_data.get(description_key)
+            is_primary_str = form_data.get(is_primary_key, "false").lower()
+            is_primary = is_primary_str in ("true", "1", "yes")
+            
+            # Create SitePhotoInfo
+            photo_info = SitePhotoInfo(
+                file=file,
+                title=title,
+                description=description,
+                is_primary=is_primary
+            )
+            
+            photos_dict[photo_id] = photo_info
+        
+        if not photos_dict:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one photo is required"
+            )
+        
+        # Create and validate the form
+        form = SitePhotoUploadForm(
+            profile_id=profile_id,
+            photos=photos_dict
+        )
+        
+        return form
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error parsing site photo upload form: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid form data format"
+        )
 
 # Define photo info model
 class SitePhotoInfo(BaseModel):
