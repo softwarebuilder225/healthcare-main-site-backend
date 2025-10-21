@@ -9,6 +9,8 @@ from common.auth.dependencies   import CurrentUserContext
 from volunteers.handler_volunteer_list          import handler as list_volunteers_handler, GetVolunteersForm
 from volunteers.handler_volunteer_detais        import handler as get_volunteer_details_handler, GetVolunteerDetailsForm
 
+from volunteers.queries.handler_get_query       import handler as list_volunteer_queries_handler
+
 
 logger = logging.getLogger(__name__)
 volunteers_router = APIRouter()
@@ -114,3 +116,8 @@ async def get_volunteer_details(
     )
     
     return await get_volunteer_details_handler(form, db)
+
+
+@volunteers_router.get('/queries', summary='List and filter volunteers with pagination')
+async def get_volunteer_queries(db: DBSession, user_context: CurrentUserContext):
+    return await list_volunteer_queries_handler(db, user_context['user_id'])
