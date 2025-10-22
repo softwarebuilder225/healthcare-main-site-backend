@@ -2,7 +2,7 @@ import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy.future import select
-from sqlalchemy import and_, desc
+from sqlalchemy import and_, asc, desc
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -76,7 +76,7 @@ async def handler(request: SitePhotosListRequest, db: DBSession):
         # Order by primary first, then by creation date descending
         photos_query = photos_query.order_by(
             desc(SiteMedia.is_primary),
-            desc(SiteMedia.source_timestamp)
+            asc(SiteMedia.media_order)
         )
         
         photos_result = await db.execute(photos_query)
@@ -87,7 +87,7 @@ async def handler(request: SitePhotosListRequest, db: DBSession):
         
         for photo in photos:
             photo_info = SitePhotoInfo(
-                photo_id=photo.id,
+                photo_id=photo.media_order,
                 title=photo.title or "Untitled Photo",
                 description=photo.description,
                 url=settings.s3_key_to_datastore_url(photo.url) if photo.url else None,
@@ -136,7 +136,7 @@ if __name__ == "__main__":
     
     # Test listing photos
     list_request = SitePhotosListRequest(
-        profile_id="clinical-resear-philadelph-pennsylvania-f7b195"
+        profile_id="84000231-akdh-phoenix-arizona-49d4a6"
     )
     
     result = test_handler(handler, list_request, stage='dev')
