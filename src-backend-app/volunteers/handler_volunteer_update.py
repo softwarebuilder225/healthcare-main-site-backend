@@ -81,7 +81,7 @@ async def update_volunteer(form: UpdateVolunteerForm, db: DBSession):
         user_details = await _get_user_details(db, [form.user_id])
         new_observation = {
             'id'            : str(uuid.uuid4()),
-            'text'          : observation,
+            'text'          : form.observation,
             'display_date'  : now.strftime("%d %b %Y %H:%M:%S"),
             'timestamp'     : now.timestamp(),
             'user_name'     : user_details.get(form.user_id, {}).get('name'),
