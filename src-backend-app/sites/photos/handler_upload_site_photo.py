@@ -273,9 +273,9 @@ async def handler(photo_data: SitePhotoUploadForm, db: DBSession):
             
             # Define image variants to process
             image_variants = [
-                ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
-                ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
-                ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
+                ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 100),
+                ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 100),
+                ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 100)
             ]
             
             for variant_name, size, quality in image_variants:
