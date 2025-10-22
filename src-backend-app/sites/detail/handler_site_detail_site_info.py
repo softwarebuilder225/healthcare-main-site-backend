@@ -67,6 +67,7 @@ class SiteDetailResponse(BaseModel):
     # Site Details
     site_id: int
     profile_id: str
+    kitsa_id: str
     is_verified: bool = False
     is_active: bool = True
     is_ehr_connected: bool = False
@@ -120,6 +121,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         response = SiteDetailResponse(
             site_id=site.id,
             profile_id=site.profile_id,
+            kitsa_id=site.kitsa_id,
             is_verified=site.is_verified,
             is_active=site.is_active,
             is_ehr_connected=site.is_ehr_connected,
