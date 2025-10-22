@@ -2,7 +2,7 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import and_, or_, func, cast, String, not_, desc
+from sqlalchemy import and_, or_, any_, func, cast, String, not_, desc
 from typing import Optional, List
 from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
@@ -145,7 +145,7 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
     # Apply tags filter
     if form.tags:
         # Filter volunteers that have any of the specified tags
-        query = query.where(MyVolunteers.tags.overlap(form.tags))
+        query = query.where(MyVolunteers.tags.op('&&')(form.tags))
 
     # Apply notes filter
     if form.notes:
