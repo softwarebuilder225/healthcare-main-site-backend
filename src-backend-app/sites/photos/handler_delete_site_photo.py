@@ -54,7 +54,7 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         # Find the specific photo by media_order (which stores photo_id 1-10)
         photo_query = select(SiteMedia).where(
             and_(
-                SiteMedia.id == photo_id,
+                SiteMedia.media_order == photo_id,
                 SiteMedia.site_id == site.id,
                 SiteMedia.media_type == MediaType.PHOTO
             )
