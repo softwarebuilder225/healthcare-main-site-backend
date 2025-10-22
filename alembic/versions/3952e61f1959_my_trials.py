@@ -38,6 +38,12 @@ def upgrade() -> None:
         sa.Column('status', my_trials_status, nullable=False, server_default='draft'),
         sa.Column('tags', postgresql.ARRAY(sa.String()), nullable=True, server_default='{}'),
         sa.Column('notes', sa.Text(), nullable=True),
+        
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
@@ -63,6 +69,12 @@ def upgrade() -> None:
         sa.Column('intervention_model', sa.String(100), nullable=True),
         sa.Column('primary_purpose', sa.String(255), nullable=True),
         sa.Column('study_design', postgresql.JSONB(), nullable=True, server_default='{}'),
+        
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
@@ -87,6 +99,12 @@ def upgrade() -> None:
         sa.Column('processed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('extracted_content', sa.Text(), nullable=True),
         sa.Column('additional_metadata', postgresql.JSONB(), nullable=True),
+        
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
@@ -105,6 +123,12 @@ def upgrade() -> None:
         sa.Column('role', sa.String(100), nullable=False),
         sa.Column('can_edit', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('can_manage_team', sa.Boolean(), nullable=False, server_default='false'),
+        
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
     ],
     [
         sa.PrimaryKeyConstraint('id'),
