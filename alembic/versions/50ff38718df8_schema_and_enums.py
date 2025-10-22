@@ -108,9 +108,16 @@ def upgrade() -> None:
     create_enum_if_not_exists('recurringscheduletype', ['interval', 'cron', 'daily', 'weekly', 'monthly', 'manual'], schema='pipelines')
     create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='pipelines')
     create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='pipelines')
-
+    
+    # ------------------
+    # MyTrials ENUMs
+    # ------------------
+    create_enum_if_not_exists('mytrialsstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='kitsa')
 
 def downgrade() -> None:
+    
+    # MyTrials enums
+    op.execute('DROP TYPE IF EXISTS kitsa.mytrialsstatus')
 
     # pipeline enums
     op.execute("DROP TYPE IF EXISTS pipelines.pipelinestagestatus")
