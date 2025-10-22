@@ -3,7 +3,7 @@ import json
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, and_, or_, union_all, literal_column
+from sqlalchemy import func, select, and_, or_, union_all, literal_column, distinct
 from fastapi import HTTPException, status
 from fastapi.responses import JSONResponse
 
@@ -16,6 +16,7 @@ from common.sqlalchemy_models.sites.site import KitsaSiteNameLocation, KitsaSite
 from common.sqlalchemy_models.sites.curation import SiteCurationMaster, SiteCurationTeamMember
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
+from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.apps.app import AppList
 from common.utils.pipelines.templates import get_pipeline_templates
 from common.sqlalchemy_models.apps.app import AppList
@@ -465,6 +466,70 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         elif module == 'kitsa_admin_manage_pipelines':
             output = {
                 'pipelines': get_pipeline_templates()
+            }
+
+        elif module == 'volunteers_dashboard':
+            tags_query = select(
+                func.unnest(MyVolunteers.tags).label('tag')
+            ).where(
+                MyVolunteers.org_id == form.active_org_id,
+                MyVolunteers.tags.isnot(None)
+            ).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            tags = [row[0] for row in tags_result.all() if row[0]]  # Filter out None/empty values
+            
+            # Query to get unique races from display_demographic_details JSONB field
+            races_query = select(
+                distinct(
+                    func.jsonb_extract_path_text(
+                        MyVolunteers.display_demographic_details,
+                        'display_race'
+                    )
+                ).label('race')
+            ).where(
+                MyVolunteers.org_id == form.active_org_id,
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_race'
+                ).isnot(None),
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_race'
+                ) != ''
+            )
+            
+            races_result = await db.execute(races_query)
+            races = [row[0] for row in races_result.all() if row[0]]
+            
+            # Query to get unique ethnicities from display_demographic_details JSONB field
+            ethnicities_query = select(
+                distinct(
+                    func.jsonb_extract_path_text(
+                        MyVolunteers.display_demographic_details,
+                        'display_ethnicity'
+                    )
+                ).label('ethnicity')
+            ).where(
+                MyVolunteers.org_id == form.active_org_id,
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_ethnicity'
+                ).isnot(None),
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_ethnicity'
+                ) != ''
+            )
+            
+            ethnicities_result = await db.execute(ethnicities_query)
+            ethnicities = [row[0] for row in ethnicities_result.all() if row[0]]
+            
+            # Sort all lists alphabetically for better UX
+            output = {
+                'tags': sorted(tags),
+                'races': sorted(races),
+                'ethnicities': sorted(ethnicities)
             }
 
         return StandardResponse(
