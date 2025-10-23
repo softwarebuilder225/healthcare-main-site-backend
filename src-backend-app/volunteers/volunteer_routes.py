@@ -9,6 +9,7 @@ from common.auth.dependencies   import CurrentUserContext
 from volunteers.handler_volunteer_list          import handler as list_volunteers_handler, GetVolunteersForm
 from volunteers.handler_volunteer_details       import handler as get_volunteer_details_handler, GetVolunteerDetailsForm
 from volunteers.handler_volunteer_update        import handler as update_volunteer_handler, UpdateVolunteerForm
+from volunteers.handler_volunteer_doc_download  import handler as get_document_url_handler, GetDocumentUrlForm
 
 from volunteers.queries.handler_get_query       import handler as list_volunteer_queries_handler
 
@@ -169,6 +170,54 @@ async def update_volunteer(
     form.user_id = user_context['user_id']
     
     return await update_volunteer_handler(form, db)
+
+
+@volunteers_router.post('/documents/url', summary='Get signed URL for document access')
+async def get_document_url(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: GetDocumentUrlForm,
+):
+    """
+    Generate a presigned URL for accessing a document stored in S3.
+    
+    **Parameters in form:**
+    - **s3_key**: Full S3 key path to the document (e.g., "org/kitsa/100/NCT02760030/20241001153110/report.pdf")
+    - **expires_in**: How long the URL should remain valid (in seconds)
+      - Default: 3600 seconds (1 hour)
+      - Minimum: 60 seconds (1 minute)
+      - Maximum: 604800 seconds (7 days)
+    
+    **Returns:**
+        - **presigned_url**: Temporary URL for downloading the document
+        - **s3_key**: The S3 key of the document
+        - **expires_in**: Expiration time in seconds
+        - **bucket**: S3 bucket name
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Document URL generated successfully",
+            "data": {
+                "s3_key": "org/kitsa/100/NCT02760030/report.pdf",
+                "presigned_url": "https://s3.amazonaws.com/bucket/...",
+                "expires_in": 3600,
+                "bucket": "my-documents-bucket"
+            }
+        }
+```
+    
+    **Usage:**
+    The presigned URL can be used directly in a browser or with any HTTP client to download the document.
+    The URL will expire after the specified time period.
+    """
+    
+    # Create the form object with the request parameters
+    form.user_id=user_context["user_id"]
+    form.org_id=user_context['active_org_id']
+
+    return await get_document_url_handler(form, db)
 
 
 @volunteers_router.get('/queries', summary='List and filter volunteers with pagination')
