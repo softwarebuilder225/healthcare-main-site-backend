@@ -199,7 +199,7 @@ def create_vital_signs_subquery(org_id: int):
                     'vs_category', MyVolunteersVitalSigns.vs_category,
                     'vs_status', MyVolunteersVitalSigns.vs_status,
                 )
-            ).label('obs_results')
+            ).label('vs_results')
         )
         .where(MyVolunteersVitalSigns.org_id == org_id)
         .group_by(
@@ -383,7 +383,7 @@ def post_process_results(results: Dict[str, Any]) -> Dict[str, Any]:
         item['proc_start_date'] = format_date(item.get('proc_start_date'))
 
     # Format dates in vital signs
-    for item in results.get('obs_results', []):
+    for item in results.get('vs_results', []):
         item['vs_start_date'] = format_date(item.get('vs_start_date'))
 
     return results
@@ -427,7 +427,7 @@ async def get_volunteer_details(form: GetVolunteerDetailsForm, db: DBSession):
             meds_sub_query.c.med_results,
             conditions_subquery.c.con_results,
             diagnostic_reports_subquery.c.dig_results,
-            obs_vs_subquery.c.obs_results,
+            obs_vs_subquery.c.vs_results,
             obs_lb_subquery.c.lab_results,
             care_plans_subquery.c.care_plan_results,
             documents_subquery.c.doc_results,
@@ -542,7 +542,7 @@ async def get_volunteer_details(form: GetVolunteerDetailsForm, db: DBSession):
         med_results,
         con_results,
         dig_results,
-        obs_results,
+        vs_results,
         lab_results,
         care_plan_results,
         doc_results,
@@ -573,7 +573,7 @@ async def get_volunteer_details(form: GetVolunteerDetailsForm, db: DBSession):
         "med_results": med_results or [],
         "con_results": con_results or [],
         "dig_results": dig_results or [],
-        "obs_results": obs_results or [],
+        "vs_results": vs_results or [],
         "lab_results": lab_results or [],
         "care_plan_results": care_plan_results or [],
         "doc_results": doc_results or [],
