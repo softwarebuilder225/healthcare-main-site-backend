@@ -11,7 +11,10 @@ from volunteers.handler_volunteer_details       import handler as get_volunteer_
 from volunteers.handler_volunteer_update        import handler as update_volunteer_handler, UpdateVolunteerForm
 from volunteers.handler_volunteer_doc_download  import handler as get_document_url_handler, GetDocumentUrlForm
 
-from volunteers.queries.handler_get_query       import handler as list_volunteer_queries_handler
+from volunteers.queries.handler_query_list      import handler as list_queries_handler, GetVolunteerQueriesForm
+from volunteers.queries.hanlder_query_create    import handler as create_query_handler, CreateVolunteerQueryForm
+from volunteers.queries.handler_query_update    import handler as update_query_handler, UpdateVolunteerQueryForm
+from volunteers.queries.handler_query_delete    import handler as delete_query_handler, DeleteVolunteerQueryForm
 
 
 logger = logging.getLogger(__name__)
@@ -214,12 +217,267 @@ async def get_document_url(
     """
     
     # Create the form object with the request parameters
-    form.user_id=user_context["user_id"]
-    form.org_id=user_context['active_org_id']
+    form.user_id = user_context["user_id"]
+    form.org_id = user_context['active_org_id']
 
     return await get_document_url_handler(form, db)
 
 
-@volunteers_router.get('/queries', summary='List and filter volunteers with pagination')
-async def get_volunteer_queries(db: DBSession, user_context: CurrentUserContext):
-    return await list_volunteer_queries_handler(db, user_context['user_id'])
+@volunteers_router.get('/queries/list', summary='List saved volunteer queries')
+async def list_volunteer_queries(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
+):
+    """
+    Get list of saved volunteer queries for an organization.
+    
+    **Returns:**
+    - List of saved queries with their configurations
+    - Each query includes:
+      - **id**: Unique query identifier
+      - **query_title**: Human-readable query name
+      - **query**: Query configuration/filters (JSON object)
+      - **query_display**: Display configuration for the query
+    
+    **Pagination:**
+    - Page numbers start at 0 (first page)
+    - Default limit is 25, maximum is 100
+    - Results ordered by last updated timestamp (newest first)
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Volunteer queries retrieved successfully",
+            "data": {
+                "queries": [
+                    {
+                        "id": 1,
+                        "query_title": "High Priority Volunteers",
+                        "query": {"tags": ["high-priority"], "minimum_age": 18},
+                        "query_display": "High priority volunteers aged 18+"
+                    }
+                ],
+                "pagination": {
+                    "total_count": 10,
+                    "page": 0,
+                    "limit": 25,
+                    "total_pages": 1
+                }
+            }
+        }
+    ```
+    """
+    
+    # Create the form object with the request parameters
+    form = GetVolunteerQueriesForm(
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        page=page,
+        limit=limit,
+    )
+    
+    return await list_queries_handler(form, db)
+
+
+@volunteers_router.post('/queries/create', summary='Create a new saved volunteer query')
+async def create_volunteer_query(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: CreateVolunteerQueryForm,
+):
+    """
+    Create a new saved volunteer query for filtering volunteers.
+    
+    **Request Body:**
+    ```json
+        {
+            "query_title": "High Priority Diabetes Patients",
+            "query": {
+                "conditions": [
+                    {
+                        "table": "patschema.my_volunteers",
+                        "column": "gender",
+                        "comparator": "=",
+                        "value": "male"
+                    },
+                    {
+                        "table": "patschema.my_volunteers_observation_vs",
+                        "column": "vs_name",
+                        "comparator": "LIKE",
+                        "value": "weight"
+                    },
+                    {
+                        "table": "patschema.my_volunteers_observation_vs",
+                        "column": "vs_result_value",
+                        "comparator": ">",
+                        "value": "200"
+                    }
+                ],
+                "operators": ["AND", "AND"],
+                "leftBrackets": [1],
+                "rightBrackets": [2]
+            },
+            "query_display": "Male volunteers with weight > 200"
+        }
+    ```
+    
+    **Query Structure:**
+    - **query_title**: Unique name for the query (required)
+    - **query**: Query configuration object with conditions, operators, and brackets (required)
+      - **conditions**: Array of filter conditions
+      - **operators**: Array of logical operators (AND/OR) connecting conditions
+      - **leftBrackets**: Array of indices for opening parentheses
+      - **rightBrackets**: Array of indices for closing parentheses
+    - **query_display**: Human-readable description of the query (optional)
+    
+    **Returns:**
+    - Created query with assigned ID
+    - Query title, configuration, and display text
+    
+    **Validation:**
+    - Query title must be unique within the organization
+    - Returns 409 Conflict if title already exists
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Volunteer query created successfully",
+            "data": {
+                "id": 1,
+                "query_title": "High Priority Diabetes Patients",
+                "query": { ... },
+                "query_display": "Male volunteers with weight > 200"
+            }
+        }
+    ```
+    """
+
+    # Create the form object with the request parameters
+    form.user_id = user_context["user_id"]
+    form.org_id = user_context["active_org_id"]
+
+    return await create_query_handler(form, db)
+
+
+@volunteers_router.patch('/queries/update/{query_id}', summary='Update an existing saved volunteer query')
+async def update_volunteer_query(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: UpdateVolunteerQueryForm,
+    query_id: int = Path(..., description="Query ID to update"),
+):
+    """
+    Update an existing saved volunteer query.
+    
+    **Path Parameters:**
+    - **query_id**: ID of the query to update
+    
+    **Request Body (all fields optional, at least one required):**
+    ```json
+        {
+            "query_title": "Updated Query Title",
+            "query": {
+                "conditions": [
+                    {
+                        "table": "patschema.my_volunteers",
+                        "column": "age",
+                        "comparator": ">=",
+                        "value": "25"
+                    }
+                ],
+                "operators": [],
+                "leftBrackets": [],
+                "rightBrackets": []
+            },
+            "query_display": "Volunteers aged 25 and above"
+        }
+    ```
+    
+    **Updatable Fields:**
+    - **query_title**: Unique name for the query (must be unique within organization)
+    - **query**: Query configuration object with conditions and operators
+    - **query_display**: Human-readable description of the query
+    
+    At least one field must be provided for the update.
+    
+    **Validation:**
+    - Query must exist and belong to the specified organization
+    - If updating query_title, the new title must be unique within the organization
+    - Returns 404 if query not found
+    - Returns 409 if new title conflicts with existing query
+    
+    **Returns:**
+    - Updated query information
+    - List of fields that were updated
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Volunteer query updated successfully. Updated fields: query_title, query",
+            "data": {
+                "id": 5,
+                "query_title": "Updated Query Title",
+                "query": { ... },
+                "query_display": "Volunteers aged 25 and above",
+                "updated_fields": ["query_title", "query"]
+            }
+        }
+    ```
+    """
+    
+    # Create the form object with the request parameters
+    form.user_id = user_context["user_id"]
+    form.org_id = user_context["active_org_id"]
+
+    return await update_query_handler(form, db)
+
+
+@volunteers_router.delete('/queries/delete/{query_id}', summary='Delete a saved volunteer query')
+async def delete_volunteer_query(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    query_id: int = Path(..., description="Query ID to delete"),
+):
+    """
+    Delete an existing saved volunteer query.
+    
+    **Path Parameters:**
+    - **query_id**: ID of the query to delete
+    
+    **Validation:**
+    - Query must exist and belong to the specified organization
+    - Returns 404 if query not found
+    
+    **Returns:**
+    - Information about the deleted query
+    - Confirmation message
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Volunteer query 'High Priority Patients' deleted successfully",
+            "data": {
+                "id": 5,
+                "query_title": "High Priority Patients",
+                "query_display": "Patients with high priority tags"
+            }
+        }
+    ```
+    
+    **Note:** This operation cannot be undone. The query will be permanently deleted.
+    """
+    
+    # Create the form object with the request parameters
+    form = DeleteVolunteerQueryForm(
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        query_id=query_id,
+    )
+    
+    return await delete_query_handler(form, db)
