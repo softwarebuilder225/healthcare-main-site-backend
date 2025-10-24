@@ -9,14 +9,10 @@ from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.manage.claim_register_site import RegisterSiteRequest, RequestSiteStatus
 from common.sqlalchemy_models.sites.curation import (
-    SiteCurationMaster, CurationStatus, CurationVerificationStatus,
-    SiteCurationName, SiteCurationLocation, SiteCurationCoordinates, SiteCurationVisibility
+    SiteCurationMaster, CurationStatus
 )
-from common.sqlalchemy_models.user.user import User
-from common.sqlalchemy_models.user.org import Organization
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, OrganizationSiteAssociation
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 
 
 # Set up logging
@@ -43,54 +39,67 @@ def generate_profile_id(site_name: str, city: str) -> str:
     return f"{profile_id}-{unique_part}"
 
 
-async def create_site_handler(
-    request_id: int,
-    db: DBSession,
-    user_id: Optional[int] = None,
-) -> StandardResponse:
+class CreateSiteForm(BaseModel):
+    """Form for creating a new site"""
+    
+    # User ID (set by the API)
+    user_id: Optional[int] = Field(None, description="User ID (set by the API)")
+    
+    # Site Information
+    site_name: str = Field(..., min_length=2, max_length=255, description="Name of the site/facility")
+    site_address: str = Field(..., min_length=1, max_length=255, description="Primary address of the site")
+    site_address2: Optional[str] = Field(None, max_length=255, description="Secondary address line")
+    site_city: str = Field(..., min_length=2, max_length=255, description="City")
+    site_state: str = Field(..., min_length=2, max_length=255, description="State/Province")
+    site_zip_code: str = Field(..., min_length=3, max_length=255, description="ZIP/Postal code")
+    site_country: str = Field(..., min_length=2, max_length=255, description="Country")
+    
+    # Optional coordinates
+    site_latitude: float = Field(None, ge=-90, le=90, description="Latitude coordinate")
+    site_longitude: float = Field(None, ge=-180, le=180, description="Longitude coordinate")
+
+    model_config = {
+        "from_attributes": True,
+        "json_schema_extra": {
+            "example": {
+                "site_name": "Memorial Healthcare Research Center",
+                "site_address": "123 Medical Drive",
+                "site_address2": "Suite 200",
+                "site_city": "Boston",
+                "site_state": "Massachusetts",
+                "site_zip_code": "02101",
+                "site_country": "United States",
+                "site_latitude": 42.3601,
+                "site_longitude": -71.0589,
+            }
+        }
+    }
+
+
+async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
     """
-    Approve a site registration request using an existing organization.
+    Create a new site in the system.
     
     Args:
-        request_id: ID of the site registration request to approve
-        org_id: ID of the existing organization to associate with the site
+        form: The create site form data
         db: Database session
-        user_id: ID of the user approving the request
+        user_id: ID of the user creating site
         
     Returns:
-        StandardResponse with the approval details
+        StandardResponse with the create site details
     """
     try:
-        logger.debug(f"Creating new site with the registration request ID: {request_id}..")
-        
-        # 1. Find and validate the site registration request
-        request_stmt = select(RegisterSiteRequest).where(RegisterSiteRequest.id == request_id)
-        result = await db.execute(request_stmt)
-        site_request = result.scalar_one_or_none()
-        
-        if not site_request:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Site registration request with ID {request_id} not found"
-            )
-        
-        if site_request.status != RequestSiteStatus.NEW_REQUEST and site_request.status != RequestSiteStatus.IN_REVIEW:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Site registration request is already {site_request.status.value} and cannot be approved"
-            )
-        
         # Check if the site request already has record in KitsaSiteNameLocation
         existing_location_stmt = select(KitsaSiteNameLocation).where(
-            KitsaSiteNameLocation.name == site_request.site_name,
-            KitsaSiteNameLocation.city == site_request.site_city,
-            KitsaSiteNameLocation.state == site_request.site_state,
-            KitsaSiteNameLocation.zip == site_request.site_zip_code,
-            KitsaSiteNameLocation.country == site_request.site_country,
-            KitsaSiteNameLocation.address == site_request.site_address,
-            KitsaSiteNameLocation.address2 == site_request.site_address2,
-            KitsaSiteNameLocation.latitude == site_request.site_latitude,
-            KitsaSiteNameLocation.longitude == site_request.site_longitude
+            KitsaSiteNameLocation.name == form.site_name,
+            KitsaSiteNameLocation.city == form.site_city,
+            KitsaSiteNameLocation.state == form.site_state,
+            KitsaSiteNameLocation.zip == form.site_zip_code,
+            KitsaSiteNameLocation.country == form.site_country,
+            KitsaSiteNameLocation.address == form.site_address,
+            KitsaSiteNameLocation.address2 == form.site_address2,
+            KitsaSiteNameLocation.latitude == form.site_latitude,
+            KitsaSiteNameLocation.longitude == form.site_longitude
         )
         existing_location_result = await db.execute(existing_location_stmt)
         existing_location = existing_location_result.scalar_one_or_none()
@@ -102,15 +111,13 @@ async def create_site_handler(
             )
 
         # 2. Create entries in sites.sites
-        profile_id = generate_profile_id(site_request.site_name, site_request.site_city)
+        profile_id = generate_profile_id(form.site_name, form.site_city)
 
         kitsa_site = KitsaSite(
             kitsa_id=KitsaSite.generate_kitsa_id(),
-            phone=site_request.contact_phone,
-            email=site_request.contact_email,
             profile_id=profile_id,
-            created_by=user_id,
-            updated_by=user_id
+            created_by=form.user_id,
+            updated_by=form.user_id
         )
         db.add(kitsa_site)
         await db.flush()
@@ -120,105 +127,32 @@ async def create_site_handler(
         
         site_curation_master = SiteCurationMaster(
             kitsa_id=kitsa_site.kitsa_id,
-            ctgov_name=site_request.site_name,
-            ctgov_city=site_request.site_city,
-            ctgov_state=site_request.site_state,
-            ctgov_zip=site_request.site_zip_code,
-            ctgov_country=site_request.site_country,
-            ctgov_latitude=site_request.site_latitude,
-            ctgov_longitude=site_request.site_longitude,
+            ctgov_name=form.site_name,
+            ctgov_city=form.site_city,
+            ctgov_state=form.site_state,
+            ctgov_zip=form.site_zip_code,
+            ctgov_country=form.site_country,
+            ctgov_latitude=form.site_latitude,
+            ctgov_longitude=form.site_longitude,
             action_type=CurationStatus.CREATED,
             profile_id=profile_id
         )
         db.add(site_curation_master)
         await db.flush()
-        
-        # 4. Create Site Curation Name entry
-        site_name_entry = SiteCurationName(
-            kitsa_id=kitsa_site.kitsa_id,
-            name=site_request.site_name,
-            is_current=True,
-            change_reason="Initial site creation from registration request",
-            status=CurationVerificationStatus.APPROVED
-        )
-        db.add(site_name_entry)
-        
-        # 5. Create Site Curation Location entry
-        site_location_entry = SiteCurationLocation(
-            kitsa_id=kitsa_site.kitsa_id,
-            address=site_request.site_address,
-            address2=site_request.site_address2,
-            city=site_request.site_city,
-            state=site_request.site_state,
-            zip=site_request.site_zip_code,
-            country=site_request.site_country,
-            is_current=True,
-            change_reason="Initial site creation from registration request",
-            status=CurationVerificationStatus.APPROVED
-        )
-        db.add(site_location_entry)
-        
-        # 6. Create Site Curation Coordinates entry (if coordinates provided)
-        if site_request.site_latitude and site_request.site_longitude:
-            site_coordinates_entry = SiteCurationCoordinates(
-                kitsa_id=kitsa_site.kitsa_id,
-                latitude=site_request.site_latitude,
-                longitude=site_request.site_longitude,
-                coordinate_source="registration_request",
-                is_current=True,
-                change_reason="Initial coordinates from registration request",
-                status=CurationVerificationStatus.APPROVED
-            )
-            db.add(site_coordinates_entry)
-        
-        # 7. Create Site Curation Visibility entry
-        site_visibility_entry = SiteCurationVisibility(
-            kitsa_id=kitsa_site.kitsa_id,
-            is_visible=True,
-            is_current=True,
-            change_reason="Initial visibility setting from registration approval",
-            status=CurationVerificationStatus.APPROVED
-        )
-        db.add(site_visibility_entry)
-
-        # 8. Create location entry (if you have Location model)
-        site_location = KitsaSiteNameLocation(
-                site_id=kitsa_site.id,
-                name=site_request.site_name,
-                city=site_request.site_city,
-                state=site_request.site_state,
-                zip=site_request.site_zip_code,
-                country=site_request.site_country,
-                latitude=site_request.site_latitude,
-                longitude=site_request.site_longitude,
-                address=site_request.site_address,
-                address2=site_request.site_address2,
-                created_by=user_id,
-                updated_by=user_id
-            )
-        db.add(site_location)
-        
-        # 9. Update the site registration request status
-        site_request.status = RequestSiteStatus.IN_REVIEW.value
-        site_request.updated_by = user_id
-        site_request.updated_at = datetime.now(timezone.utc)
-        site_request.site_id = kitsa_site.id  # Link the request to the new site
 
         # Commit all changes
         await db.commit()
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Site registration request approved and site created successfully",
+            message="Site created successfully",
             data={
-                "request_id": request_id,
                 "kitsa_id": kitsa_site.kitsa_id,
                 "profile_id": profile_id,
                 "site_id": kitsa_site.id,
-                "site_name": site_request.site_name,
-                "approved_at": str(datetime.now(timezone.utc)),
-                "approved_by": user_id,
-                "site_url": f"/sites/{profile_id}",
+                "site_name": form.site_name,
+                "created_at": str(datetime.now(timezone.utc)),
+                "created_by": form.user_id,
             }
         )
         
@@ -227,15 +161,35 @@ async def create_site_handler(
         raise
     except SQLAlchemyError as dbe:
         await db.rollback()
-        logger.error(f"Database error approving site registration request {request_id}: {str(dbe)}")
+        logger.error(f"Database error creating site: {str(dbe)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Database error occurred while approving site registration request"
+            detail="Database error occurred while creating site"
         )
     except Exception as e:
         await db.rollback()
-        logger.error(f"Unexpected error approving site registration request {request_id}: {str(e)}")
+        logger.error(f"Unexpected error creating site: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred while approving site registration request"
+            detail="An unexpected error occurred while creating site"
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    form = CreateSiteForm(
+        site_name="Memorial Healthcare Research Centers",
+        site_address="123 Medical Drive",
+        site_address2="Suite 200",
+        site_city="Boston",
+        site_state="Massachusetts",
+        site_zip_code="02101",
+        site_country="United States",
+        site_latitude=42.3601,
+        site_longitude=-71.0589,
+        user_id=1
+    )
+    
+    result = test_handler(handler, form, stage='dev')
+    print(result)
