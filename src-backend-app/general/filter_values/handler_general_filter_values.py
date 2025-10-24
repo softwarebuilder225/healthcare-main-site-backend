@@ -19,7 +19,7 @@ from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.apps.app import AppList
 from common.utils.pipelines.templates import get_pipeline_templates
-from common.sqlalchemy_models.apps.app import AppList
+from common.utils.utils_volunteer_query import VolunteerQueryBuilder
 
 
 logger = logging.getLogger(__name__)
@@ -469,6 +469,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
         elif module == 'volunteers_dashboard':
+            query_builder = VolunteerQueryBuilder()
             tags_query = select(
                 func.unnest(MyVolunteers.tags).label('tag')
             ).where(
@@ -529,7 +530,8 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             output = {
                 'tags': sorted(tags),
                 'races': sorted(races),
-                'ethnicities': sorted(ethnicities)
+                'ethnicities': sorted(ethnicities),
+                'tables': query_builder.table_structure,
             }
 
         return StandardResponse(
@@ -554,7 +556,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="kitsa_admin_manage_pipelines",
+        module="volunteers_dashboard",
         text_filter="tes",
         kitsa_admin=False
     )
