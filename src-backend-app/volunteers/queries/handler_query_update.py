@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 class UpdateVolunteerQueryForm(BaseModel):
     """Request parameters for updating a volunteer query"""
-    query_id        : int = Field(..., description="Query ID to update")
+    query_id        : Optional[int]             = Field(None, description="Query ID to update")
 
     query_title     : Optional[str]             = Field(None, min_length=1, max_length=255, description="Title of the query")
     query           : Optional[Dict[str, Any]]  = Field(None, description="Query configuration object")
@@ -113,7 +113,10 @@ async def update_volunteer_query(form: UpdateVolunteerQueryForm, db: DBSession):
     if form.query_display is not None:
         existing_query.query_display = form.query_display
         updated_fields.append('query_display')
-    
+
+    if updated_fields and existing_query.updated_by != form.user_id:
+        existing_query.updated_by = form.user_id
+
     # Commit the changes
     await db.commit()
     await db.refresh(existing_query)
