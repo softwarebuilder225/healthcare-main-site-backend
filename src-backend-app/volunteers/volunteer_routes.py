@@ -15,6 +15,7 @@ from volunteers.queries.handler_query_list      import handler as list_queries_h
 from volunteers.queries.hanlder_query_create    import handler as create_query_handler, CreateVolunteerQueryForm
 from volunteers.queries.handler_query_update    import handler as update_query_handler, UpdateVolunteerQueryForm
 from volunteers.queries.handler_query_delete    import handler as delete_query_handler, DeleteVolunteerQueryForm
+from volunteers.queries.handler_query_run       import handler as execute_query_handler, ExecuteVolunteerQueryForm
 
 
 logger = logging.getLogger(__name__)
@@ -433,6 +434,7 @@ async def update_volunteer_query(
     # Create the form object with the request parameters
     form.user_id = user_context["user_id"]
     form.org_id = user_context["active_org_id"]
+    form.query_id = query_id
 
     return await update_query_handler(form, db)
 
@@ -481,3 +483,115 @@ async def delete_volunteer_query(
     )
     
     return await delete_query_handler(form, db)
+
+
+@volunteers_router.post('/queries/execute', summary='Execute a dynamic volunteer query')
+async def execute_volunteer_query(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: ExecuteVolunteerQueryForm
+):
+    """
+    Execute a dynamic volunteer query and return matching volunteers.
+    
+    **Request Body:**
+    ```json
+        {
+            "query": {
+                "conditions": [
+                    {
+                        "table": "patschema.my_volunteers",
+                        "column": "gender",
+                        "comparator": "=",
+                        "value": "male"
+                    },
+                    {
+                        "table": "patschema.my_volunteers_observation_vs",
+                        "column": "vs_name",
+                        "comparator": "LIKE",
+                        "value": "weight"
+                    },
+                    {
+                        "table": "patschema.my_volunteers_observation_vs",
+                        "column": "vs_result_value",
+                        "comparator": ">",
+                        "value": "200"
+                    }
+                ],
+                "operators": ["AND", "AND"],
+                "left_brackets": [1],
+                "right_brackets": [2]
+            }
+        }
+    ```
+    
+    **Query Structure:**
+    - **conditions**: Array of filter conditions
+      - **table**: Database table to query (e.g., "patschema.my_volunteers")
+      - **column**: Column name to filter on
+      - **comparator**: Comparison operator (=, >, <, >=, <=, LIKE, etc.)
+      - **value**: Value to compare against
+    - **operators**: Array of logical operators (AND/OR) connecting conditions
+    - **left_brackets**: Array of indices where opening parentheses should be placed
+    - **right_brackets**: Array of indices where closing parentheses should be placed
+    
+    **Pagination:**
+    - Page numbers start at 0 (first page)
+    - Default limit is 25, maximum is 100
+    
+    **Returns:**
+    - List of volunteers matching the query criteria
+    - Pagination metadata (total count, current page, etc.)
+    - Same format as the volunteer list endpoint
+    
+    **Example Complex Query:**
+    ```json
+        {
+            "query": {
+                "conditions": [
+                    {"table": "patschema.my_volunteers", "column": "gender", "comparator": "=", "value": "male"},
+                    {"table": "patschema.my_volunteers_observation_vs", "column": "vs_name", "comparator": "LIKE", "value": "weight"},
+                    {"table": "patschema.my_volunteers_observation_vs", "column": "vs_result_value", "comparator": ">", "value": "200"},
+                    {"table": "patschema.my_volunteers_observation_vs", "column": "vs_name", "comparator": "LIKE", "value": "hba1c"},
+                    {"table": "patschema.my_volunteers_observation_vs", "column": "vs_result_value", "comparator": ">", "value": "6.5"}
+                ],
+                "operators": ["AND", "AND", "OR", "AND"],
+                "left_brackets": [1, 3],
+                "right_brackets": [2, 4]
+            }
+        }
+    ```
+    This creates: gender = 'male' AND (weight > 200) OR (hba1c > 6.5)
+    
+    **Example Response:**
+    ```json
+        {
+            "status": "success",
+            "message": "Query executed successfully",
+            "data": {
+                "volunteers": [
+                    {
+                        "id": 123,
+                        "org_id": 1,
+                        "display_name": "John Doe",
+                        "gender": "male",
+                        "age": 45,
+                        ...
+                    }
+                ],
+                "pagination": {
+                    "total_count": 15,
+                    "page": 0,
+                    "limit": 25,
+                    "total_pages": 1
+                }
+            }
+        }
+    ```
+    """
+    
+    # Create the form object with the request parameters
+    form.user_id = user_context["user_id"]
+    form.org_id = user_context["active_org_id"]
+
+    return await execute_query_handler(form, db)

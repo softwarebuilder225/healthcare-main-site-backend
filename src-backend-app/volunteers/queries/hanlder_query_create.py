@@ -87,7 +87,9 @@ async def create_volunteer_query(form: CreateVolunteerQueryForm, db: DBSession):
         org_id=form.org_id,
         query_title=form.query_title,
         query=form.query,
-        query_display=form.query_display
+        query_display=form.query_display,
+        created_by=form.user_id,
+        updated_by=form.user_id
     )
     
     db.add(new_query)
