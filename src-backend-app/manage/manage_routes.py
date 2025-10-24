@@ -23,7 +23,7 @@ from manage.claim_register_requests.register_site.handler_manage_register_site_l
 from manage.claim_register_requests.register_site.handler_manage_register_site_delete   import handler as delete_register_site_handler, DeleteRegisterSiteForm
 from manage.claim_register_requests.register_site.handler_manage_register_site_update   import handler as update_register_site_handler, UpdateRegisterSiteForm
 
-from manage.create_site.handler_create_site                                             import create_site_handler
+from manage.create_site.handler_create_site                                             import handler as create_site_handler, CreateSiteForm
 
 # Request Workflow Handlers
 from manage.claim_register_requests.request_workflow.handler_manage_request_approve     import handler as approve_request_handler, SiteOwnershipApproveForm, RequestType
@@ -292,19 +292,21 @@ async def delete_register_site(
     return await delete_register_site_handler(form, db)
 
 
-@manage_router.post("/register-site/create-site/{request_id}", summary="Create Site from Registration Request")
-async def create_site_from_registration(
-    request_id: int,
-    user_context: CurrentUserContext,
+@manage_router.post("/create-site", summary="Create Site")
+async def create_site(
+    form: CreateSiteForm,
+    user_context: OptionalUserContext,
     db: DBSession
 ) -> StandardResponse:
     """
-    Create a new site based on an existing site registration request.
+    Create a new site in the system.
     
-    - **request_id**: ID of the site registration request to create the site from
-    - **user_id**: ID of the user creating the site
+    - **form**: The create site form data
+    - **user_id**: ID of the user creating site
     """
-    return await create_site_handler(request_id, db, user_context["user_id"])
+    # Set the user_id in the form
+    form.user_id = user_context["user_id"] if user_context else None
+    return await create_site_handler(form, db)
 
 # -----------------------------------------
 # Request Workflow Management
