@@ -140,6 +140,21 @@ async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
         db.add(site_curation_master)
         await db.flush()
 
+        site_location = KitsaSiteNameLocation(
+            site_id=kitsa_site.id,
+            name=form.site_name,
+            city=form.site_city,
+            state=form.site_state,
+            zip=form.site_zip_code,
+            country=form.site_country,
+            latitude=form.site_latitude,
+            longitude=form.site_longitude,
+            address=form.site_address,
+            address2=form.site_address2,
+        )
+        db.add(site_location)
+        await db.flush()
+
         # Commit all changes
         await db.commit()
         
