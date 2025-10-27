@@ -184,7 +184,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('activity_id', sa.BigInteger(), sa.ForeignKey('site_selection.site_selection_activities.id', ondelete="CASCADE"), nullable=False),
 
-        sa.Column('document_type', sa.String(255), nullable=False),
+        sa.Column('document_type', sa.String(255), nullable=True),
         sa.Column('file_name', sa.String(255), nullable=False),
         sa.Column('file_path', sa.String(512), nullable=False),
         sa.Column('file_size', sa.BigInteger()),
