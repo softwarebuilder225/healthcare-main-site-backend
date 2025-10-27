@@ -89,7 +89,7 @@ async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
         StandardResponse with the create site details
     """
     try:
-        # Check if the site request already has record in KitsaSiteNameLocation
+        # 1. Check if the site request already has record in KitsaSiteNameLocation
         existing_location_stmt = select(KitsaSiteNameLocation).where(
             KitsaSiteNameLocation.name == form.site_name,
             KitsaSiteNameLocation.city == form.site_city,
@@ -138,6 +138,22 @@ async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
             profile_id=profile_id
         )
         db.add(site_curation_master)
+        await db.flush()
+
+        # 4. Create Kitsa Site Name Location entry
+        site_location = KitsaSiteNameLocation(
+            site_id=kitsa_site.id,
+            name=form.site_name,
+            city=form.site_city,
+            state=form.site_state,
+            zip=form.site_zip_code,
+            country=form.site_country,
+            latitude=form.site_latitude,
+            longitude=form.site_longitude,
+            address=form.site_address,
+            address2=form.site_address2,
+        )
+        db.add(site_location)
         await db.flush()
 
         # Commit all changes
