@@ -60,16 +60,7 @@ def upgrade() -> None:
 
         sa.Column('trial_title', sa.String(512), nullable=True),
         sa.Column('conditions', sa.ARRAY(sa.String()), nullable=True),
-        sa.Column('background_scientific', sa.Text(), nullable=True),
-        sa.Column('trial_rationale', sa.Text(), nullable=True),
-        sa.Column('trial_constraints', sa.Text(), nullable=True),
-        sa.Column('target_demographic', postgresql.JSONB(), nullable=True),
-        sa.Column('primary_indication', sa.String(255), nullable=True),
-        sa.Column('study_phase', sa.String(50), nullable=True),
-        sa.Column('study_type', sa.String(100), nullable=True),
-        sa.Column('intervention_model', sa.String(100), nullable=True),
-        sa.Column('primary_purpose', sa.String(255), nullable=True),
-        sa.Column('study_design', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('trial_info', sa.Text(), nullable=True),
 
         # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
