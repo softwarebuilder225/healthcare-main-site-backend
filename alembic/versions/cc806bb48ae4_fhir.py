@@ -25,7 +25,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
 
     # Create the fhir schema
-    op.execute('CREATE SCHEMA IF NOT EXISTS fhir')
+
 
     # Create fhir_patient table
    
