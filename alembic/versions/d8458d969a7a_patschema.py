@@ -24,7 +24,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade():
 
-    op.execute('CREATE SCHEMA IF NOT EXISTS patschema')
+
 
     # -------------------------------------
     # Create base My Volunteers tables
