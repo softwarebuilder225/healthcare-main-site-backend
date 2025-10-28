@@ -350,9 +350,6 @@ def upgrade() -> None:
         schema=schema,
     )
 
-    # IE (Inclusion/Exclusion) tables in 'kitsa' schema
-    kitsa_schema = 'kitsa'
-
     create_table_safely(
         'kitsa_ie_source',
         [
@@ -369,16 +366,16 @@ def upgrade() -> None:
             sa.Column('interim_yn', sa.Boolean(), nullable=True),
             sa.Column('status', JSONB, server_default='{}', nullable=True),
             sa.Column('criteria', Text, nullable=True),
-            sa.Column('gender', sa.String(50), nullable=True),
-            sa.Column('minimum_age', sa.String(50), nullable=True),
-            sa.Column('maximum_age', sa.String(50), nullable=True),
-            sa.Column('healthy_volunteers', sa.String(50), nullable=True),
+            sa.Column('gender', sa.String(20), nullable=True),
+            sa.Column('minimum_age', sa.String(20), nullable=True),
+            sa.Column('maximum_age', sa.String(20), nullable=True),
+            sa.Column('healthy_volunteers', sa.String(20), nullable=True),
             sa.Column('population', Text, nullable=True),
             sa.Column('gender_description', Text, nullable=True),
-            sa.Column('gender_based', sa.String(50), nullable=True),
-            sa.Column('adult', sa.String(50), nullable=True),
-            sa.Column('child', sa.String(50), nullable=True),
-            sa.Column('older_adult', sa.String(50), nullable=True),
+            sa.Column('gender_based', sa.String(20), nullable=True),
+            sa.Column('adult', sa.String(20), nullable=True),
+            sa.Column('child', sa.String(20), nullable=True),
+            sa.Column('older_adult', sa.String(20), nullable=True),
             sa.Column('notes', Text, nullable=True),
             sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
 
@@ -389,9 +386,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('trial_id', 'version_id', name='uq_kitsa_ie_source'),
+            sa.UniqueConstraint('trial_id', 'version_id', name='uq_smart_match_ie_source'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
     create_table_safely(
@@ -416,9 +413,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('trial_id', 'version_id', 'criteria_type', 'criteria_id', name='uq_kitsa_ie_split'),
+            sa.UniqueConstraint('trial_id', 'version_id', 'criteria_type', 'criteria_id', name='uq_smart_match_ie_split'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
     create_table_safely(
@@ -440,9 +437,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'trial_id', 'version_id', name='uq_kitsa_ie_query_mapping'),
+            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'trial_id', 'version_id', name='uq_smart_match_ie_query_mapping'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
     create_table_safely(
@@ -462,9 +459,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('query_id', name='uq_kitsa_ie_query_registry'),
+            sa.UniqueConstraint('query_id', name='uq_smart_match_ie_query_registry'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
     create_table_safely(
@@ -486,9 +483,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('trial_id', 'version_id', name='uq_kitsa_ie_interim_global_code'),
+            sa.UniqueConstraint('trial_id', 'version_id', name='uq_smart_match_ie_interim_global_code'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
     create_table_safely(
@@ -512,25 +509,24 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', name='uq_kitsa_ie_interim_local_code'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', name='uq_smart_match_ie_interim_local_code'),
         ],
-        schema=kitsa_schema,
+        schema=schema,
     )
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     schema = 'smart_match'
-    kitsa_schema = 'kitsa'
     
     # drop IE tables in reverse order of creation
-    op.drop_table('kitsa_ie_interim_local_code', schema=kitsa_schema)
-    op.drop_table('kitsa_ie_interim_global_code', schema=kitsa_schema)
-    op.drop_table('kitsa_ie_query_registry', schema=kitsa_schema)
-    op.drop_table('kitsa_ie_query_mapping', schema=kitsa_schema)
-    op.drop_table('kitsa_ie_split', schema=kitsa_schema)
-    op.drop_table('kitsa_ie_source', schema=kitsa_schema)
-    
+    op.drop_table('kitsa_ie_interim_local_code', schema=schema)
+    op.drop_table('kitsa_ie_interim_global_code', schema=schema)
+    op.drop_table('kitsa_ie_query_registry', schema=schema)
+    op.drop_table('kitsa_ie_query_mapping', schema=schema)
+    op.drop_table('kitsa_ie_split', schema=schema)
+    op.drop_table('kitsa_ie_source', schema=schema)
+
     # drop smart_match tables in reverse order of creation to avoid FK constraint issues
     op.drop_table('kitsa_smart_match_trial_volunteer_details', schema=schema)
     op.drop_table('kitsa_smart_match_interim_global_code', schema=schema)
