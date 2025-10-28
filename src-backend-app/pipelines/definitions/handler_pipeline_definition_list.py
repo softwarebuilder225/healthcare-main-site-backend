@@ -7,10 +7,7 @@ from sqlalchemy.orm import selectinload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaStageParameterAssociation,
-    KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter,
-)
+from common.sqlalchemy_models.operations.pipelines import KitsaOperationsPipelineDefinition, KitsaPipelineParameter, PipelineRunStatus
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +34,12 @@ async def handler(
     # Updated eager loading to include direct parameters relationship
     query = select(KitsaOperationsPipelineDefinition).options(
         selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
+        selectinload(KitsaOperationsPipelineDefinition.pipeline_runs),
         selectinload(KitsaOperationsPipelineDefinition.recurring_runs),
         selectinload(KitsaOperationsPipelineDefinition.parameters)
-        .selectinload(KitsaPipelineParameter.associations)
+            .selectinload(KitsaPipelineParameter.associations)
     )
+
 
     if keyword:
         query = query.where(or_(
@@ -82,6 +81,12 @@ async def handler(
 
         # Build parameters list with their stage associations
         parameters_list = []
+        complete_runs = [item for item in pipe.pipeline_runs if item.status == PipelineRunStatus.COMPLETED and item.run_config and item.run_config.get('resource_config')]
+
+        if complete_runs:
+            resource_config = sorted(complete_runs, key=lambda x: x.completed_at, reverse=True)[0].run_config.get('resource_config')
+        else:
+            resource_config = None
         
         for param in all_pipeline_parameters:
             # Find which stages this parameter is associated with
@@ -130,6 +135,7 @@ async def handler(
                 'tags': stage.tags,
                 'notes': stage.notes,
             } for stage in pipe.stage_definitions],
+            "latest_successful_run_resource_config": resource_config,
             "parameters": parameters_list  # ALL parameters: pipeline-level + stage-level
         })
 
