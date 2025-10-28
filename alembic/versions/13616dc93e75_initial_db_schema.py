@@ -23,10 +23,14 @@ def upgrade() -> None:
     op.execute('CREATE SCHEMA IF NOT EXISTS users')
     op.execute('CREATE SCHEMA IF NOT EXISTS ctgov')
     op.execute('CREATE SCHEMA IF NOT EXISTS pipelines')
+    op.execute("CREATE SCHEMA IF NOT EXISTS map_layers")
+    op.execute('CREATE SCHEMA IF NOT EXISTS sites')
 
     op.execute('CREATE EXTENSION IF NOT EXISTS postgis')
     op.execute('CREATE EXTENSION IF NOT EXISTS vector')
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+
+    op.execute('CREATE SCHEMA IF NOT EXISTS my_trials')
 
 
 def downgrade() -> None:

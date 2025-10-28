@@ -22,10 +22,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    
     """Upgrade schema."""
-
+    
     # Define enum object for use in table columns
-    my_trials_status = ENUM('draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived', name='mytrialsstatus', schema='kitsa', create_type=False)
+    my_trials_status = ENUM('draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived', name='mytrialsstatus', schema='my_trials', create_type=False)
     
     # Create my_trials main table
     create_table_safely('my_trials',
@@ -47,9 +48,9 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('my_trials_uq_id', name='uq_kitsa_my_trials'),
+        sa.UniqueConstraint('my_trials_uq_id', name='uq_my_trials_my_trials'),
     ],
-        schema='kitsa'
+        schema='my_trials'
     )
     
     # Create my_trials_trial_info table
@@ -69,10 +70,10 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['my_trials_id'], ['kitsa.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['my_trials_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('my_trials_id', name='uq_my_trials_trial_info'),
     ],
-        schema='kitsa'
+        schema='my_trials'
     )
     
     # Create my_trials_documents table
@@ -99,10 +100,10 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['my_trials_id'], ['kitsa.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['my_trials_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('my_trials_id', 'file_name', name='uq_my_trials_document'),
     ],
-        schema='kitsa'
+        schema='my_trials'
     )
     
     # Create my_trials_team_members table
@@ -123,11 +124,11 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['my_trials_id'], ['kitsa.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['my_trials_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('my_trials_id', 'user_id', name='uq_my_trials_team_member'),
     ],
-        schema='kitsa'
+        schema='my_trials'
     )
 
 
@@ -135,7 +136,7 @@ def downgrade() -> None:
     """Downgrade schema."""
 
     # Drop tables in reverse order
-    op.drop_table('my_trials_team_members', schema='kitsa')
-    op.drop_table('my_trials_documents', schema='kitsa')
-    op.drop_table('my_trials_trial_info', schema='kitsa')
-    op.drop_table('my_trials', schema='kitsa')
+    op.drop_table('my_trials_team_members', schema='my_trials')
+    op.drop_table('my_trials_documents', schema='my_trials')
+    op.drop_table('my_trials_trial_info', schema='my_trials')
+    op.drop_table('my_trials', schema='my_trials')
