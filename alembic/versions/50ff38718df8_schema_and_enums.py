@@ -21,10 +21,6 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
 
-    op.execute('CREATE SCHEMA IF NOT EXISTS sites')
-    op.execute("CREATE SCHEMA IF NOT EXISTS map_layers")
-
-
     # -----------------
     # User ENUMS 
     # -----------------
@@ -112,12 +108,12 @@ def upgrade() -> None:
     # ------------------
     # MyTrials ENUMs
     # ------------------
-    create_enum_if_not_exists('mytrialsstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='kitsa')
+    create_enum_if_not_exists('mytrialsstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='my_trials')
 
 def downgrade() -> None:
     
     # MyTrials enums
-    op.execute('DROP TYPE IF EXISTS kitsa.mytrialsstatus')
+    op.execute('DROP TYPE IF EXISTS my_trials.mytrialsstatus')
 
     # pipeline enums
     op.execute("DROP TYPE IF EXISTS pipelines.pipelinestagestatus")
