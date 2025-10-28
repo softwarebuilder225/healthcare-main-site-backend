@@ -75,6 +75,8 @@ async def handler(login_data: LoginRequest, db: DBSession):
             ip_address=login_data.ip_address,
             user_agent=login_data.user_agent
         )
+
+        settings = get_settings()
         
         response = JSONResponse(
             {
@@ -87,12 +89,15 @@ async def handler(login_data: LoginRequest, db: DBSession):
                     "id": user.id,
                     "email": user.email,
                     "name": user.name,
-                    "is_email_verified": user.is_email_verified
+                    "is_email_verified": user.is_email_verified,
+                    "image": (
+                        settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                        if user.profile_photo_thumbnail_url else None
+                    )
                 },
                 "device_fingerprint": device_fingerprint
             }
         )
-        settings = get_settings()
         
         # Set access token cookie
         response.set_cookie(
