@@ -6,11 +6,12 @@ Create Date: 2025-10-27 17:30:59.188508
 
 """
 from typing import Sequence, Union
-from common.utils.utils_alembic import create_table_safely
+from common.utils.utils_alembic import create_table_safely, create_enum_if_not_exists
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import Text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ENUM
 
 # revision identifiers, used by Alembic.
 revision: str = '57574e5a2b9b'
@@ -22,6 +23,70 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     # schema name used by the SQLAlchemy models
     schema = 'smart_match'
+
+    # -----------------
+    # Smart Match ENUMS
+    # -----------------
+    
+    PreScreeningStatus = ENUM(
+        'draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived',
+        name='prescreeningstatus',
+        schema='smart_match',
+        create_type=False
+    )
+
+    create_table_safely(
+        'my_pre_screening',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('pre_screening_uq_id', sa.String(16), nullable=False, unique=True),
+            sa.Column('org_id', sa.BigInteger(), nullable=False),
+            sa.Column('trial_id', sa.String(255), nullable=False),
+            sa.Column('protocol_version_name', sa.String(100), nullable=False),
+            sa.Column('status',     PreScreeningStatus, server_default='draft', nullable=False),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('pre_screening_uq_id', name='uq_my_pre_screening_uq_id'),
+        ],
+        schema=schema,
+    )
+
+    create_table_safely(
+        'pre_screening_trial_info',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('trial_title', sa.String(512), nullable=True),
+            sa.Column('conditions', sa.ARRAY(sa.String), nullable=True),
+            sa.Column('background_scientific', Text, nullable=True),
+            sa.Column('trial_rationale', Text, nullable=True),
+            sa.Column('trial_constraints', Text, nullable=True),
+            sa.Column('target_demographic', JSONB, server_default='{}', nullable=True),
+            sa.Column('sponsors', sa.ARRAY(sa.String(100)), server_default='{}', nullable=True),
+            sa.Column('primary_indication', sa.String(255), nullable=True),
+            sa.Column('study_phase', sa.String(50), nullable=True),
+            sa.Column('study_type', sa.String(100), nullable=True),
+            sa.Column('intervention_model', sa.String(100), nullable=True),
+            sa.Column('primary_purpose', sa.String(255), nullable=True),
+            sa.Column('study_design', JSONB, server_default='{}', nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('trial_id', name='uq_pre_screening_trial_info'),
+        ],
+        schema=schema,
+    )
 
 
     create_table_safely(
@@ -518,6 +583,10 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Downgrade schema."""
     schema = 'smart_match'
+
+    # drop pre-screening tables first
+    op.drop_table('pre_screening_trial_info', schema=schema)
+    op.drop_table('my_pre_screening', schema=schema)
     
     # drop IE tables in reverse order of creation
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
