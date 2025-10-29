@@ -245,6 +245,9 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
             user_agent=request_data.user_agent
         )
         
+        # Get settings for URL generation
+        settings = get_settings()
+        
         # Create response with cookies
         response_data = {
             "status": "success",
@@ -259,7 +262,10 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                     "id": user.id,
                     "email": user.email,
                     "name": user.name,
-                    "image": user.image,
+                    "image": (
+                        settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
+                        if user.profile_photo_thumbnail_url else user.image
+                    ),
                     "is_email_verified": user.is_email_verified,
                 },
                 "is_new_user": is_new_user,
