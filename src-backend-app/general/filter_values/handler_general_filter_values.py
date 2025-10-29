@@ -18,7 +18,7 @@ from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.apps.app import AppList
-from common.pipelines.templates import get_pipeline_templates
+from common.utils.pipelines.templates import get_pipeline_templates
 from common.utils.utils_volunteer_query import VolunteerQueryBuilder
 
 
