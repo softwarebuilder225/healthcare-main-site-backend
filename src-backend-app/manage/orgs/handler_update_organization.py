@@ -69,6 +69,7 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
     Only organization admins, Kitsa admins, or Kitsa superadmins can update an organization.
     """
     try:
+        settings = get_settings()
         user_id     = org_data.user_id
         org_uq_id   = org_data.org_uq_id
 
@@ -186,7 +187,10 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 "org_type": updated_org.org_type.value,
                 "description": updated_org.description,
                 "website": updated_org.website,
-                "logo_url": updated_org.logo_url,
+                "logo_url": (
+                    settings.s3_key_to_datastore_url(updated_org.profile_photo_thumbnail_url)
+                    if updated_org.profile_photo_thumbnail_url else updated_org.logo_url
+                ),
                 "address": {
                     "address1": updated_org.address1,
                     "address2": updated_org.address2,

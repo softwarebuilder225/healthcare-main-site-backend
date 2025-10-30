@@ -13,6 +13,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
 from common.auth.jwt_utils import create_token_pair, set_auth_cookies
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
     User can only set active organization to one they are a member of.
     """
     try:
+        settings = get_settings()
         # Extract session information from form data
         device_fingerprint = data.device_fingerprint
         ip_address = data.ip_address
@@ -200,7 +202,10 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     "org_type": org.org_type.value,
                     "description": org.description,
                     "website": org.website,
-                    "logo_url": org.logo_url,
+                    "logo_url": (
+                        settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
+                        if getattr(org, 'profile_photo_thumbnail_url', None) else org.logo_url
+                    ),
                     "address": {
                         "address1": org.address1,
                         "address2": org.address2,
