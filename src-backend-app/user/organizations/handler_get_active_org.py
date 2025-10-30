@@ -8,6 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -17,6 +18,7 @@ async def handler(user_id: int, db: DBSession):
     Get a user's active organization.
     """
     try:
+        settings = get_settings()
         # Check if user exists
         user_query = select(User).where(User.id == user_id)
         user_result = await db.execute(user_query)
@@ -37,6 +39,9 @@ async def handler(user_id: int, db: DBSession):
             Organization.description,
             Organization.website,
             Organization.logo_url,
+            Organization.profile_photo_original_url,
+            Organization.profile_photo_thumbnail_url,
+            Organization.profile_photo_medium_url,
             Organization.address1,
             Organization.address2,
             Organization.city,
@@ -91,7 +96,10 @@ async def handler(user_id: int, db: DBSession):
                     "org_uq_id": active_org.org_uq_id,
                     "description": active_org.description,
                     "website": active_org.website,
-                    "logo_url": active_org.logo_url,
+                    "logo_url": (
+                        settings.s3_key_to_datastore_url(active_org.profile_photo_thumbnail_url)
+                        if active_org.profile_photo_thumbnail_url else None
+                    ),
                      "address": {
                         "address1": active_org.address1,
                         "address2": active_org.address2,

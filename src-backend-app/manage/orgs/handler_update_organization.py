@@ -1,5 +1,5 @@
 import logging
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, UploadFile
 from pydantic import BaseModel, Field
 from typing import Optional, Dict, Any
 from sqlalchemy.future import select
@@ -11,6 +11,11 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from common.utils.utils_photos import (
+    validate_image_file, process_image, upload_photo_to_s3,
+    generate_random_key
+)
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -22,6 +27,7 @@ class UpdateOrgForm(BaseModel):
     description : Optional[str] = Field(None, description="Organization description")
     website     : Optional[str] = Field(None, description="Organization website URL")
     logo_url    : Optional[str] = Field(None, description="URL to organization logo")
+    profile_photo: Optional[UploadFile] = Field(None, description="Organization profile photo")
 
     # Address fields
     address1    : Optional[str] = Field(None, description="Address line 1")
@@ -103,6 +109,49 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                           'email']
             if getattr(org_data, field) is not None
         }
+
+        # Process profile photo if provided
+        if org_data.profile_photo is not None:
+            try:
+                validate_image_file(org_data.profile_photo)
+                file_data = await org_data.profile_photo.read()
+
+                random_key = generate_random_key()
+                settings = get_settings()
+
+                image_variants = [
+                    ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
+                    ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
+                    ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
+                ]
+
+                photo_urls: Dict[str, str] = {}
+                for variant_name, size, quality in image_variants:
+                    processed_data = process_image(file_data, size, quality=quality)
+                    cloudfront_path = f"authenticated/org_profile/{org.org_uq_id}/{random_key}/profile_{variant_name}.webp"
+                    s3_key = settings.get_authenticated_s3_key(f"org_profile/{org.org_uq_id}/{random_key}/profile_{variant_name}.webp")
+
+                    if not upload_photo_to_s3(processed_data, s3_key):
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail=f"Failed to upload {variant_name} image"
+                        )
+
+                    photo_urls[variant_name] = cloudfront_path
+                    logger.info(f"Uploaded org photo {variant_name} for {org.org_uq_id}: {cloudfront_path}")
+
+                # Merge photo URL updates into update_data
+                update_data.update({
+                    'profile_photo_original_url': photo_urls.get('original'),
+                    'profile_photo_thumbnail_url': photo_urls.get('thumbnail'),
+                    'profile_photo_medium_url': photo_urls.get('medium'),
+                })
+            except Exception as photo_error:
+                logger.error(f"Error processing org profile photo: {str(photo_error)}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Error processing profile photo: {str(photo_error)}"
+                )
         
         # If there's nothing to update, return early
         if not update_data:
