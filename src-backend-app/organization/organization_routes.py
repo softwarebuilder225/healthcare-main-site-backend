@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Form, UploadFile, File
 from typing import Annotated, List, Optional
 
 from common.db.dependencies import DBSession
@@ -34,10 +34,22 @@ org_router = APIRouter()
 @org_router.put("/update_org")
 async def update_organization(
     user_context: OrgAdminContext,  # Requires org admin permissions
-    org_data: UpdateOrgForm,
-    db: DBSession
+    db: DBSession,
+    name: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    website: Optional[str] = Form(None),
+    logo_url: Optional[str] = Form(None),
+    address1: Optional[str] = Form(None),
+    address2: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    postal_code: Optional[str] = Form(None),
+    country: Optional[str] = Form(None),
+    phone: Optional[str] = Form(None),
+    email: Optional[str] = Form(None),
+    profile_photo: UploadFile | None = File(None),
 ):
-    """Update the current active organization - requires Admin or higher in the organization"""
+    """Update the current active organization - accepts multipart form-data with optional profile photo."""
     user_id = user_context["user_id"]
     active_org_id = user_context["active_org_id"]
     
@@ -46,10 +58,25 @@ async def update_organization(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No active organization found. Please set an active organization first."
         )
-    
-    org_data.org_id = active_org_id
-    org_data.user_id = user_id
-    return await update_org_handler(org_data, db)
+
+    form = UpdateOrgForm(
+        user_id=user_id,
+        org_id=active_org_id,
+        name=name,
+        description=description,
+        website=website,
+        logo_url=logo_url,
+        address1=address1,
+        address2=address2,
+        city=city,
+        state=state,
+        postal_code=postal_code,
+        country=country,
+        phone=phone,
+        email=email,
+        profile_photo=profile_photo,
+    )
+    return await update_org_handler(form, db)
 
 # -----------------------------------------
 # Organization User Management
