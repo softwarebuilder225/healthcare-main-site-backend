@@ -1,6 +1,6 @@
 import logging
 import uuid
-from fastapi import HTTPException, status
+from fastapi import HTTPException, status, UploadFile
 from pydantic import BaseModel, Field
 from typing import Optional
 from sqlalchemy.future import select
@@ -11,6 +11,11 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from common.utils.utils_photos import (
+    validate_image_file, process_image, upload_photo_to_s3,
+    delete_s3_objects, generate_random_key
+)
+from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -26,6 +31,7 @@ class CreateOrgForm(BaseModel):
     description : Optional[str] = Field(None, description="Organization description")
     website     : Optional[str] = Field(None, description="Organization website URL")
     logo_url    : Optional[str] = Field(None, description="URL to organization logo")
+    profile_photo: Optional[UploadFile] = Field(None, description="Organization profile photo")
     
     # Address fields
     address1    : Optional[str] = Field(None, description="Address line 1")
@@ -116,6 +122,55 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
                 detail="Cannot create Kitsa organization. Kitsa organizations are system-managed."
             )
         
+        # Process profile photo if provided
+        profile_photo_urls = {}
+        if org_data.profile_photo:
+            try:
+                # Validate file
+                validate_image_file(org_data.profile_photo)
+                
+                # Read file data
+                file_data = await org_data.profile_photo.read()
+                
+                # Generate unique filename base
+                random_key = generate_random_key()
+                
+                # Get settings
+                settings = get_settings()
+                
+                # Process and upload images
+                image_variants = [
+                    ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
+                    ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
+                    ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
+                ]
+                
+                for variant_name, size, quality in image_variants:
+                    # Process image
+                    processed_data = process_image(file_data, size, quality=quality)
+                    
+                    # Generate S3 key and CloudFront path
+                    cloudfront_path = f"authenticated/org_profile/{org_uq_id}/{random_key}/profile_{variant_name}.webp"
+                    s3_key = settings.get_authenticated_s3_key(f"org_profile/{org_uq_id}/{random_key}/profile_{variant_name}.webp")
+                    
+                    # Upload to S3
+                    if not upload_photo_to_s3(processed_data, s3_key):
+                        raise HTTPException(
+                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            detail=f"Failed to upload {variant_name} image"
+                        )
+                    
+                    # Store CloudFront path
+                    profile_photo_urls[variant_name] = cloudfront_path
+                    logger.info(f"Uploaded {variant_name} image for org {org_uq_id} with key: {cloudfront_path}")
+                    
+            except Exception as photo_error:
+                logger.error(f"Error processing profile photo: {str(photo_error)}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Error processing profile photo: {str(photo_error)}"
+                )
+        
         # Create new organization
         print("Creating new organization...")
         new_org = Organization(
@@ -132,7 +187,11 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             postal_code =org_data.postal_code,
             country     =org_data.country,
             phone       =org_data.phone,
-            email       =org_data.email
+            email       =org_data.email,
+            # Add profile photo URLs if they exist
+            profile_photo_original_url=profile_photo_urls.get("original"),
+            profile_photo_thumbnail_url=profile_photo_urls.get("thumbnail"),
+            profile_photo_medium_url=profile_photo_urls.get("medium")
         )
         
         db.add(new_org)
