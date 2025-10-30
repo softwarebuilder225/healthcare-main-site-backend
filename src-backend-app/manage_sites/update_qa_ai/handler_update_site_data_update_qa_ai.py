@@ -539,7 +539,7 @@ if __name__ == "__main__":
     # Test the AI extraction
     request = ExtractSiteQAFromTrialsForm(
         user_id=1,
-        site_id=72800,
+        site_id=1700,
         max_trials=20,
         target_fields=[
             "phase_capabilities",
@@ -550,5 +550,5 @@ if __name__ == "__main__":
         ]
     )
     
-    result = test_handler(handler, request, stage='prd')
+    result = test_handler(handler, request, stage='dev')
     print(result)
