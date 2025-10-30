@@ -294,7 +294,7 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         raise
 
 
-async def sync_media_info(session, site_data: KitsaSite, place_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+async def sync_media_info(session, site_data: KitsaSite, data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Sync media (photos) information to SiteMedia table using mapping configuration.
     
@@ -425,18 +425,27 @@ async def sync_media_info(session, site_data: KitsaSite, place_id: str, data: Di
             ### Map URL (required field) ###
             url = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('url', []))
             if url:
-                # get the image from url and verify it's valid
+                # Download the image from URL
                 response = requests.get(url)
                 response.raise_for_status()  # Raise an error if the request failed
-
-                # Load the image into PIL
-                image = Image.open(BytesIO(response.content))
-
-                # Validate file
-                validate_image_file(image)
                 
-                # Read file data
-                file_data = await image.read()
+                # Get image data
+                file_data = response.content
+                
+                # Validate file size
+                if len(file_data) > settings.PROFILE_MAX_FILE_SIZE:
+                    logger.warning(f"Skipping photo at index {idx} - file too large ({len(file_data)} bytes)")
+                    continue
+                
+                # Validate it's a valid image by trying to open with PIL
+                try:
+                    image = Image.open(BytesIO(file_data))
+                    image.verify()  # Verify it's a valid image
+                    # Re-open since verify() closes the file
+                    image = Image.open(BytesIO(file_data))
+                except Exception as e:
+                    logger.warning(f"Skipping photo at index {idx} - invalid image: {e}")
+                    continue
             
                 # Generate unique filename base (temp variable, not stored in metadata)
                 upload_key = generate_random_key()
@@ -604,7 +613,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
         
         if form.sync_media:
             try:
-                results['media'] = await sync_media_info(db, site.id, place_id, parsed_data)
+                results['media'] = await sync_media_info(db, site, parsed_data)
             except Exception as e:
                 logger.error(f"Failed to sync media info: {e}")
                 results['media'] = {"success": False, "error": str(e)}
