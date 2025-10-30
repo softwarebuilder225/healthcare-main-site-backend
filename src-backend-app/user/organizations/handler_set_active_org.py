@@ -14,6 +14,7 @@ from common.sqlalchemy_models.user.org import Organization, OrganizationMember, 
 from common.sqlalchemy_models.user.user import User
 from common.auth.jwt_utils import create_token_pair, set_auth_cookies
 from common.utils.config_settings import get_settings
+from common.utils.util_user_permissions import check_kitsa_admin_status
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -147,37 +148,65 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         )
         membership_result = await db.execute(membership_query)
         membership = membership_result.scalars().first()
-        
+
+        # If not a member, allow Kitsa admin/superadmin to switch to any org
+        is_admin_override = False
+        admin_role_for_override = None
         if not membership:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"You are not a member of the organization with ID {org_id}"
+            is_admin, is_superadmin = await check_kitsa_admin_status(user_id, db)
+            if not (is_admin or is_superadmin):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"You are not a member of the organization with ID {org_id}"
+                )
+            # Allow override
+            is_admin_override = True
+
+            # Create membership as ADMIN by default and mark active for kitsa admin/superadmin.
+            # Need Rohit's Review on this.
+            
+            membership = OrganizationMember(
+                org_id=org_id,
+                user_id=user_id,
+                role=OrganizationRoleType.ADMIN,
+                is_active=True
             )
+            db.add(membership)
+            admin_role_for_override = "admin"
         
-        # Reset is_active flag for all user's organization memberships
+        # Reset is_active for all memberships and ensure target is active
         reset_query = update(OrganizationMember).where(
             OrganizationMember.user_id == user_id
         ).values(is_active=False)
-        
         await db.execute(reset_query)
         
-        # Set the new active organization
-        set_active_query = update(OrganizationMember).where(
-            and_(
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.org_id == org_id
-            )
-        ).values(is_active=True)
-        
-        await db.execute(set_active_query)
+        # Set the new active organization (only if user has a membership)
+        if membership:
+            set_active_query = update(OrganizationMember).where(
+                and_(
+                    OrganizationMember.user_id == user_id,
+                    OrganizationMember.org_id == org_id
+                )
+            ).values(is_active=True)
+            await db.execute(set_active_query)
         await db.commit()
 
         # Create new tokens with updated org context
-        # Let create_token_pair fetch the org data automatically to ensure all fields are included
-        token_data = {
-            "sub": str(user_id),
-            "email": user.email
-        }
+        if is_admin_override:
+            token_data = {
+                "sub": str(user_id),
+                "email": user.email,
+                "active_org_id": org_id,
+                "role": admin_role_for_override,
+                "org_type": org.org_type.value,
+                "apps": []
+            }
+        else:
+            # Let create_token_pair fetch the org data automatically for regular membership
+            token_data = {
+                "sub": str(user_id),
+                "email": user.email
+            }
         
         new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
@@ -187,8 +216,8 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             user_agent=user_agent
         )
         
-        # Get user's role in the organization for the response
-        role = membership.role
+        # Determine role for the response
+        role_value = admin_role_for_override if is_admin_override else membership.role.value
         
         response = JSONResponse(
                 content=StandardResponse(
@@ -218,7 +247,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                         "phone": org.phone,
                         "email": org.email
                     },
-                    "role": role.value,
+                    "role": role_value,
                     # Return new token so frontend can update it immediately
                     "access_token": new_access_token,
                     "refresh_token": refresh_token,
