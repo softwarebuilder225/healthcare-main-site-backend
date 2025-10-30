@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, Depends, Path
+from fastapi import APIRouter, Query, Depends, Path, Form, UploadFile, File
 from typing import Dict, Any, List, Optional, Annotated
 
 
@@ -590,13 +590,47 @@ async def delete_question(
 # -----------------------------------------
 @manage_router.post("/make_org")
 async def create_organization(
-    org_data: CreateOrgForm, 
     user_context: KitsaAdminContext,  # Kitsa admin only
-    db: DBSession
+    db: DBSession,
+    name: str = Form(...),
+    org_type: str = Form(...),
+    org_uq_id: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    website: Optional[str] = Form(None),
+    logo_url: Optional[str] = Form(None),
+    address1: Optional[str] = Form(None),
+    address2: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    postal_code: Optional[str] = Form(None),
+    country: Optional[str] = Form(None),
+    phone: Optional[str] = Form(None),
+    email: Optional[str] = Form(None),
+    profile_photo: UploadFile | None = File(None),
 ):
-    """Create a new organization - requires Kitsa Admin or higher"""
-    org_data.user_id = user_context["user_id"]
-    return await create_org_handler(org_data, db)
+    """Create a new organization - requires Kitsa Admin or higher.
+
+    Accepts multipart/form-data so binary profile photos can be uploaded.
+    """
+    form = CreateOrgForm(
+        user_id=user_context["user_id"],
+        name=name,
+        org_type=org_type,
+        org_uq_id=org_uq_id,
+        description=description,
+        website=website,
+        logo_url=logo_url,
+        address1=address1,
+        address2=address2,
+        city=city,
+        state=state,
+        postal_code=postal_code,
+        country=country,
+        phone=phone,
+        email=email,
+        profile_photo=profile_photo,
+    )
+    return await create_org_handler(form, db)
 
 
 @manage_router.get("/get_orgs")
@@ -640,12 +674,42 @@ async def get_organizations(
 async def update_organization(
     user_context: KitsaAdminContext,  # Kitsa admin only 
     org_uq_id: str,
-    org_data: UpdateOrgForm,
-    db: DBSession
+    db: DBSession,
+    name: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
+    website: Optional[str] = Form(None),
+    logo_url: Optional[str] = Form(None),
+    address1: Optional[str] = Form(None),
+    address2: Optional[str] = Form(None),
+    city: Optional[str] = Form(None),
+    state: Optional[str] = Form(None),
+    postal_code: Optional[str] = Form(None),
+    country: Optional[str] = Form(None),
+    phone: Optional[str] = Form(None),
+    email: Optional[str] = Form(None),
+    profile_photo: UploadFile | None = File(None),
 ):
-    """Update an organization - REQUIRES KITSA ADMIN PRIVILEGES"""
-    org_data.org_uq_id = org_uq_id
-    org_data.user_id = user_context["user_id"]
+    """Update an organization - REQUIRES KITSA ADMIN PRIVILEGES.
+
+    Accepts multipart/form-data to optionally update the profile photo.
+    """
+    org_data = UpdateOrgForm(
+        user_id=user_context["user_id"],
+        org_uq_id=org_uq_id,
+        name=name,
+        description=description,
+        website=website,
+        logo_url=logo_url,
+        address1=address1,
+        address2=address2,
+        city=city,
+        state=state,
+        postal_code=postal_code,
+        country=country,
+        phone=phone,
+        email=email,
+        profile_photo=profile_photo,
+    )
     return await update_org_handler(org_data, db)
 
 
