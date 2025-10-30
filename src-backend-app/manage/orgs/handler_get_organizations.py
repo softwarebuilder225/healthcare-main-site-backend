@@ -11,6 +11,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
 from common.sqlalchemy_models.user.user import User
 from common.utils.pagination import get_pagination_dict
+from common.utils.config_settings import get_settings
 
 
 
@@ -52,6 +53,7 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
     # Build the base query
     query = select(Organization)
     user_id = form.user_id
+    settings = get_settings()
     
     # Apply filters if provided
     if form.org_id:
@@ -91,7 +93,10 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
             "org_type": org.org_type.value,
             "description": org.description,
             "website": org.website,
-            "logo_url": org.logo_url,
+            "logo_url": (
+                settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
+                if org.profile_photo_thumbnail_url else None
+            ),
             "address": {
                 "address1": org.address1,
                 "address2": org.address2,
