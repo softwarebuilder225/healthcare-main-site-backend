@@ -58,6 +58,31 @@ def upgrade() -> None:
     )
 
     create_table_safely(
+        'pre_screening_eligibilities_weight',
+        [
+            sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
+            sa.Column('org_id', sa.Integer(), nullable=False),
+            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('version_id', sa.Integer(), nullable=False),
+            sa.Column('criteria_type', sa.String(50), nullable=False),
+            sa.Column('criteria_id', sa.Integer(), nullable=False),
+            sa.Column('criteria_text', sa.Text(), nullable=True),
+            sa.Column('criteria_weight', sa.Float(), nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'criteria_type', 'criteria_id', name='uq_pre_screening_eligibilities_weight'),
+        ],
+        schema=schema,
+    )
+
+    create_table_safely(
         'pre_screening_trial_info',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
@@ -603,6 +628,7 @@ def downgrade() -> None:
     # drop pre-screening tables first
     op.drop_table('pre_screening_trial_info', schema=schema)
     op.drop_table('my_pre_screening', schema=schema)
+    op.drop_table('pre_screening_eligibilities_weight', schema=schema)
     
     # drop IE tables in reverse order of creation
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
