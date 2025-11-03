@@ -26,6 +26,10 @@ def upgrade() -> None:
     op.execute("CREATE SCHEMA IF NOT EXISTS map_layers")
     op.execute('CREATE SCHEMA IF NOT EXISTS sites')
 
+    op.execute('CREATE SCHEMA IF NOT EXISTS smart_match')
+    op.execute('CREATE SCHEMA IF NOT EXISTS fhir')  
+    op.execute('CREATE SCHEMA IF NOT EXISTS patschema')
+    
     op.execute('CREATE EXTENSION IF NOT EXISTS postgis')
     op.execute('CREATE EXTENSION IF NOT EXISTS vector')
     op.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
