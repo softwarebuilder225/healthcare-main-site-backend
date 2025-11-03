@@ -3,7 +3,7 @@ from typing import List
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.future import select
-from sqlalchemy import and_, update
+from sqlalchemy import and_, update, asc
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
@@ -72,6 +72,12 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         # Get the media_order (photo slot 1-10) from the database record
         media_order = photo.media_order
         
+        # Check if this is the primary photo (need to auto-promote another if so)
+        was_primary = photo.is_primary or False
+        
+        # Store photo ID before deletion (for query exclusion)
+        deleted_photo_id = photo.id
+        
         # Find all S3 objects for this photo slot (media_order)
         site_profile_prefix = get_site_profile_prefix(site.kitsa_id)
         all_site_objects = list_profile_objects(site_profile_prefix)
@@ -95,6 +101,49 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         
         # Delete photo record from database
         await db.delete(photo)
+        
+        # If this was the primary photo, auto-promote the first remaining photo
+        new_primary_photo_id = None
+        if was_primary:
+            # Find remaining photos ordered by media_order (exclude the one being deleted)
+            remaining_photos_query = select(SiteMedia).where(
+                and_(
+                    SiteMedia.site_id == site.id,
+                    SiteMedia.media_type == MediaType.PHOTO,
+                    SiteMedia.id != deleted_photo_id  # Exclude the photo we're deleting
+                )
+            ).order_by(asc(SiteMedia.media_order))
+            
+            remaining_photos_result = await db.execute(remaining_photos_query)
+            remaining_photos = remaining_photos_result.scalars().all()
+            
+            if remaining_photos:
+                # First, unset any existing primaries (defensive: handles edge case of multiple primaries)
+                await db.execute(
+                    update(SiteMedia)
+                    .where(
+                        and_(
+                            SiteMedia.site_id == site.id,
+                            SiteMedia.media_type == MediaType.PHOTO,
+                            SiteMedia.id != deleted_photo_id,
+                            SiteMedia.is_primary == True
+                        )
+                    )
+                    .values(is_primary=False)
+                )
+                
+                # Then promote the first remaining photo to primary
+                new_primary = remaining_photos[0]
+                await db.execute(
+                    update(SiteMedia)
+                    .where(SiteMedia.id == new_primary.id)
+                    .values(is_primary=True)
+                )
+                new_primary_photo_id = new_primary.media_order
+                logger.info(f"Auto-promoted photo {new_primary_photo_id} (media_order {new_primary_photo_id}) to primary after deleting primary photo {photo_id}")
+            else:
+                logger.info(f"Deleted primary photo {photo_id}, but no remaining photos to promote")
+        
         await db.commit()
         logger.info(f"Successfully deleted photo {photo_id} from database for site {profile_id}")
         
@@ -123,6 +172,8 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
                 "site_id": site.id,
                 "photo_id": photo_id,
                 "media_order": media_order,
+                "was_primary": was_primary,
+                "new_primary_photo_id": new_primary_photo_id,
                 "database_deleted": True,
                 "s3_objects_found": len(objects_to_delete),
                 "s3_deletion_success": s3_deletion_success,
