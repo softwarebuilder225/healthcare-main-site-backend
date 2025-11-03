@@ -22,6 +22,7 @@ from common.auth.auth_service   import (
 )
 from common.auth.jwt_utils import set_auth_cookies
 from common.utils.config_settings import get_settings
+from common.utils.util_user_permissions import check_kitsa_admin_status
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -247,7 +248,9 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
         
         # Get settings for URL generation
         settings = get_settings()
-        
+
+        is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_admin_status(user.id, db)
+
         # Create response with cookies
         response_data = {
             "status": "success",
@@ -267,6 +270,7 @@ async def handler(request_data: OAuthCallbackRequest, db: DBSession):
                         if user.profile_photo_thumbnail_url else user.image
                     ),
                     "is_email_verified": user.is_email_verified,
+                    "kitsa_admin": is_kitsa_admin or is_kitsa_superadmin
                 },
                 "is_new_user": is_new_user,
                 "provider": provider,
