@@ -105,6 +105,12 @@ def upgrade() -> None:
     create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='pipelines')
     create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='pipelines')
     
+    # -----------------
+    # Smart Match ENUMS
+    # -----------------
+
+    create_enum_if_not_exists('prescreeningstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='smart_match')
+
     # ------------------
     # MyTrials ENUMs
     # ------------------
@@ -165,4 +171,8 @@ def downgrade() -> None:
     # User enums
     op.execute('DROP TYPE IF EXISTS users.organizationroletype')
     op.execute('DROP TYPE IF EXISTS users.orgtype')
+
+    # Smart Match enums
+    op.execute('DROP TYPE IF EXISTS smart_match.prescreeningstatus')
+
  
