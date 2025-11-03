@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy import Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import ENUM
+from pgvector.sqlalchemy import Vector
 
 # revision identifiers, used by Alembic.
 revision: str = '57574e5a2b9b'
@@ -630,7 +631,7 @@ def upgrade() -> None:
             sa.Column('embedding_model_name', sa.String(70), nullable=False),
             sa.Column('query_token_length', sa.Integer(), nullable=True),
             sa.Column('query_text_hash', sa.String(50), nullable=True),
-            sa.Column('query_embeddings_1024', sa.ARRAY(sa.Float), nullable=True),
+            sa.Column('query_embeddings_1024', Vector(1024), nullable=True),
             sa.Column('embedding_model_length', sa.Integer(), nullable=True),
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by', sa.BigInteger(), nullable=True),
