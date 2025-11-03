@@ -14,6 +14,7 @@ from common.auth.auth_service   import (
     get_user_active_org_data
 )
 from common.utils.config_settings import get_settings
+from common.utils.util_user_permissions import check_kitsa_admin_status
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ async def handler(login_data: LoginRequest, db: DBSession):
         )
 
         settings = get_settings()
+        is_kitsa_admin, is_kitsa_superadmin = await check_kitsa_admin_status(user.id, db)
         
         response = JSONResponse(
             {
@@ -93,7 +95,8 @@ async def handler(login_data: LoginRequest, db: DBSession):
                     "image": (
                         settings.s3_key_to_datastore_url(user.profile_photo_thumbnail_url)
                         if user.profile_photo_thumbnail_url else None
-                    )
+                    ),
+                    "kitsa_admin": is_kitsa_admin or is_kitsa_superadmin
                 },
                 "device_fingerprint": device_fingerprint
             }
