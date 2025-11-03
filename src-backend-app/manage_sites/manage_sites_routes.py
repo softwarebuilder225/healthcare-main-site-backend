@@ -16,6 +16,8 @@ from manage_sites.update_team_members.handler_create_site_team_member           
 from manage_sites.update_team_members.handler_update_site_team_member           import handler as handler_update_site_team_member, UpdateSiteMemberForm
 from manage_sites.update_team_members.handler_delete_site_team_member           import handler as handler_delete_site_team_member, DeleteSiteMemberForm
 
+from manage_sites.update_google_maps.generate.handler_get_location_data_google_maps     import handler as handler_get_location_data_google_maps, GetLocationDataGoogleMapsForm
+from manage_sites.update_google_maps.sync.handler_update_site_data_google_maps          import handler as handler_sync_site_data_google_maps, SyncGoogleMapsDataForm
 
 # Create router with prefix and tag
 manage_sites_router = APIRouter()
@@ -468,3 +470,45 @@ async def delete_site_team_member(
     )
 
     return await handler_delete_site_team_member(form, db)
+
+
+@manage_sites_router.post("/google-maps/get-location-data", summary="Get location data from Google Maps")
+async def get_location_data_google_maps(
+    form: GetLocationDataGoogleMapsForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Generate structured location data for a site using Google Maps data.
+    
+    **Parameters:**
+    - **form**: Form containing Google Maps place ID and other parameters
+    
+    **Returns:**
+    Structured location data including address components, contact info, hours, and more.
+    """
+    form.user_id = user_context['user_id']
+    form.active_org_id = user_context['active_org_id']
+    
+    return await handler_get_location_data_google_maps(form, db)
+
+
+@manage_sites_router.post("/google-maps/sync-site-data", summary="Sync site data with Google Maps information")
+async def sync_site_data_google_maps(
+    form: SyncGoogleMapsDataForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Sync site data in the system with information retrieved from Google Maps.
+    
+    **Parameters:**
+    - **form**: Form containing site ID and Google Maps data to sync
+    
+    **Returns:**
+    Confirmation of updated site data with details of changes made.
+    """
+    form.user_id = user_context['user_id']
+    form.active_org_id = user_context['active_org_id']
+    
+    return await handler_sync_site_data_google_maps(form, db)
