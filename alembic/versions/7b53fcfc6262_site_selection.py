@@ -159,7 +159,7 @@ def upgrade() -> None:
         sa.Column('site_selection_site_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection_sites.id', ondelete="CASCADE"), nullable=False),
 
         sa.Column('activity_type', sa.String(100), nullable=False),
-        sa.Column('activity_detail', sa.String(512), nullable=True),
+        sa.Column('activity_detail', sa.Text(), nullable=True),
         sa.Column('activity_info', postgresql.JSONB(), server_default='{}'),
 
         sa.Column('priority', priority_type, server_default='medium'),
