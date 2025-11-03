@@ -17,6 +17,7 @@ from common.sqlalchemy_models.sites.curation import SiteCurationMaster, SiteCura
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
+from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.utils_volunteer_query import VolunteerQueryBuilder
@@ -532,6 +533,25 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'races': sorted(races),
                 'ethnicities': sorted(ethnicities),
                 'tables': query_builder.table_structure,
+            }
+
+        elif module == 'my_prescreenings_dashboard':
+            tags_query = select(
+                func.unnest(MyPreScreening.tags).label('tag')
+            ).where(
+                MyPreScreening.org_id == form.active_org_id,
+                MyPreScreening.tags.isnot(None)
+            ).distinct()
+            
+            tags_result = await db.execute(tags_query)
+            tags = [row[0] for row in tags_result.all() if row[0]]  # Filter out None/empty values
+
+            output = {
+                'tags': tags,
+                'status': [
+                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
+                    for status in PreScreeningStatus
+                ]
             }
 
         return StandardResponse(
