@@ -489,11 +489,11 @@ if __name__ == "__main__":
         # gender=[],
         # age_range={"adult": True, "child": False, "older_adult": False},
         # study_phases=["PHASE2", "PHASE3"],
-        # study_types=["INTERVENTIONAL"],
+        study_types=["EXPANDED_ACCESS"],
         # trial_statuses=["RECRUITING"],
         # study_start_date="2020-01-01",
-        page=0,
-        limit=10
+        # page=0,
+        # limit=10
     )
     
     result = test_handler(handler, request, stage='dev')
