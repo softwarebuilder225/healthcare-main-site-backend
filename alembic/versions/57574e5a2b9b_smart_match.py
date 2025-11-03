@@ -645,6 +645,48 @@ def upgrade() -> None:
         schema=schema,
     )
 
+    create_table_safely(
+        'pre_screening_studies',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('version_id', sa.Integer(), nullable=False),
+            sa.Column('trial_display_name', sa.String(255), nullable=True),
+            sa.Column('study_first_submitted_date', sa.Date(), nullable=True),
+            sa.Column('start_date', sa.Date(), nullable=True),
+            sa.Column('completion_date_type', sa.String(50), nullable=True),
+            sa.Column('completion_date', sa.Date(), nullable=True),
+            sa.Column('target_duration', sa.String(100), nullable=True),
+            sa.Column('study_type', sa.String(100), nullable=True),
+            sa.Column('acronym', sa.String(50), nullable=True),
+            sa.Column('brief_title', sa.String(512), nullable=True),
+            sa.Column('official_title', sa.String(1000), nullable=True),
+            sa.Column('overall_status', sa.String(100), nullable=True),
+            sa.Column('phase', sa.String(50), nullable=True),
+            sa.Column('enrollment', sa.Integer(), nullable=True),
+            sa.Column('enrollment_type', sa.String(50), nullable=True),
+            sa.Column('source', sa.String(255), nullable=True),
+            sa.Column('limitations_and_caveats', sa.String(1000), nullable=True),
+            sa.Column('number_of_arms', sa.Integer(), nullable=True),
+            sa.Column('number_of_groups', sa.Integer(), nullable=True),
+            sa.Column('why_stopped', sa.String(500), nullable=True),
+            sa.Column('has_expanded_access', sa.Boolean(), nullable=True),
+            sa.Column('is_fda_regulated_drug', sa.Boolean(), nullable=True),
+            sa.Column('is_fda_regulated_device', sa.Boolean(), nullable=True),
+            sa.Column('is_unapproved_device', sa.Boolean(), nullable=True),
+            sa.Column('source_class', sa.String(100), nullable=True),
+            sa.Column('trial_status', sa.String(100), nullable=True),
+            sa.Column('status', sa.String(100), nullable=True),
+            sa.Column('notes', sa.String(2000), nullable=True),
+            sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('trial_id', 'version_id', name='uq_pre_screening_studies'),
+        ],
+        schema=schema,
+    )
 
 def downgrade() -> None:
     """Downgrade schema."""
@@ -654,6 +696,7 @@ def downgrade() -> None:
     op.drop_table('pre_screening_trial_info', schema=schema)
     op.drop_table('my_pre_screening', schema=schema)
     op.drop_table('pre_screening_eligibilities_weight', schema=schema)
+    op.drop_table('pre_screening_studies', schema=schema)
     
     # drop IE tables in reverse order of creation
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
