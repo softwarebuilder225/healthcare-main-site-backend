@@ -159,7 +159,7 @@ def upgrade() -> None:
     create_table_safely('site_data_google_maps',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_id', sa.BigInteger(), nullable=False),
+        sa.Column('place_id', sa.String(256), nullable=False),
         sa.Column('field_name', sa.String(256), nullable=False),
         sa.Column('field_label', sa.String(512), nullable=False),
         sa.Column('field_data_type', question_data_type, nullable=False),
@@ -175,8 +175,7 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('site_id', 'field_name', name='uq_site_data_google_maps'),
+        sa.UniqueConstraint('place_id', 'field_name', name='uq_site_data_google_maps'),
     ],
         schema='sites'
     )

@@ -263,7 +263,7 @@ def upgrade() -> None:
     
     # Site Data Google Maps indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'site_data_google_maps', 'sites')
-    create_index_if_not_exists('idx_site_data_google_maps_site_id', 'site_data_google_maps', ['site_id'], 'sites')
+    create_index_if_not_exists('idx_site_data_google_maps_place_id', 'site_data_google_maps', ['place_id'], 'sites')
     create_index_if_not_exists('idx_site_data_google_maps_field_name', 'site_data_google_maps', ['field_name'], 'sites')
     create_index_if_not_exists('idx_site_data_google_maps_category', 'site_data_google_maps', ['category'], 'sites')
     
