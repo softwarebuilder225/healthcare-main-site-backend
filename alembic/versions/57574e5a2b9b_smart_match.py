@@ -44,6 +44,8 @@ def upgrade() -> None:
             sa.Column('trial_id', sa.String(255), nullable=False),
             sa.Column('protocol_version_name', sa.String(100), nullable=False),
             sa.Column('status',     PreScreeningStatus, server_default='draft', nullable=False),
+            sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
+            sa.Column('notes', sa.Text()),
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by', sa.BigInteger(), nullable=True),
             sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -620,6 +622,28 @@ def upgrade() -> None:
         schema=schema,
     )
 
+    create_table_safely(
+        'kitsa_ie_query_registry_embeddings',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('query_id', sa.Integer(), nullable=False),
+            sa.Column('embedding_model_name', sa.String(70), nullable=False),
+            sa.Column('query_token_length', sa.Integer(), nullable=True),
+            sa.Column('query_text_hash', sa.String(50), nullable=True),
+            sa.Column('query_embeddings_1024', sa.ARRAY(sa.Float), nullable=True),
+            sa.Column('embedding_model_length', sa.Integer(), nullable=True),
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.UniqueConstraint('query_id', 'embedding_model_name', name='uq_kitsa_ie_query_registry_embeddings'),
+        ],
+        schema=schema,
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""
@@ -637,6 +661,7 @@ def downgrade() -> None:
     op.drop_table('kitsa_ie_query_mapping', schema=schema)
     op.drop_table('kitsa_ie_split', schema=schema)
     op.drop_table('kitsa_ie_source', schema=schema)
+    op.drop_table('kitsa_ie_query_registry_embeddings', schema=schema)
 
     # drop smart_match tables in reverse order of creation to avoid FK constraint issues
     op.drop_table('kitsa_smart_match_trial_volunteer_details', schema=schema)
