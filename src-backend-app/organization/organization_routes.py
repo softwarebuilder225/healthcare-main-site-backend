@@ -9,6 +9,7 @@ from common.auth.dependencies import (
 
 # Import handlers
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
+from organization.get.handler_get_org                    import handler as get_org_handler
 
 from organization.users.handler_get_user                import handler as get_user_handler           , GetUserForm
 from organization.users.handler_update_user             import handler as update_user_handler , UpdateUserForm
@@ -31,6 +32,24 @@ org_router = APIRouter()
 # -----------------------------------------
 # Organization Management
 # -----------------------------------------
+@org_router.get("/get_org_info/{org_id}")
+async def get_organization_info(
+    user_context: OrgMemberContext,  # Requires org membership
+    org_id: int,
+    db: DBSession
+):
+    """Get organization information including associated sites and apps - requires org membership"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    return await get_org_handler(org_id, db)
+
 @org_router.put("/update_org")
 async def update_organization(
     user_context: OrgAdminContext,  # Requires org admin permissions
