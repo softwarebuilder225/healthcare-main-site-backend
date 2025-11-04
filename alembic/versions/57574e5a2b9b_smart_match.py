@@ -1,7 +1,7 @@
 """smart_match
 
 Revision ID: 57574e5a2b9b
-Revises: cff7dc7c265f
+Revises: 3952e61f1959
 Create Date: 2025-10-27 17:30:59.188508
 
 """
@@ -16,7 +16,7 @@ from pgvector.sqlalchemy import Vector
 
 # revision identifiers, used by Alembic.
 revision: str = '57574e5a2b9b'
-down_revision: Union[str, None] = 'cff7dc7c265f'
+down_revision: Union[str, None] = '3952e61f1959'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

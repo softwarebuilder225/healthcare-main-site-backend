@@ -12,8 +12,7 @@ import sqlalchemy as sa
 
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import ENUM
-from sqlalchemy import inspect
-from common.utils.utils_alembic import create_table_safely
+from common.utils.utils_alembic import create_table_safely, create_foreign_key_safely
 
 
 # revision identifiers, used by Alembic.
@@ -201,52 +200,14 @@ def upgrade() -> None:
         schema='protocol'
     )
     
-    try:
-        # Check if the constraint already exists
-        inspector = inspect(op.get_bind())
-        foreign_keys = inspector.get_foreign_keys('conversations', schema='protocol')
-        fk_exists = any(fk['name'] == 'fk_conversations_last_summary_message_id' for fk in foreign_keys)
-        
-        if not fk_exists:
-            op.create_foreign_key(
-                'fk_conversations_last_summary_message_id',
-                'conversations', 'conversation_summaries',
-                ['last_summary_message_id'], ['id'],
-                ondelete='SET NULL',
-                source_schema='protocol',
-                referent_schema='protocol'
-            )
-    except Exception as e:
-        # Foreign key might already exist, check if it's the expected constraint
-        if 'already exists' in str(e).lower() or 'duplicate' in str(e).lower():
-            pass  # Constraint already exists, continue
-        else:
-            raise  # Re-raise if it's a different error
-
-    # Create agent_states table - exact match to AgentState model
-    create_table_safely('agent_states',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=True),
-        sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('gathered_information', postgresql.JSONB(), nullable=True),
-        sa.Column('completeness_score', sa.Integer(), nullable=True),
-        sa.Column('missing_elements', postgresql.JSONB(), nullable=True),
-        sa.Column('conversation_summary', sa.Text(), nullable=True),
-        sa.Column('ready_for_finalization', sa.Boolean(), server_default='false', nullable=True),
-        # Base class columns
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['section_id'], ['protocol.section_list.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('section_id', 'conversation_id', name='uq_agent_state'),
-    ],
-        schema='protocol'
+    # Add foreign key constraint for last_summary_message_id in conversations
+    create_foreign_key_safely(
+        'fk_conversations_last_summary_message_id',
+        'conversations', 'conversation_summaries',
+        ['last_summary_message_id'], ['id'],
+        ondelete='SET NULL',
+        source_schema='protocol',
+        referent_schema='protocol'
     )
 
     # Create knowledge_base table - exact match to KnowledgeBase model
@@ -391,9 +352,142 @@ def upgrade() -> None:
         schema='protocol'
     )
 
+    # Create shared_conversations table - exact match to SharedConversation model
+    create_table_safely('shared_conversations',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('agent_id', sa.BigInteger(), sa.ForeignKey('protocol.section_agent_relation.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('title', sa.String(255), nullable=True),
+        sa.Column('status', conversation_status, server_default='active', nullable=True),
+        sa.Column('is_public', sa.Boolean(), server_default='true', nullable=True),
+        sa.Column('share_token', sa.String(255), nullable=True),
+        sa.Column('max_context_length', sa.Integer(), server_default='100000', nullable=True),
+        sa.Column('temperature', sa.Float(), server_default='0', nullable=True),
+        sa.Column('message_count', sa.Integer(), server_default='0', nullable=True),
+        sa.Column('total_tokens', sa.Integer(), server_default='0', nullable=True),
+        sa.Column('last_summary_message_id', sa.BigInteger(), nullable=True),
+        sa.Column('chat_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['agent_id'], ['protocol.section_agent_relation.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('share_token', name='uq_shared_conversation_share_token'),
+    ],
+        schema='protocol'
+    )
+
+    # Create shared_conversation_messages table - exact match to SharedConversationMessage model
+    create_table_safely('shared_conversation_messages',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversations.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('role', sa.String(20), nullable=False),
+        sa.Column('content', sa.Text(), nullable=False),
+        sa.Column('token_count', sa.Integer(), nullable=True),
+        sa.Column('model_id', sa.BigInteger(), sa.ForeignKey('protocol.agent_model_list.id', ondelete='SET NULL'), nullable=False),
+        sa.Column('parent_message_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversation_messages.id', ondelete='SET NULL'), nullable=True),
+        sa.Column('is_current', sa.Boolean(), server_default='true', nullable=True),
+        sa.Column('is_edited', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('edit_history', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['conversation_id'], ['protocol.shared_conversations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['model_id'], ['protocol.agent_model_list.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['parent_message_id'], ['protocol.shared_conversation_messages.id'], ondelete='SET NULL'),
+    ],
+        schema='protocol'
+    )
+
+    # Create shared_conversation_summaries table - exact match to SharedConversationSummary model
+    create_table_safely('shared_conversation_summaries',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversations.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('summary_type', sa.String(50), nullable=False),
+        sa.Column('content', sa.Text(), nullable=False),
+        sa.Column('key_topics', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('important_facts', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('user_preferences', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('start_message_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversation_messages.id', ondelete='SET NULL'), nullable=False),
+        sa.Column('end_message_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversation_messages.id', ondelete='SET NULL'), nullable=False),
+        sa.Column('message_count', sa.Integer(), nullable=False),
+        sa.Column('token_count', sa.Integer(), nullable=False),
+        sa.Column('version', sa.Integer(), server_default='1', nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), nullable=True),
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['conversation_id'], ['protocol.shared_conversations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['start_message_id'], ['protocol.shared_conversation_messages.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['end_message_id'], ['protocol.shared_conversation_messages.id'], ondelete='SET NULL'),
+    ],
+        schema='protocol'
+    )
+
+    # Add foreign key constraint for last_summary_message_id in shared_conversations
+    create_foreign_key_safely(
+        'fk_shared_conversations_last_summary_message_id',
+        'shared_conversations', 'shared_conversation_summaries',
+        ['last_summary_message_id'], ['id'],
+        ondelete='SET NULL',
+        source_schema='protocol',
+        referent_schema='protocol'
+    )
+
+    # Create agent_states table - supports both regular and shared conversations
+    create_table_safely('agent_states',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('shared_conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversations.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('gathered_information', postgresql.JSONB(), nullable=True),
+        sa.Column('completeness_score', sa.Integer(), nullable=True),
+        sa.Column('missing_elements', postgresql.JSONB(), nullable=True),
+        sa.Column('conversation_summary', sa.Text(), nullable=True),
+        sa.Column('ready_for_finalization', sa.Boolean(), server_default='false', nullable=True),
+        # Base class columns
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['section_id'], ['protocol.section_list.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['shared_conversation_id'], ['protocol.shared_conversations.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('section_id', 'conversation_id', name='uq_agent_state'),
+    ],
+        schema='protocol'
+    )
+
 
 def downgrade() -> None:
 
+    op.drop_table('agent_states', schema='protocol')
+    op.drop_table('shared_conversation_summaries', schema='protocol')
+    op.drop_table('shared_conversation_messages', schema='protocol')
+    op.drop_table('shared_conversations', schema='protocol')
     op.drop_table('knowledge_base_content', schema='protocol')
     op.drop_table('knowledge_base_agent_results', schema='protocol')
     op.drop_table('knowledge_base_embeddings', schema='protocol')
@@ -403,7 +497,6 @@ def downgrade() -> None:
     op.drop_table('conversation_summaries', schema='protocol')
     op.drop_table('conversation_messages', schema='protocol')
     op.drop_table('conversations', schema='protocol')
-    op.drop_table('agent_states', schema='protocol')
     op.drop_table('section_agent_relation', schema='protocol')
     op.drop_table('agent_master', schema='protocol')
     op.drop_table('agent_model_list', schema='protocol')
