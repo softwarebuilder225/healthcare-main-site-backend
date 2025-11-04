@@ -1,119 +1,238 @@
 from typing                         import Any, Dict
-from sqlalchemy                     import func
+from sqlalchemy                     import func, select,update
+import logging 
+from pydantic                       import BaseModel, Field
+from enum                           import Enum
+from typing                         import List, Optional
+from common.db.dependencies import DBSession
+from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
+from common.utils.util_general                    import get_criteria_weight_mapping
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from common.sqlalchemy_models.smart_match            import KitsaIESplit, IEQueryMapping
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 
 
-from util_general                   import get_criteria_weight_mapping
-from util_postgres                  import process_event_rds, publish_error_message, publish_success_message, get_db_session, Event
-from sqlalchemy_models.ie           import KitsaIESplit, IEQueryMapping
+class CriteriaWeight(str, Enum):
+    LOWEST  = "lowest"
+    LOW     = "low"
+    MEDIUM  = "medium"
+    HIGH    = "high"
+    HIGHEST = "highest"
+
+class CriteriaOperationType(str, Enum):
+    DELETE          = "delete"
+    ADD             = "add"
+    UPDATE_TEXT     = "update_text"
+    UPDATE_WEIGHT   = "update_weight"
+
+class CriteriaTypeEnum(str, Enum):
+    INCLUSION   = "inclusion"
+    EXCLUSION   = "exclusion"
+
+class CriteriaItemModel(BaseModel):
+    criteria_type   : CriteriaTypeEnum
+    criteria_id     : Optional[int] = None
+    operation       : CriteriaOperationType
+    criteria_text   : Optional[str] = None
+    criteria_weight : Optional[CriteriaWeight] = None
 
 
-@process_event_rds("nct_id", "version_id", "criteria")
-def handler(event: Dict[str, Any], context: Any, e: Event, pg_conn: Any) -> Dict[str, Any]:
-    with get_db_session() as session:
-        try:
-            nct_id      = e.event_body.get("nct_id")
-            version_id  = e.event_body.get("version_id")
-            criteria    = e.event_body.get("criteria",[])
+class CriteriaSplitEditRequest(BaseModel):
+    user_id    : int = Field(..., description='User ID performing the operation')
+    trial_id   : int = Field(..., description='Clinical Trial ID')
+    version_id  : int
+    criteria    : List[CriteriaItemModel] = Field(..., min_items=1)
 
-            if criteria is None or len(criteria) == 0:
-                return publish_error_message("Criteria Not Found")
-            
-            for item in criteria:
-
-                operation       = item.get("operation")
-                criteria_type   = item.get("criteria_type")
-                criteria_id     = item.get("criteria_id")
-                criteria_text   = item.get("criteria_text")
-                criteria_weight = item.get("criteria_weight")
-                
-                if operation not in ["update_text", "update_weight", "add", "delete"]:
-                    return publish_error_message("Allowed operations are: update_text, update_weight, add, delete")
-                
-                if operation == "delete":
-                    if  criteria_id is None or criteria_type is None:
-                        return publish_error_message("Criteria Type and ID are required for delete operation")
-                    print("Deleting, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id)
-                    session.query(KitsaIESplit).filter_by(nct_id=nct_id, version_id=version_id, criteria_id = criteria_id, criteria_type = criteria_type).delete()
-                    session.query(IEQueryMapping).filter_by(nct_id=nct_id, version_id=version_id, criteria_id = criteria_id, criteria_type = criteria_type).delete()
-
-                if operation == "add":
-                    if criteria_text is None or criteria_weight is None:
-                        return publish_error_message("Criteria Text and Weight are required for add operation")
-
-                    max_id = session.query(func.max(KitsaIESplit.criteria_id)).filter_by(nct_id=nct_id, version_id=version_id).scalar()
-                    if max_id is None:
-                        max_id = 0
-
-                    print("Adding, Criteria Text: ", criteria_text, " Criteria Weight: ", criteria_weight, " Criteria ID: ", max_id + 1)
-                    ie_split = KitsaIESplit(
-                            nct_id          = nct_id,
-                            version_id      = version_id,
-                            criteria_type   = criteria_type,
-                            criteria_id     = max_id + 1,
-                            criteria_text   = criteria_text,
-                            criteria_weight = get_criteria_weight_mapping(criteria_weight)
-                        )
-                    session.add(ie_split)
-
-                if operation == "update_text":
-                    if criteria_id is None or criteria_type is None or criteria_text is None:
-                        return publish_error_message("Criteria Type, ID and Text are required for update_text operation")
-
-                    print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Text: ", criteria_text)
-                    session.query(KitsaIESplit).filter_by(nct_id=nct_id, version_id=version_id, criteria_id = criteria_id, criteria_type = criteria_type).update({'criteria_text': criteria_text})
-                    session.query(IEQueryMapping).filter_by(nct_id=nct_id, version_id=version_id, criteria_id = criteria_id, criteria_type = criteria_type).update({'criteria_text': criteria_text})
-                    
-
-                if operation == "update_weight":
-                    if criteria_id is None or criteria_type is None or criteria_weight is None:
-                        return publish_error_message("Criteria Type, ID and Weight are required for update_weight operation")
-
-                    print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Weight: ", criteria_weight)
-                    session.query(KitsaIESplit).filter_by(nct_id=nct_id, version_id=version_id, criteria_id = criteria_id, criteria_type = criteria_type).update({'criteria_weight': get_criteria_weight_mapping(criteria_weight)})
-
-            session.commit()
-
-            return_msg = publish_success_message("Criteria Updated Successfully")
-            return return_msg
-        except Exception as e:
-            return_msg = publish_error_message(e)
-            return return_msg
-   
-
-if __name__ == "__main__":
-    import os
-    os.environ["STAGE"] = "dev"
-    event = {
-        "context": {"sub": "kitsa_backend_operations"},
-        "body": {
-            "_rds_conn_": "local",
-            "nct_id": "NCT06444451",
-            "version_id": 0,
-            "criteria": [
-                {
-                    "criteria_type": "inclusion",
-                    "criteria_id": 2,
-                    "operation": "delete"
-                },
-                {
-                    "criteria_type": "inclusion",
-                    "criteria_id": 34,
-                    "criteria_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
-                    "operation": "update_text"
-                },
-                {
-                    "criteria_type": "inclusion",
-                    "criteria_id": 1,
-                    "criteria_weight": "medium",
-                    "operation": "update_weight"
-                },
-                {
-                    "criteria_type": "exclusion",
-                    "criteria_text": "There are no exclusion criteria for subjects with known or suspected thyroid abnormalities.",
-                    "criteria_weight": "medium",
-                    "operation": "add"
-                }
-            ]
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "user_id": 1,
+                "trial_id": "NCT06444451",
+                "version_id": 0,
+                "criteria": [
+                    {
+                        "criteria_type": "inclusion",
+                        "criteria_id": 2,
+                        "operation": "delete"
+                    },
+                    {
+                        "criteria_type": "inclusion",
+                        "criteria_id": 34,
+                        "criteria_text": "Updated criteria text",
+                        "operation": "update_text"
+                    },
+                    {
+                        "criteria_type": "inclusion",
+                        "criteria_id": 1,
+                        "criteria_weight": "medium",
+                        "operation": "update_weight"
+                    },
+                    {
+                        "criteria_type": "exclusion",
+                        "criteria_text": "New exclusion criteria text",
+                        "criteria_weight": "medium",
+                        "operation": "add"
+                    }
+                ]
+            }
         }
     }
-    print(handler(event, ""))
+
+async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardResponse:    
+    try:
+        admin_user_id = form.user_id
+
+        # Check if admin has appropriate permissions using standardized function
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+    
+        if not is_kitsa_admin_superadmin:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Unauthorized: Insufficient permissions",
+                data=None
+            )
+        trial_id    = form.trial_id
+        version_id  = form.version_id
+        criteria    = form.criteria         
+
+        if criteria is None or len(criteria) == 0:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Criteria list cannot be empty",
+                data=None
+            )
+        
+        for item in criteria:
+
+            operation       = item.operation
+            criteria_type   = item.criteria_type
+            criteria_id     = item.criteria_id
+            criteria_text   = item.criteria_text
+            criteria_weight = item.criteria_weight
+
+            if operation not in ["update_text", "update_weight", "add", "delete"]:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid operation: {operation}",
+                    data=None
+                )
+            
+            if operation == "delete":
+                if  criteria_id is None or criteria_type is None:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Criteria Type and ID are required for delete operation",
+                        data=None
+                    )
+                print("Deleting, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id)
+                data = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type))
+                data = data.scalars().first()
+                if data:
+                    await db.delete(data)
+                data = await db.execute(select(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.version_id==version_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type))
+                data = data.scalars().first()
+                if data:
+                    await db.delete(data)
+
+
+            if operation == "add":
+                if criteria_text is None or criteria_weight is None:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Criteria Text and Weight are required for add operation",
+                        data=None
+                    )
+
+                max_id = await db.execute(select(func.max(KitsaIESplit.criteria_id)).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id))
+                max_id = max_id.scalar() 
+                if max_id is None:
+                    max_id = 0
+
+                print("Adding, Criteria Text: ", criteria_text, " Criteria Weight: ", criteria_weight, " Criteria ID: ", max_id + 1)
+                ie_split = KitsaIESplit(
+                        trial_id        = trial_id,
+                        version_id      = version_id,
+                        criteria_type   = criteria_type,
+                        criteria_id     = max_id + 1,
+                        criteria_text   = criteria_text,
+                        criteria_weight = get_criteria_weight_mapping(criteria_weight)
+                    )
+                db.add(ie_split)
+
+            if operation == "update_text":
+                if criteria_id is None or criteria_type is None or criteria_text is None:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Criteria Type, ID and Text are required for update_text operation",
+                        data=None
+                    )
+
+                print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Text: ", criteria_text)
+                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
+                await db.execute(update(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.version_id==version_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
+
+
+            if operation == "update_weight":
+                if criteria_id is None or criteria_type is None or criteria_weight is None:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Criteria Type, ID and Weight are required for update_weight operation",
+                        data=None
+                    )
+
+                print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Weight: ", criteria_weight)
+                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_weight': get_criteria_weight_mapping(criteria_weight)}))
+
+        await db.commit()
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="IE Split criteria updated successfully",
+            data=None
+        )
+    except Exception as e:
+        logger.error(f"Error in IE Split criteria edit handler: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"An error occurred: {str(e)}",
+            data=None
+        )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    import os
+    os.environ["STAGE"] = "dev" 
+    event = {
+            "user_id": 43,
+            "trial_id": 1,
+            "version_id": 1,
+            "criteria": [
+                {
+                    "criteria_type": "exclusion",
+                    "criteria_id": 1,
+                    "operation": "delete"
+                },
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_id": 5,
+                #     "criteria_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
+                #     "operation": "update_text"
+                # },
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_id": 5,
+                #     "criteria_weight": "lowest",
+                #     "operation": "update_weight"
+                # },
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_text": "yo",
+                #     "criteria_weight": "medium",
+                #     "operation": "add"
+                # }
+            ]
+        }
+    data = test_handler(handler, CriteriaSplitEditRequest(**event))
+    print(data)
