@@ -19,6 +19,7 @@ from manage.manage_routes               import manage_router
 from manage_sites.manage_sites_routes   import manage_sites_router
 from media.authenticated_media_routes   import authenticated_media_router
 from volunteers.volunteer_routes        import volunteers_router
+from prescreening.prescreening_routes   import prescreening_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -211,6 +212,7 @@ app.include_router(manage_router                , prefix="/manage"          , ta
 app.include_router(manage_sites_router          , prefix="/manage-sites"    , tags=["manage", "site"])
 app.include_router(authenticated_media_router   , prefix="/media"           , tags=["authenticated-media"])
 app.include_router(volunteers_router            , prefix="/volunteers"      , tags=["volunteer", "patient"])
+app.include_router(prescreening_router          , prefix="/prescreening"    , tags=["prescreening"])
 
 # Root endpoint
 @app.get("/")
