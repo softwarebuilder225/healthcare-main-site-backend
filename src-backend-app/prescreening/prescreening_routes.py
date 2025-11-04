@@ -101,17 +101,17 @@ async def list_prescreenings(
     return await list_prescreening_handler(form, db)
 
 
-@prescreening_router.get('/details/{trial_id}', summary='Get complete prescreening details')
+@prescreening_router.get('/{prescreening_id}/details', summary='Get complete prescreening details')
 async def get_prescreening_details(
     db: DBSession,
     user_context: CurrentUserContext,
-    trial_id: str = Path(..., description="Trial ID (e.g., NCT05966480) to retrieve prescreening details"),
+    prescreening_id: int = Path(..., description="Unique ID to retrieve prescreening details"),
 ):
     """
     Get complete prescreening information including all trial details and metadata.
     
     **Path Parameters:**
-    - **trial_id**: Clinical trial identifier (NCT ID or internal trial ID)
+    - **prescreening_id**: unique identifier
     
     **Returns all information:**
     - **Basic Info**: Prescreening ID, trial ID, protocol version, status
@@ -130,7 +130,7 @@ async def get_prescreening_details(
                 "id": 123,
                 "pre_screening_uq_id": "KSM-A1B2C3D4",
                 "org_id": 1,
-                "trial_id": "NCT05966480",
+                "prescreening_id": 1,
                 "protocol_version_name": "v1.2",
                 "status": "in_progress",
                 "trial_title": "Phase III Clinical Study of Drug X in Patients with Type 2 Diabetes",
@@ -172,24 +172,24 @@ async def get_prescreening_details(
     form = GetPreScreeningDetailsForm(
         user_id=user_context["user_id"],
         org_id=user_context["active_org_id"],
-        trial_id=trial_id,
+        prescreening_id=prescreening_id,
     )
     
     return await get_prescreening_details_handler(form, db)
 
 
-@prescreening_router.patch('/update/{trial_id}', summary='Update prescreening status, notes, or tags')
+@prescreening_router.patch('/{prescreening_id}/update', summary='Update prescreening status, notes, or tags')
 async def update_prescreening(
     db: DBSession,
     user_context: CurrentUserContext,
     form: UpdatePreScreeningForm,
-    trial_id: str = Path(..., description="Trial ID to update"),
+    prescreening_id: int = Path(..., description="PK"),
 ):
     """
     Update prescreening status, notes, and/or tags.
     
     **Path Parameters:**
-    - **trial_id**: Clinical trial identifier (NCT ID or internal trial ID)
+    - **prescreening_id**: PK of prescreening
     
     **Request Body (all fields optional, at least one required):**
     ```json
@@ -223,7 +223,7 @@ async def update_prescreening(
     ```
     """
     
-    form.trial_id = trial_id
+    form.prescreening_id = prescreening_id
     form.org_id = user_context['active_org_id']
     form.user_id = user_context['user_id']
     
@@ -242,13 +242,13 @@ async def delete_prescreenings(
     **Request Body:**
     ```json
         {
-            "trial_id_list": ["NCT05571059", "NCT06354660"],
+            "prescreening_id_list": [1, 2],
             "permanently_delete": false
         }
     ```
     
     **Parameters:**
-    - **trial_id_list**: Array of trial IDs to delete/archive (required, minimum 1)
+    - **prescreening_id_list**: Array of trial IDs to delete/archive (required, minimum 1)
     - **permanently_delete**: Boolean flag for deletion behavior
       - `false` (default): Archive prescreenings (set status to 'archived')
       - `true`: Permanently delete prescreenings and all related data
@@ -267,12 +267,12 @@ async def delete_prescreenings(
             "data": {
                 "processed": [
                     {
-                        "trial_id": "NCT05571059",
+                        "prescreening_id": 1,
                         "action": "deleted",
                         "pre_screening_uq_id": "KSM-A1B2C3D4"
                     }
                 ],
-                "not_found": ["NCT99999999"],
+                "not_found": [100],
                 "errors": [],
                 "summary": {
                     "total_requested": 2,
@@ -288,22 +288,21 @@ async def delete_prescreenings(
     
     form.org_id = user_context['active_org_id']
     form.user_id = user_context['user_id']
-    
+
     return await delete_prescreening_handler(form, db)
 
 
-@prescreening_router.post('/smartmatch/{trial_id}/request', summary='Request smart match for a prescreening')
+@prescreening_router.post('/{prescreening_id}/smartmatch/request', summary='Request smart match for a prescreening')
 async def request_smartmatch(
     db: DBSession,
     user_context: CurrentUserContext,
-    form: RequestSmartmatchForm,
-    trial_id: str = Path(..., description="Trial ID (NCT ID) to request smart match for"),
+    prescreening_id: int = Path(..., description="PreScreening ID to request smart match for"),
 ):
     """
     Request smart match processing for a specific prescreening.
     
     **Path Parameters:**
-    - **trial_id**: Clinical trial identifier (NCT ID or internal trial ID)
+    - **prescreening_id**: PK
     
     **Returns:**
     - Confirmation of smart match request initiation
@@ -322,20 +321,20 @@ async def request_smartmatch(
         }
     ```
     """
-    
-    form.trial_id = trial_id
-    form.org_id = user_context['active_org_id']
-    form.user_id = user_context['user_id']
-    
+    form = RequestSmartmatchForm(
+        prescreening_id=prescreening_id,
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+    )
     return await request_smartmatch(form, db)
 
 
-@prescreening_router.get('/smartmatch/{trial_id}/list', summary='Get matched volunteers for a prescreening')
+@prescreening_router.get('/{prescreening_id}/smartmatch/list', summary='Get matched volunteers for a prescreening')
 async def get_prescreening_volunteers(
     db: DBSession,
     user_context: CurrentUserContext,
     request: Request,
-    trial_id: str = Path(..., description="Trial ID (NCT ID)"),
+    prescreening_id: int = Path(..., description="PK"),
     job_id: Optional[int] = Query(None, description="Specific job ID (defaults to last completed job)"),
     minimum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Minimum smart match score"),
     maximum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Maximum smart match score"),
@@ -360,7 +359,7 @@ async def get_prescreening_volunteers(
     Get all volunteers matched to a specific prescreening with comprehensive filtering options.
     
     **Path Parameters:**
-    - **trial_id**: Clinical trial identifier (NCT ID)
+    - **prescreening_id**: PK
     
     **Job Selection:**
     - If `job_id` is not provided, uses the last successfully completed smart match job
@@ -421,7 +420,7 @@ async def get_prescreening_volunteers(
             "data": {
                 "org_id": 1,
                 "volunteer_id": 124,
-                "trial_id": "NCT05966480",
+                "prescreening_id": 123,
                 "job_id": 1,
                 "version_id": 2
             }
@@ -455,7 +454,7 @@ async def get_prescreening_volunteers(
     form = GetPreScreeningVolunteersForm(
         user_id=user_context["user_id"],
         org_id=user_context['active_org_id'],
-        trial_id=trial_id,
+        prescreening_id=prescreening_id,
         job_id=job_id,
         minimum_smart_match_score=minimum_smart_match_score,
         maximum_smart_match_score=maximum_smart_match_score,
