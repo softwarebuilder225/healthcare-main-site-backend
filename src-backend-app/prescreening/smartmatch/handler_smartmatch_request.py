@@ -15,16 +15,16 @@ logger = logging.getLogger(__name__)
 
 class RequestSmartmatchForm(BaseModel):
     """Request parameters for updating prescreening"""
-    user_id:    Optional[int] = Field(None, description="User ID making the request")
-    org_id:     Optional[int] = Field(None, description="Organization ID")
-    trial_id:   str = Field(..., description="Trial ID to update")
+    user_id:            int = Field(..., description="User ID making the request")
+    org_id:             int = Field(..., description="Organization ID")
+    prescreening_id:    str = Field(..., description="Trial ID to update")
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "trial_id": "NCT06354660",
+                "prescreening_id": 123,
             }
         }
     }
@@ -38,7 +38,7 @@ async def request_smartmatch(form: RequestSmartmatchForm, db: DBSession):
     # Get existing prescreening
     query = select(MyPreScreening).where(
         MyPreScreening.org_id == form.org_id,
-        MyPreScreening.trial_id == form.trial_id
+        MyPreScreening.id == form.prescreening_id
     )
     
     result = await db.execute(query)
@@ -47,7 +47,7 @@ async def request_smartmatch(form: RequestSmartmatchForm, db: DBSession):
     if prescreening is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Prescreening not found for trial_id: {form.trial_id}"
+            detail=f"Prescreening not found for id: {form.prescreening_id}"
         )
     
     # TODO: implement the logic to request smart match. Probably initiate the ECS Fargate task here.
@@ -111,7 +111,7 @@ if __name__ == "__main__":
     request = RequestSmartmatchForm(
         user_id=47,
         org_id=881,
-        trial_id="NCT06934226",
+        prescreening_id=123,
     )
     
     result = test_handler(handler, request, stage='dev')

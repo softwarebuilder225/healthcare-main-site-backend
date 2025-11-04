@@ -6,7 +6,7 @@ from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import delete
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -18,17 +18,18 @@ logger = logging.getLogger(__name__)
 
 class DeletePreScreeningForm(BaseModel):
     """Request parameters for deleting/archiving prescreenings"""
-    user_id: int = Field(..., description="User ID making the request")
-    org_id: int = Field(..., description="Organization ID")
-    trial_id_list: List[str] = Field(..., min_length=1, description="List of trial IDs to delete/archive")
-    permanently_delete: bool = Field(False, description="If True, permanently delete; if False, archive (set status to 'archived')")
+    prescreening_id_list:   List[int] = Field(..., min_length=1, description="List of trial IDs to delete/archive")
+    permanently_delete:     bool = Field(False, description="If True, permanently delete; if False, archive (set status to 'archived')")
+
+    user_id:    Optional[int] = Field(None, description="User ID making the request")
+    org_id:     Optional[int] = Field(None, description="Organization ID")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "trial_id_list": ["NCT05571059", "NCT06354660"],
+                "trial_id_list": [1, 2],
                 "permanently_delete": False
             }
         }
@@ -43,46 +44,46 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
     not_found = []
     errors = []
     
-    for trial_id in form.trial_id_list:
+    for prescreening_id in form.prescreening_id_list:
         try:
             # Get existing prescreening
             query = select(MyPreScreening).where(
                 MyPreScreening.org_id == form.org_id,
-                MyPreScreening.trial_id == trial_id
+                MyPreScreening.id == prescreening_id
             )
             
             result = await db.execute(query)
             prescreening = result.scalar_one_or_none()
             
             if prescreening is None:
-                logger.warning(f"Prescreening not found for trial_id: {trial_id}")
-                not_found.append(trial_id)
+                logger.warning(f"Prescreening not found: id={prescreening_id}")
+                not_found.append(prescreening_id)
                 continue
             
             if form.permanently_delete:
                 # Permanently delete the prescreening
                 # CASCADE delete will handle all related records
                 await db.delete(prescreening)
-                logger.info(f"Permanently deleting prescreening for trial_id: {trial_id}")
+                logger.info(f"Permanently deleting prescreening for id: {prescreening_id}")
                 processed.append({
-                    "trial_id": trial_id,
+                    "prescreening_id": prescreening_id,
                     "action": "deleted",
                     "pre_screening_uq_id": prescreening.pre_screening_uq_id
                 })
             else:
                 # Archive the prescreening (soft delete)
                 prescreening.status = PreScreeningStatus.ARCHIVED
-                logger.info(f"Archiving prescreening for trial_id: {trial_id}")
+                logger.info(f"Archiving prescreening for id: {prescreening_id}")
                 processed.append({
-                    "trial_id": trial_id,
+                    "prescreening_id": prescreening_id,
                     "action": "archived",
                     "pre_screening_uq_id": prescreening.pre_screening_uq_id
                 })
         
         except Exception as e:
-            logger.error(f"Error processing trial_id {trial_id}: {str(e)}")
+            logger.error(f"Error processing id={prescreening_id}: {str(e)}")
             errors.append({
-                "trial_id": trial_id,
+                "prescreening_id": prescreening_id,
                 "error": str(e)
             })
     
@@ -114,7 +115,7 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
         "not_found": not_found,
         "errors": errors,
         "summary": {
-            "total_requested": len(form.trial_id_list),
+            "total_requested": len(form.prescreening_id_list),
             "successfully_processed": len(processed),
             "not_found": len(not_found),
             "errors": len(errors),
@@ -160,9 +161,9 @@ if __name__ == "__main__":
     request = DeletePreScreeningForm(
         user_id=1,
         org_id=1,
-        trial_id_list=["NCT05571059"],
+        prescreening_id_list=[1, 2, 3],
         permanently_delete=True
     )
-    
+
     result = test_handler(handler, request, stage='dev')
     print(result)

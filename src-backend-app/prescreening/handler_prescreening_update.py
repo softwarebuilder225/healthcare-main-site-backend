@@ -17,10 +17,10 @@ logger = logging.getLogger(__name__)
 
 class UpdatePreScreeningForm(BaseModel):
     """Request parameters for updating prescreening"""
+    prescreening_id:   int = Field(..., description="unique ID(PK)")
+
     user_id:    Optional[int] = Field(None, description="User ID making the request")
-    org_id:     Optional[int] = Field(None, description="Organization ID")
-    trial_id:   str = Field(..., description="Trial ID to update")
-    
+    org_id:     Optional[int] = Field(None, description="Organization ID")    
     status:     Optional[str] = Field(None, description="Prescreening status (draft, in_progress, in_review, approved, finalized, archived)")
     notes:      Optional[str] = Field(None, description="Notes about the prescreening")
     tags:       Optional[List[str]] = Field(None, description="Tags for categorizing/filtering prescreenings")
@@ -39,7 +39,7 @@ class UpdatePreScreeningForm(BaseModel):
             "example": {
                 "user_id": 1,
                 "org_id": 1,
-                "trial_id": "NCT06354660",
+                "prescreening_id": 1,
                 "status": "in_progress",
                 "notes": "Updated notes for this prescreening",
                 "tags": ["high-priority", "diabetes"]
@@ -62,7 +62,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     # Get existing prescreening
     query = select(MyPreScreening).where(
         MyPreScreening.org_id == form.org_id,
-        MyPreScreening.trial_id == form.trial_id
+        MyPreScreening.id == form.prescreening_id
     )
     
     result = await db.execute(query)
@@ -71,7 +71,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     if prescreening is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Prescreening not found for trial_id: {form.trial_id}"
+            detail=f"Prescreening not found: {form.prescreening_id}"
         )
     
     # Track which fields are being updated
