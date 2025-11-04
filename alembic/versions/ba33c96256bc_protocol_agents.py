@@ -459,7 +459,6 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=True),
         sa.Column('conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.conversations.id', ondelete='CASCADE'), nullable=True),
-        sa.Column('shared_conversation_id', sa.BigInteger(), sa.ForeignKey('protocol.shared_conversations.id', ondelete='CASCADE'), nullable=True),
         sa.Column('gathered_information', postgresql.JSONB(), nullable=True),
         sa.Column('completeness_score', sa.Integer(), nullable=True),
         sa.Column('missing_elements', postgresql.JSONB(), nullable=True),
@@ -475,7 +474,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['section_id'], ['protocol.section_list.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['conversation_id'], ['protocol.conversations.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['shared_conversation_id'], ['protocol.shared_conversations.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('section_id', 'conversation_id', name='uq_agent_state'),
     ],
         schema='protocol'
