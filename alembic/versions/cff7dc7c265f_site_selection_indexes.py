@@ -55,6 +55,23 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_selection_team_members_can_edit', 'site_selection_team_members', ['can_edit'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_team_members_can_manage_team', 'site_selection_team_members', ['can_manage_team'], 'site_selection')
 
+    # my_site_team_members table indexes
+    create_index_if_not_exists('idx_site_selection_my_site_team_members_org_id', 'my_site_team_members', ['org_id'], 'site_selection')
+    create_index_if_not_exists('idx_site_selection_my_site_team_members_site_id', 'my_site_team_members', ['site_id'], 'site_selection')
+    create_index_if_not_exists('idx_site_selection_my_site_team_members_role', 'my_site_team_members', ['role'], 'site_selection')
+    create_index_if_not_exists('idx_site_selection_my_site_team_members_is_active', 'my_site_team_members', ['is_active'], 'site_selection')
+    create_lower_index_if_not_exists('idx_site_selection_my_site_team_members_email_lower', 'my_site_team_members', 'email', 'site_selection')
+    
+    # GIN indexes for array fields in my_site_team_members
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_selection_my_site_team_members_credentials_gin 
+        ON site_selection.my_site_team_members USING GIN (credentials)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_selection_my_site_team_members_tags_gin 
+        ON site_selection.my_site_team_members USING GIN (tags)
+    """)
+
     # my_site_selection_sites table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_site_selection_sites', 'site_selection')
     create_index_if_not_exists('idx_site_selection_sites_site_selection_id', 'my_site_selection_sites', ['site_selection_id'], 'site_selection')
