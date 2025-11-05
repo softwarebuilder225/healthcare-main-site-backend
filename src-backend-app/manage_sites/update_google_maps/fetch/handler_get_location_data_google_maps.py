@@ -27,8 +27,8 @@ from common.sqlalchemy_models.sites.site_data import (
 from common.sqlalchemy_models.sites.enums import QuestionDataType
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
-from manage_sites.update_google_maps.generate.google_maps_qa_mapping import GOOGLE_MAPS_QA_MAPPING
-from manage_sites.update_google_maps.generate.rapid_api import RapidAPIDetailsFetcher
+from manage_sites.update_google_maps.fetch.google_maps_qa_mapping import GOOGLE_MAPS_QA_MAPPING
+from manage_sites.update_google_maps.fetch.rapid_api import RapidAPIDetailsFetcher
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
