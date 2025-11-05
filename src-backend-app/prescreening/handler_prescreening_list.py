@@ -66,8 +66,6 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
             PreScreeningTrialInfo.trial_title,
             PreScreeningTrialInfo.conditions,
             PreScreeningTrialInfo.sponsors,
-            PreScreeningTrialInfo.study_phase,
-            PreScreeningTrialInfo.study_type,
         )
         .outerjoin(
             PreScreeningTrialInfo,
@@ -128,10 +126,8 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
             "trial_title": item.trial_title,
             "conditions": item.conditions,
             "sponsors": item.sponsors,
-            "study_phase": item.study_phase,
-            "study_type": item.study_type,
-            "notes": item.notes,  # Add when field exists
-            "tags": item.tags,     # Add when field exists
+            "notes": item.notes,
+            "tags": item.tags,
         }
         items.append(trial_dict)
 
