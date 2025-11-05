@@ -73,7 +73,188 @@ class GetLocationDataGoogleMapsForm(BaseModel):
         }
     }
 
+# response model
+class PhotoSample(BaseModel):
+    """Model for individual photo in photos_sample"""
+    photo_id                : Optional[str] = None
+    photo_url               : Optional[str] = None
+    photo_url_large         : Optional[str] = None
+    video_thumbnail_url     : Optional[str] = None
+    latitude                : Optional[float] = None
+    longitude               : Optional[float] = None
+    type                    : Optional[str] = None
+    photo_datetime_utc      : Optional[str] = None
+    photo_timestamp         : Optional[int] = None
+
+    # Allow additional fields not explicitly defined
+    class Config:
+        extra = "allow"
+
+
+class AboutDetails(BaseModel):
+    """Model for about.details nested structure"""
+    Accessibility           : Optional[Dict[str, bool]] = Field(None, description="Accessibility features")
+    Amenities               : Optional[Dict[str, bool]] = Field(None, description="Available amenities")
+    Parking                 : Optional[Dict[str, bool]] = Field(None, description="Parking options")
+    Children                : Optional[Dict[str, bool]] = Field(None, description="Children services")
+    Service_Options         : Optional[Dict[str, bool]] = Field(None, description="Service options")
+
+
+class About(BaseModel):
+    """Model for about section"""
+    summary                 : Optional[str] = Field(None, description="Business summary description")
+    details                 : Optional[AboutDetails] = Field(None, description="Detailed business attributes")
+
+
+class EmailsAndContacts(BaseModel):
+    """Model for extracted emails and social media contacts"""
+    emails                  : Optional[List[str]] = Field(None, description="Email addresses")
+    phone_numbers           : Optional[List[str]] = Field(None, description="Phone numbers")
+    facebook                : Optional[str] = Field(None, description="Facebook page URL")
+    instagram               : Optional[str] = Field(None, description="Instagram profile URL")
+    yelp                    : Optional[str] = Field(None, description="Yelp business page URL")
+    tiktok                  : Optional[str] = Field(None, description="TikTok profile URL")
+    snapchat                : Optional[str] = Field(None, description="Snapchat profile URL")
+    twitter                 : Optional[str] = Field(None, description="Twitter profile URL")
+    linkedin                : Optional[str] = Field(None, description="LinkedIn company page URL")
+    github                  : Optional[str] = Field(None, description="GitHub profile URL")
+    youtube                 : Optional[str] = Field(None, description="YouTube channel URL")
+    pinterest               : Optional[str] = Field(None, description="Pinterest profile URL")
+
+    # Allow additional fields not explicitly defined
+    class Config:
+        extra = "allow"
+
+
+class GoogleMapsBusinessData(BaseModel):
+    """Model for individual business data from Google Maps"""
     
+    # Identifiers
+    business_id             : Optional[str] = Field(None, description="Google business ID")
+    google_id               : Optional[str] = Field(None, description="Google ID")
+    place_id                : Optional[str] = Field(None, description="Google Places API identifier")
+    google_mid              : Optional[str] = Field(None, description="Google Knowledge Graph machine ID")
+    cid                     : Optional[str] = Field(None, description="Google business category ID")
+
+    # Basic Info
+    name                    : Optional[str] = Field(None, description="Business name")
+    phone_number            : Optional[str] = Field(None, description="Primary phone number")
+    website                 : Optional[str] = Field(None, description="Business website URL")
+    tld                     : Optional[str] = Field(None, description="Top-level domain of website")
+    verified                : Optional[bool] = Field(None, description="Google verified business status")
+    business_status         : Optional[str] = Field(None, description="Current business operational status")
+    opening_status          : Optional[str] = Field(None, description="Current opening status")
+    
+    # Location
+    latitude                : Optional[float] = Field(None, description="Geographic latitude coordinate")
+    longitude               : Optional[float] = Field(None, description="Geographic longitude coordinate")
+    full_address            : Optional[str] = Field(None, description="Complete formatted address")
+    address                 : Optional[str] = Field(None, description="Street address")
+    street_address          : Optional[str] = Field(None, description="Street number and name")
+    city                    : Optional[str] = Field(None, description="City name")
+    state                   : Optional[str] = Field(None, description="State or province")
+    zipcode                 : Optional[str] = Field(None, description="ZIP or postal code")
+    country                 : Optional[str] = Field(None, description="Country code")
+    district                : Optional[str] = Field(None, description="District or neighborhood")
+    timezone                : Optional[str] = Field(None, description="Time zone identifier")
+    global_plus_code        : Optional[str] = Field(None, description="Global Plus Code")
+    compound_plus_code      : Optional[str] = Field(None, description="Compound Plus Code")
+    
+    # Categories
+    type                     : Optional[str] = Field(None, description="Primary business category")
+    subtypes                 : Optional[List[str]] = Field(None, description="Additional business categories")
+    subtype_gcids            : Optional[List[str]] = Field(None, description="Google category identifiers")
+    price_level              : Optional[str] = Field(None, description="Price range indicator")
+
+    # Media
+    photo_count              : Optional[int] = Field(None, description="Number of photos available")
+    photos_sample            : Optional[List[PhotoSample]] = Field(None, description="Sample photos")
+
+    # Links
+    place_link              : Optional[str] = Field(None, description="Google Maps place link")
+    reviews_link            : Optional[str] = Field(None, description="Reviews link")
+    booking_link            : Optional[str] = Field(None, description="Online booking URL")
+    reservations_link       : Optional[str] = Field(None, description="Reservations URL")
+    menu_link               : Optional[str] = Field(None, description="Menu link")
+    order_link              : Optional[str] = Field(None, description="Online ordering URL")
+    posts_link              : Optional[str] = Field(None, description="Posts link")
+
+    # Owner Info
+    owner_id                : Optional[str] = Field(None, description="Business owner ID")
+    owner_name              : Optional[str] = Field(None, description="Business owner name")
+    owner_link              : Optional[str] = Field(None, description="Owner profile link")
+
+    # Additional Details
+    about                   : Optional[About] = Field(None, description="Business information and attributes")
+    emails_and_contacts     : Optional[EmailsAndContacts] = Field(None, description="Contact info and social media")
+    posts_sample            : Optional[List[Any]] = Field(None, description="Sample posts")
+
+
+class GoogleMapsAPIParameters(BaseModel):
+    """Model for API request parameters"""
+    business_id                 : Optional[str] = None
+    query                       : Optional[str] = None
+    language                    : Optional[str] = None
+    region                      : Optional[str] = None
+    coordinates                 : Optional[str] = None
+    lat                         : Optional[float] = None
+    lng                         : Optional[float] = None
+    zoom                        : Optional[int] = None
+    limit                       : Optional[int] = None
+    extract_emails_and_contacts : Optional[bool] = None
+    extract_share_link          : Optional[bool] = None
+
+    model_config = {
+        "extra": "allow"
+    }
+
+
+class GoogleMapsAPIResponse(BaseModel):
+    """Model for complete Google Maps API response"""
+    status                      : str = Field(..., description="API response status")
+    request_id                  : Optional[str] = Field(None, description="Unique request identifier")
+    parameters                  : Optional[GoogleMapsAPIParameters] = Field(None, description="Request parameters used")
+    data                        : List[GoogleMapsBusinessData] = Field(default_factory=list, description="Business data results")
+
+    model_config = {
+        "extra": "allow"
+    }
+
+
+class GoogleMapsDataResponse(BaseModel):
+    """Response model for the handler endpoint"""
+    status                  : str = Field(..., description="Response status")
+    message                 : str = Field(..., description="Response message")
+    google_maps_data        : Optional[GoogleMapsAPIResponse] = Field(None, description="Google Maps API response data")
+    field_descriptions      : Optional[Dict[str, str]] = Field(None, description="Field descriptions mapping")
+    records_processed       : Optional[int] = Field(None, description="Number of records processed")
+    records_deleted         : Optional[int] = Field(None, description="Number of old records deleted")
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "status": "success",
+                "message": "Location data from Google Maps retrieved successfully",
+                "google_maps_data": {
+                    "status": "OK",
+                    "request_id": "07e74a5a-c95e-43c3-be35-f7059f2b674a",
+                    "data": [
+                        {
+                            "name": "AKDHC LLC Maryvale",
+                            "phone_number": "+16238499088",
+                            "rating": 4.5,
+                            "review_count": 100
+                        }
+                    ]
+                },
+                "records_processed": 45,
+                "records_deleted": 40
+            }
+        }
+    }
+
+
+
 def get_all_fields(data: dict, prefix: str = ""):
     """Flatten nested dict to dot notation"""
     result = {}
@@ -98,7 +279,7 @@ def get_nested_value(data: dict, field_path: str):
 
 
 def process_google_maps_data(
-    google_data:  List[Dict]
+    google_data: List[Dict]
 ) -> List[Dict]:
     """Process Google Maps data to create Google Maps table records only"""
     try: 
@@ -171,7 +352,7 @@ def process_google_maps_data(
                     'field_name'       : 'unmapped_data',
                     'field_label'      : 'Unmapped Google Maps Data',
                     'field_data_type'  : QuestionDataType.JSON,
-                    'field_value'      :  unmapped_data,
+                    'field_value'      : unmapped_data,
                     'category'         : 'Unmapped',
                     'subcategory'      : None,
                     'source_record_id' : google_id,
@@ -256,19 +437,20 @@ async def insert_google_maps_data(session, google_data):
         raise    
 
 
-async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
+async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleMapsDataResponse:
     """
     Main handler for extracting location data from Google Maps.
+    Returns:
+        GoogleMapsDataResponse: Structured response with validated Google Maps data
     """
     try:
         profile_id = form.profile_id
         place_url = form.place_url
 
         if not profile_id and not place_url:
-            return StandardResponse(
+            return GoogleMapsDataResponse(
                 status=ResponseStatus.ERROR,
-                message="Either profile_id or place_url must be provided to extract Google Maps data.",
-                data=None
+                message="Either profile_id or place_url must be provided to extract Google Maps data."
             )
         
         # Initialize RapidAPI fetcher
@@ -299,10 +481,9 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
                 resolved_url = place_url
 
             else:
-                return StandardResponse(
+                return GoogleMapsDataResponse(
                     status=ResponseStatus.ERROR,
-                    message="Provided place_url is not a valid Google Maps URL.",
-                    data=None
+                    message="Provided place_url is not a valid Google Maps URL."
                 )
 
             # First extract business ID from the resolved URL
@@ -316,12 +497,10 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
                 coordinates = rapid_api.extract_coordinates(resolved_url)
 
                 if not place_name or not coordinates:
-                    return StandardResponse(
+                    return GoogleMapsDataResponse(
                         status=ResponseStatus.ERROR,
-                        message="Could not extract place name or coordinates from the provided place_url.",
-                        data=None
+                        message="Could not extract place name or coordinates from the provided place_url."
                     )
-            
                 lat, lng = coordinates
                 querystring.update({
                     "query": place_name,
@@ -343,10 +522,9 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
             site = site_result.scalars().first()
             
             if not site:
-                return StandardResponse(
+                return GoogleMapsDataResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Site with profile ID {profile_id} not found",
-                    data=None
+                    message=f"Site with profile ID {profile_id} not found"
                 )
 
             # 2. Get site name, city, state.
@@ -361,10 +539,9 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
             site_data = site_result.first()
 
             if not site_data:
-                return StandardResponse(
+                return GoogleMapsDataResponse(
                     status=ResponseStatus.ERROR,
-                    message="Site name, city, state not found",
-                    data=None
+                    message="Site name, city, state not found"
                 )
 
             site_name, city, state, latitude, longitude = site_data
@@ -377,10 +554,9 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
             })
         
         else:
-            return StandardResponse(
+            return GoogleMapsDataResponse(
                 status=ResponseStatus.ERROR,
-                message="Either site_id or place_url must be provided to extract Google Maps data.",
-                data=None
+                message="Either site_id or place_url must be provided to extract Google Maps data."
             )
 
         # Get details using RapidAPI Google Maps fetcher
@@ -390,40 +566,51 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession):
         )
 
         if not google_maps_data:
-            return StandardResponse(
+            return GoogleMapsDataResponse(
                 status=ResponseStatus.ERROR,
-                message="No data retrieved from Google Maps",
-                data=None
+                message="No data retrieved from Google Maps"
             )
         
         if google_maps_data.get('success') is False:
-            return StandardResponse(
+            return GoogleMapsDataResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Error from Google Maps API: {google_maps_data.get('error')}",
-                data=None
+                message=f"Error from Google Maps API: {google_maps_data.get('error')}"
             )
         
-        with open('google_maps_data.json', 'w', encoding='utf-8') as f:
-            json.dump(google_maps_data, f, ensure_ascii=False, indent=4)
+        # Validate and parse the API response using Pydantic
+        try:
+            validated_response = GoogleMapsAPIResponse(**google_maps_data.get('data', {}))
+        except Exception as validation_error:
+            logger.warning(f"Response validation warning: {validation_error}")
+            # If validation fails, use the raw data but log the error
+            validated_response = None
 
-        # Process google maps data
-        processed_google_maps_data = process_google_maps_data(google_maps_data.get('data', []))
+        # Process google maps data for database insertion
+        raw_business_data = google_maps_data.get('data', {})
+        processed_google_maps_data = process_google_maps_data(raw_business_data)
 
-        # Insert google maps data
-        await insert_google_maps_data(db, processed_google_maps_data)
+        # Insert google maps data into database
+        insert_result = await insert_google_maps_data(db, processed_google_maps_data)
 
-        return StandardResponse(
+        # Return structured response with validated data
+        return GoogleMapsDataResponse(
             status=ResponseStatus.SUCCESS,
             message="Location data from Google Maps retrieved successfully",
-            data=google_maps_data.get('data', [])
+            google_maps_data=validated_response if validated_response else google_maps_data.get('data'),
+            field_descriptions=GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
+            records_processed=insert_result.get('processed'),
+            records_deleted=insert_result.get('deleted')
         )
 
     except Exception as e:
-        logger.error(f"Error updating site data google maps: {e}")
-        return StandardResponse(
+        logger.error(f"Error updating site data google maps: {e}", exc_info=True)
+        return GoogleMapsDataResponse(
             status=ResponseStatus.ERROR,
-            message="Error updating site data google maps",
-            data=None
+            message=f"Error updating site data google maps: {str(e)}",
+            google_maps_data=None,
+            field_descriptions=None,
+            records_processed=None,
+            records_deleted=None
         )
 
 if __name__ == "__main__":
@@ -433,7 +620,7 @@ if __name__ == "__main__":
     request = GetLocationDataGoogleMapsForm(
         user_id=55,
         # profile_id='84000231-akdh-phoenix-arizona-49d4a6',
-        place_url="https://maps.app.goo.gl/fEPZ7R4CNYWZzr4D9"
+        place_url="https://maps.app.goo.gl/MSfE3n5adnebyHMn7"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
