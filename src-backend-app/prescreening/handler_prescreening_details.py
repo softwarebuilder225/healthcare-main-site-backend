@@ -54,7 +54,7 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
 
     # Execute query
     result = await db.execute(query)
-    prescreening = result.scalar_one_or_none()
+    prescreening: Optional[MyPreScreening] = result.scalar_one_or_none()
 
     if prescreening is None:
         raise HTTPException(
@@ -70,25 +70,18 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
         "trial_id": prescreening.trial_id,
         "protocol_version_name": prescreening.protocol_version_name,
         "status": prescreening.status.value if prescreening.status else None,
+        "tags": prescreening.tags,
+        "notes": prescreening.notes,
     }
 
     # Add trial info if available
     if prescreening.trial_info:
-        trial_info = prescreening.trial_info
+        trial_info: PreScreeningTrialInfo = prescreening.trial_info
         prescreening_data.update({
             "trial_title": trial_info.trial_title,
             "conditions": trial_info.conditions,
-            "background_scientific": trial_info.background_scientific,
-            "trial_rationale": trial_info.trial_rationale,
-            "trial_constraints": trial_info.trial_constraints,
-            "target_demographic": trial_info.target_demographic,
+            "trial_info": trial_info.trial_info,
             "sponsors": trial_info.sponsors,
-            "primary_indication": trial_info.primary_indication,
-            "study_phase": trial_info.study_phase,
-            "study_type": trial_info.study_type,
-            "intervention_model": trial_info.intervention_model,
-            "primary_purpose": trial_info.primary_purpose,
-            "study_design": trial_info.study_design,
         })
 
     return StandardResponse(
