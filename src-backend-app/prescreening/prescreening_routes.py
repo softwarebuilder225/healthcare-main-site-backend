@@ -58,8 +58,6 @@ async def list_prescreenings(
                         "trial_title": "Phase III Study of Drug X",
                         "conditions": ["Diabetes", "Hypertension"],
                         "sponsors": ["Pharma Corp"],
-                        "study_phase": "Phase III",
-                        "study_type": "Interventional"
                     }
                 ],
                 "pagination": {
@@ -144,8 +142,6 @@ async def get_prescreening_details(
                 },
                 "sponsors": ["Pharma Corporation", "Research Institute"],
                 "primary_indication": "Type 2 Diabetes Mellitus",
-                "study_phase": "Phase III",
-                "study_type": "Interventional",
                 "intervention_model": "Parallel Assignment",
                 "primary_purpose": "Treatment",
                 "study_design": {
