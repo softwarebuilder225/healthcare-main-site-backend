@@ -10,8 +10,11 @@ from prescreening.handler_prescreening_details  import handler as get_prescreeni
 from prescreening.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
-from prescreening.smartmatch.handler_smartmatch_request     import handler as request_smartmatch, RequestSmartmatchForm
-from prescreening.smartmatch.handler_smartmach_trials_list  import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
+from prescreening.smartmatch.handler_smartmatch_request             import handler as request_smartmatch, RequestSmartmatchForm
+from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
+from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
+from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
+
 
 logger = logging.getLogger(__name__)
 prescreening_router = APIRouter()
@@ -473,3 +476,149 @@ async def get_prescreening_volunteers(
     )
     
     return await get_prescreening_volunteers_handler(form, db)
+
+
+@prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/update', summary='Update volunteer trial details (notes and tags)')
+async def update_volunteer_trial_details(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: UpdateVolunteerTrialDetailsForm,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+    volunteer_id: int = Path(..., description="Volunteer ID"),
+):
+    """
+    Update volunteer-specific notes and tags for a trial in the prescreening.
+    
+    **Path Parameters:**
+    - **prescreening_id**: PreScreening ID (PK)
+    - **volunteer_id**: Volunteer ID
+    
+    **Request Body (at least one field required):**
+    ```json
+            {   "version_id": 1,
+                "notes": "Sample notes, this patient is a sample patient",
+                "tags": ["sample tag", "no medicine", "no treatment"]
+            }
+    ```
+
+    **Returns:**
+    - Updated volunteer trial details
+    - List of fields that were updated
+    - Indication of whether record was newly created or updated
+    
+    **Example Response:**
+    ```json
+            {
+                "status": "success",
+                "message": "Volunteer trial details updated successfully. Updated fields: notes, tags",
+                "data": {
+                    "id": 456,
+                    "org_id": 881,
+                    "volunteer_id": 1,
+                    "trial_id": 123,
+                    "nct_id": "NCT06687980",
+                    "version_id": 1,
+                    "notes": "Sample notes, this patient is a sample patient",
+                    "tags": ["sample tag", "no medicine", "no treatment"],
+                    "is_new_record": false,
+                    "updated_fields": ["notes", "tags"]
+                }
+            }
+    ```
+    """
+
+    form.trial_id = prescreening_id
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    form.volunteer_id = volunteer_id
+
+    return await update_volunteer_trial_details_handler(form, db)
+
+
+@prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/stage/update', summary='Update smart match stage for a volunteer')
+async def update_smartmatch_stage(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: UpdateSmartMatchStageForm,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+    volunteer_id: int = Path(..., description="Volunteer ID"),
+):
+    """
+    Update the smart match stage and status for a specific volunteer in a prescreening.
+    
+    **Path Parameters:**
+    - **prescreening_id**: PreScreening ID (PK)
+    - **volunteer_id**: Volunteer ID
+    
+    **Request Body:**
+    ```json
+            {
+                "version_id": 1,
+                "job_id": 1,
+                "stage_id": "smart_match",
+                "stage_status": "smart_match_in_progress",
+                "reset_stage": false
+            }
+    ```
+    
+    **Parameters:**
+    - **version_id**: Version ID of the trial protocol (required)
+    - **job_id**: Smart match job ID (required)
+    - **stage_id**: Stage to assign (required if reset_stage is false)
+      - Valid values: `smart_match`
+    - **stage_status**: Status within the stage (required if reset_stage is false)
+      - For smart_match stage: `smart_match_in_progress`, `smart_match_failure`, `smart_match_success`
+    - **reset_stage**: Boolean flag for resetting the stage (default: false)
+      - `false`: Assign the specified stage_id and stage_status
+      - `true`: Reset the stage (clears current stage/status and deletes all status records)
+
+    **Returns:**
+    - Updated smart match information
+    - Action taken (stage_assigned, status_changed, stage_reset, or no_change)
+    
+    **Example Response (Stage Assigned):**
+    ```json
+            {
+                "status": "success",
+                "message": "Stage updated successfully to 'smart_match' with status 'smart_match_in_progress'.",
+                "data": {
+                    "org_id": 881,
+                    "volunteer_id": 1,
+                    "prescreening_id": 1,
+                    "trial_id": 123,
+                    "version_id": 1,
+                    "job_id": 1,
+                    "current_stage_id": "smart_match",
+                    "current_stage_status_id": "smart_match_in_progress",
+                    "action_taken": "stage_assigned"
+                }
+            }
+    ```
+    
+    **Example Response (Status Changed):**
+    ```json
+            {
+                "status": "success",
+                "message": "Stage status updated successfully to 'smart_match_success'.",
+                "data": {
+                    "org_id": 881,
+                    "volunteer_id": 1,
+                    "prescreening_id": 1,
+                    "trial_id": 123,
+                    "version_id": 1,
+                    "job_id": 1,
+                    "current_stage_id": "smart_match",
+                    "current_stage_status_id": "smart_match_success",
+                    "action_taken": "status_changed"
+                }
+            }
+    ```
+    """
+    
+    # Set context values from user authentication
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    form.trial_id = prescreening_id
+    form.volunteer_id = volunteer_id
+    
+    return await update_smartmatch_stage_handler(form, db)

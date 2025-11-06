@@ -1,5 +1,3 @@
-import os
-import json
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
@@ -21,6 +19,7 @@ from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, P
 from common.sqlalchemy_models.apps.app import AppList
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.utils_volunteer_query import VolunteerQueryBuilder
+from common.utils.prescreen.default_workflows import get_default_workflows
 
 
 logger = logging.getLogger(__name__)
@@ -552,6 +551,13 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in PreScreeningStatus
                 ]
+            }
+
+        elif module == 'my_prescreening_volunteers':
+            smartmatch_workflow, *_ = get_default_workflows()
+
+            output = {
+                'smart_match_workflow': smartmatch_workflow['smart_match']
             }
 
         return StandardResponse(
