@@ -10,7 +10,7 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
+from common.sqlalchemy_models.ehr.patschema import MyVolunteers     # Don't delete this record even thought it's not used.
 from common.sqlalchemy_models.smart_match.smart_match import SmartMatch, SmartMatchStatus
 from common.utils.prescreen.default_workflows import get_default_workflows
 
@@ -295,7 +295,7 @@ if __name__ == "__main__":
         version_id=1,
         job_id=1,
         stage_id="smart_match",
-        stage_status="smart_match_in_progress",
+        stage_status="smart_match_failure",
         reset_stage=False
     )
 
