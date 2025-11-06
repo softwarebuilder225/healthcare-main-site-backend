@@ -1,39 +1,58 @@
-from typing                             import Any, Dict
+from typing                     import Optional,Any, Dict
+from sqlalchemy                 import select
+from pydantic                   import BaseModel, Field
+from common.db.dependencies     import DBSession
+from common.models.api_models   import StandardResponse, ResponseStatus, PaginationRequest
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode
+from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStudies
+from common.utils.pagination    import get_pagination_dict
+import logging 
 
-from util_postgres                      import process_event_rds, publish_error_message, get_db_session, Event
-from sqlalchemy_models.ie               import IEInterimGlobalCode
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
+class IEInterimGlobalCodeRequestForm(BaseModel):
+    trial_id: int = Field(..., description="The NCT ID of the trial.")
+    version_id: int = Field(..., description="The version ID of the trial.")
 
-@process_event_rds("nct_id", "version_id")
-def handler(event: Dict[str, Any], context: Any, e: Event, pg_conn: Any) -> Dict[str, Any]:
-    with get_db_session() as session:
-        try:
-            nct_id      = e.event_body.get("nct_id")
-            version_id  = e.event_body.get("version_id")
+class IEInterimGlobalCodeResponse(BaseModel):
+    query_title: Optional[str] = Field(None, description="The title of the IE Interim Global Code query.")
+    query: Optional[Dict[str, Any]] = Field(None, description="The IE Interim Global Code query.")
 
-            ie_interim_global_code = session.query(IEInterimGlobalCode.query_title, 
-                                                   IEInterimGlobalCode.query).filter_by(nct_id=nct_id, 
-                                                                                        version_id=version_id).first()
-            output = {}
-            if ie_interim_global_code:
-                output = {
-                    'query_title' : ie_interim_global_code.query_title,
-                    'query'       : ie_interim_global_code.query
-                }
-            return output
-        except Exception as e:
-            return_msg = publish_error_message(e)
-            return return_msg
-   
+async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
+
+    try:
+        trial_id = form.trial_id
+        version_id  = form.version_id
+
+        result = await db.execute(select(IEInterimGlobalCode.query_title, 
+                                        IEInterimGlobalCode.query).where(
+                                                    IEInterimGlobalCode.trial_id==trial_id, 
+                                                    IEInterimGlobalCode.version_id==version_id))
+        ie_interim_global_code = result.first()
+        output = {}
+        if ie_interim_global_code:
+            output = {
+                'query_title' : ie_interim_global_code.query_title,
+                'query'       : ie_interim_global_code.query
+            }
+
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            data=IEInterimGlobalCodeResponse(**output),
+            message="IE Interim Global Code fetched successfully."
+        )
+    except Exception as e:
+        logger.error(f"Error in fetching IE Interim Global Code: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred while fetching IE Interim Global Code."
+        )
 
 if __name__ == "__main__":
     import os
+    from common.utils.utils_test import test_handler
     os.environ['STAGE'] = 'dev'
-    event = {
-        "context" : { "sub": "kitsa_backend_operations", },
-        "body": {
-            "_rds_conn_": "local",
-            "nct_id" : "NCT06383390",
-            "version_id" : 1
-        }}
-    print(handler(event,""))
+    form = IEInterimGlobalCodeRequestForm(trial_id=1, version_id=1)
+    result = test_handler(handler, form)
+    print(result)
