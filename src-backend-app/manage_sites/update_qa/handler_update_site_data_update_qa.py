@@ -327,8 +327,8 @@ if __name__ == "__main__":
 
     # Test with all question types from the schema
     request = UpdateSiteQAForm(
-        user_id=1,
-        site_id=46941,
+        user_id=55,
+        site_id=1700,
         active_org_id=1,
         answers={
             # Basic Information Group
@@ -336,11 +336,11 @@ if __name__ == "__main__":
             "site_overview": "Leading academic medical center with over 25 years of clinical research excellence",
             
             # Team & Expertise Group
-            "total_team": 47,
-            "total_pi": 12,
-            "total_crc": 18,
+            "total_team": 10,
+            "total_pi": 10,
+            "total_crc": 12,
             "languages_spoken": {
-                "standard": ["english", "spanish", "mandarin"],
+                "standard": ["english", "mandarin"],
                 "custom": ["American Sign Language", "Haitian Creole"]
             },
             
@@ -350,7 +350,7 @@ if __name__ == "__main__":
             "patient_populations_served": ["pediatric", "adult", "geriatric"],
             
             # Phase Capabilities Group
-            "phase_capabilities": ["phase_1", "phase_2", "phase_3"],
+            "phase_capabilities": ["phase_1", "phase_2", "phase_3", 'phase_4'],
             "phase_1_unit": True,
             
             # Additional Capabilities Group
@@ -383,7 +383,17 @@ if __name__ == "__main__":
                 "custom": ["Single-cell RNA sequencing", "CRISPR screening"]
             },
             "lab_certifications": ["cap", "clia"],
-            "onsite_lab": True
+            "onsite_lab": True,
+            "parking_options": {
+                "standard": ["paid_parking_garage", "on_site_parking"]
+            },
+            "amenities_available": {
+                "standard": ["restroom", "gender_neutral_restroom", "nursing_room"]
+            },
+            "accessibility_features": {
+                "standard": ["wheelchair_accessible_entrance", "wheelchair_accessible_parking_lot", "wheelchair_accessible_restroom"]
+            },
+            "facebook_page_url": "https://www.facebook.com/YourSitePage"
         }
     )
     
