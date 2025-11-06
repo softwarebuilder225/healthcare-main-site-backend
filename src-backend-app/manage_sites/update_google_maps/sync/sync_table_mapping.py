@@ -42,7 +42,7 @@ SITE_MEDIA_MAPPING = {
     'media_type': ['type'],
     'title': [],
     'description': [],
-    'url': ['photo_url'],
+    'url': ['photo_url_large', 'photo_url'],
     'source': [],
     'source_url': [],
     'latitude': ['latitude'],
@@ -53,6 +53,51 @@ SITE_MEDIA_MAPPING = {
     'file_metadata': {
         'photo_id': ['photo_id'],
     }
+}
+
+# SITE DATA ANSWER REGISTRY MAPPING
+SITE_DATA_ANSWER_REGISTRY_MAPPING = {
+    # Database column: List of possible Google Maps field names
+    'amenities_available' : [
+        "about.details.Amenities.Restroom",
+        "about.details.Amenities.Gender-neutral restroom",
+        "about.details.Children.Nursing room"
+    ],
+    'accessibility_features' : [
+        "about.details.Accessibility.Wheelchair accessible entrance",
+        "about.details.Accessibility.Wheelchair accessible parking lot",
+        "about.details.Accessibility.Wheelchair accessible restroom",
+        "about.details.Accessibility.Assistive hearing loop",
+        "about.details.Accessibility.Wheelchair accessible seating"
+    ],
+    'parking_options' : [
+        "about.details.Parking.Paid parking garage", 
+        "about.details.Parking.On-site parking"
+    ],
+    'facebook_page_url' : "emails_and_contacts.facebook",
+    'instagram_profile_url' : "emails_and_contacts.instagram",
+    'yelp_business_page_url' : "emails_and_contacts.yelp",
+    'tiktok_profile_url' : "emails_and_contacts.tiktok",
+    'snapchat_profile_url' : "emails_and_contacts.snapchat",
+    'twitter_profile_url' : "emails_and_contacts.twitter",
+    'linkedIn_page_url' : "emails_and_contacts.linkedin",
+    'gitHub_profile_url' : "emails_and_contacts.github",
+    'youtube_channel_url' : "emails_and_contacts.youtube",
+    'pinterest_profile_url' : "emails_and_contacts.pinterest"
+}
+
+# ANSWER REGISTRY BOOLEAN TO VALUE MAPPING
+BOOLEAN_TO_VALUE_MAPPING = {
+    'about.details.Amenities.Restroom': 'restroom',
+    'about.details.Amenities.Gender-neutral restroom': 'gender_neutral_restroom',
+    'about.details.Children.Nursing room': 'nursing_room',
+    'about.details.Accessibility.Wheelchair accessible entrance': 'wheelchair_accessible_entrance',
+    'about.details.Accessibility.Wheelchair accessible parking lot': 'wheelchair_accessible_parking_lot',
+    'about.details.Accessibility.Wheelchair accessible restroom': 'wheelchair_accessible_restroom',
+    'about.details.Accessibility.Assistive hearing loop': 'assistive_hearing_loop',
+    'about.details.Accessibility.Wheelchair accessible seating': 'wheelchair_accessible_seating',
+    'about.details.Parking.Paid parking garage': 'paid_parking_garage',
+    'about.details.Parking.On-site parking': 'on_site_parking'
 }
 
 
@@ -201,3 +246,31 @@ def get_nested_value(data: dict, field_path: str):
         return value
     except (KeyError, TypeError):
         return None
+    
+def get_mapped_value_list(data: dict, field_list: list, default=None):
+    """
+    Get the list of non-null values from a list of possible field names.
+    
+    Args:
+        data: Dictionary containing the data
+        field_list: List of field names to check (in priority order)
+        default: Default value if no field has data
+        
+    Returns:
+        list of values found, or default
+    """
+    values = []
+
+    for field_name in field_list:
+        value = data.get(field_name)
+        
+        if value is not None and value != '':
+            if isinstance(value, bool):
+                # Map boolean to specific value if defined
+                mapped_value = BOOLEAN_TO_VALUE_MAPPING.get(field_name)
+                if mapped_value:
+                    values.append(mapped_value)
+            else:
+                values.append(value)
+
+    return values if values else default

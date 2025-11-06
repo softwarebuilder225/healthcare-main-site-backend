@@ -10,7 +10,7 @@ import logging
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
-from sqlalchemy import select, and_, delete
+from sqlalchemy import select, and_, delete, update
 from sqlalchemy.dialects.postgresql import insert
 from decimal import Decimal
 import requests
@@ -27,7 +27,7 @@ from common.sqlalchemy_models.sites.site import (
     SiteMedia
 )
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.sqlalchemy_models.sites.site_data import SiteDataGoogleMaps
+from common.sqlalchemy_models.sites.site_data import SiteDataGoogleMaps, SiteDataAnswerRegistry, SiteDataQuestionRegistry
 
 from common.utils.utils_photos import (
     validate_image_file, process_image, upload_photo_to_s3, 
@@ -39,11 +39,13 @@ from manage_sites.update_google_maps.sync.sync_table_mapping import (
     SITE_CONTACT_MAPPING,
     SITE_LOCATION_MAPPING,
     SITE_MEDIA_MAPPING,
+    SITE_DATA_ANSWER_REGISTRY_MAPPING,
     NUMERIC_FIELDS,
     DEFAULT_VALUES,
     SKIP_IF_EMPTY,
     get_mapped_value,
-    get_nested_value
+    get_nested_value,
+    get_mapped_value_list
 )
 
 from common.utils.config_settings import get_settings
@@ -64,10 +66,8 @@ class SyncGoogleMapsDataForm(BaseModel):
     place_id                        : str = Field(..., description="Google Maps place_id")
     profile_id                      : str = Field(..., description="Profile ID of the site to sync data to")
     
-    # Optional flags to control what gets synced
-    sync_contact                    : bool = Field(True, description="Sync contact information")
-    sync_location                   : bool = Field(True, description="Sync location information")
-    sync_media                      : bool = Field(True, description="Sync media (photos)")
+    # List of photo IDs to sync (if empty, sync first 10 photos)
+    photo_ids                       : List[str] = Field([], description="List of photo IDs to sync from Google Maps data")
 
     # System fields
     user_id                         : Optional[int] = Field(None, description="User ID making the request")
@@ -79,9 +79,7 @@ class SyncGoogleMapsDataForm(BaseModel):
             "example": {
                 "place_id": "ChIJN1t_tDeuEmsRUsoyG83frY4",
                 "site_id": 46941,
-                "sync_contact": True,
-                "sync_location": True,
-                "sync_media": True
+                "photo_ids": ["123", "456", "789"]
             }
         }
     }
@@ -132,6 +130,126 @@ def convert_timestamp_to_datetime(timestamp: Any) -> Optional[datetime]:
     except Exception as e:
         logger.warning(f"Could not convert timestamp {timestamp} to datetime: {e}")
         return None
+    
+def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any) -> Dict[str, Any]:
+    """
+    Basic validation and formatting of answer value.
+    Returns properly formatted value for storage in value_override.
+    """
+    if answer_value is None or answer_value == "" or answer_value == {}:
+        return None
+    
+    # For multiselect_with_other format (JSON with standard/custom)
+    if question.form_field_type and question.form_field_type.value == "multiselect_with_other":
+        if isinstance(answer_value, dict):
+            # Validate that only 'standard' and 'custom' keys are present
+            allowed_keys = {"standard", "custom"}
+            provided_keys = set(answer_value.keys())
+            invalid_keys = provided_keys - allowed_keys
+            
+            if invalid_keys:
+                logger.warning(f"Invalid keys {invalid_keys} in multiselect_with_other for {question.id}. Only 'standard' and 'custom' are allowed.")
+                return None
+            
+            # Ensure standard and custom are lists if present
+            if "standard" in answer_value and not isinstance(answer_value["standard"], list):
+                logger.warning(f"'standard' must be a list for {question.id}")
+                return None
+            
+            if "custom" in answer_value and not isinstance(answer_value["custom"], list):
+                logger.warning(f"'custom' must be a list for {question.id}")
+                return None
+            
+            # Validate standard values against allowed options
+            if "standard" in answer_value and question.allowed_values and "options" in question.allowed_values:
+                options = question.allowed_values["options"]
+                if options and isinstance(options[0], dict):
+                    valid_values = [opt["value"] for opt in options]
+                else:
+                    valid_values = options
+                
+                invalid_standard_values = [v for v in answer_value["standard"] if v not in valid_values]
+                if invalid_standard_values:
+                    logger.warning(f"Invalid standard values {invalid_standard_values} for {question.id}. Allowed values: {valid_values}")
+                    return None
+            
+            return {"value": answer_value}
+        else:
+            logger.warning(f"multiselect_with_other expects dict with 'standard' and 'custom' keys for {question.id}, got {type(answer_value)}")
+            return None
+    
+    # For array types (regular multiselect) - must be a list
+    if question.answer_data_type and question.answer_data_type.value == "array":
+        if not isinstance(answer_value, list):
+            logger.warning(f"Array type expected for {question.id}, got {type(answer_value)}")
+            return None
+        
+        # Validate against allowed values for regular multiselect
+        if question.allowed_values and "options" in question.allowed_values:
+            options = question.allowed_values["options"]
+            
+            # Extract valid values based on option format
+            if options and isinstance(options[0], dict):
+                valid_values = [opt["value"] for opt in options]
+            else:
+                valid_values = options
+            
+            # Check if all values are valid
+            invalid_values = [v for v in answer_value if v not in valid_values]
+            if invalid_values:
+                logger.warning(f"Invalid values {invalid_values} for {question.id}. Allowed values: {valid_values}")
+                return None
+        
+        return {"value": answer_value}
+    
+    # For boolean type
+    if question.answer_data_type and question.answer_data_type.value == "boolean":
+        if isinstance(answer_value, bool):
+            return {"value": answer_value}
+        # Convert string to boolean
+        if isinstance(answer_value, str):
+            return {"value": answer_value.lower() in ["true", "yes", "1"]}
+        # Reject other types
+        logger.warning(f"Boolean type expected for {question.id}, got {type(answer_value)}")
+        return None
+    
+    # For integer/number types
+    if question.answer_data_type and question.answer_data_type.value in ["integer", "float"]:
+        # Check if it's already the correct numeric type
+        if question.answer_data_type.value == "integer":
+            if isinstance(answer_value, bool):
+                # Reject boolean as integer
+                logger.warning(f"Integer type expected for {question.id}, got boolean")
+                return None
+            if isinstance(answer_value, int):
+                return {"value": answer_value}
+        else:  # float
+            if isinstance(answer_value, (int, float)) and not isinstance(answer_value, bool):
+                return {"value": float(answer_value)}
+        
+        # Try to convert from string
+        try:
+            if question.answer_data_type.value == "integer":
+                return {"value": int(answer_value)}
+            else:
+                return {"value": float(answer_value)}
+        except (ValueError, TypeError):
+            logger.warning(f"Invalid number format for {question.id}: {answer_value}")
+            return None
+    
+    # For string/text types
+    if question.answer_data_type and question.answer_data_type.value == "string":
+        if not isinstance(answer_value, str):
+            logger.warning(f"String type expected for {question.id}, got {type(answer_value)}")
+            # Try to convert to string
+            try:
+                return {"value": str(answer_value)}
+            except:
+                return None
+        return {"value": answer_value}
+    
+    # Default: wrap value (for json and other types)
+    return {"value": answer_value}
 
 
 async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -294,7 +412,7 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         raise
 
 
-async def sync_media_info(session, site_data: KitsaSite, data: Dict[str, Any]) -> Dict[str, Any]:
+async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Sync media (photos) information to SiteMedia table using mapping configuration.
     
@@ -321,42 +439,57 @@ async def sync_media_info(session, site_data: KitsaSite, data: Dict[str, Any]) -
             logger.info(f"No photos found to sync for site_id: {site_data.id}")
             return {"success": True, "message": "No media to sync"}
         
-        # Delete photos for this site_id before inserting new ones
-        logger.info(f"Processing deletion of existing photos for site_id: {site_data.id}")
-            
-        # Get the photos to delete
-        photos_to_delete_query = select(SiteMedia).where(
-            SiteMedia.site_id == site_data.id,
-            SiteMedia.media_type == MediaType.PHOTO
-        )
-        photos_to_delete_result = await session.execute(photos_to_delete_query)
-        photos_to_delete = photos_to_delete_result.scalars().all()
+        # if photo_ids provided, filter photos to only those IDs
+        if photo_ids:
+            filtered_photos = []
+            for photo in photos:
+                photo_id = get_mapped_value(photo, SITE_MEDIA_MAPPING['file_metadata'].get('photo_id', []))
+                if photo_id and str(photo_id) in map(str, photo_ids):
+                    filtered_photos.append(photo)
+            photos = filtered_photos
+            logger.info(f"Filtered photos to {len(photos)} based on provided photo_ids")
+        else:
+            # Limit to first 10 photos if no photo_ids provided
+            photos = photos[:10]
+            logger.info(f"No photo_ids provided, limiting to first {len(photos)} photos")
+        
 
-        s3_objects_to_delete = []
+        if photos:
+            # Delete photos for this site_id before inserting new ones
+            logger.info(f"Processing deletion of existing photos for site_id: {site_data.id}")
+            # Get the photos to delete
+            photos_to_delete_query = select(SiteMedia).where(
+                SiteMedia.site_id == site_data.id,
+                SiteMedia.media_type == MediaType.PHOTO
+            )
+            photos_to_delete_result = await session.execute(photos_to_delete_query)
+            photos_to_delete = photos_to_delete_result.scalars().all()
 
-        if photos_to_delete:
-            for photo in photos_to_delete:
-                if photo.url:
-                    s3_objects_to_delete.append(photo.url)
+            s3_objects_to_delete = []
 
-                if photo.thumbnail_url:
-                    s3_objects_to_delete.append(photo.thumbnail_url)
+            if photos_to_delete:
+                for photo in photos_to_delete:
+                    if photo.url:
+                        s3_objects_to_delete.append(photo.url)
 
-                if photo.medium_url:
-                    s3_objects_to_delete.append(photo.medium_url)
+                    if photo.thumbnail_url:
+                        s3_objects_to_delete.append(photo.thumbnail_url)
 
-        if s3_objects_to_delete:
-            logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
-            delete_s3_objects(s3_objects_to_delete)
-            logger.info("S3 documents deleted successfully")
+                    if photo.medium_url:
+                        s3_objects_to_delete.append(photo.medium_url)
 
-        # Delete from database
-        delete_stmt = delete(SiteMedia).where(
-            SiteMedia.site_id == site_data.id,
-            SiteMedia.media_type == MediaType.PHOTO
-        )
-        await session.execute(delete_stmt)
-        logger.info(f"Deleted {len(photos_to_delete)} site media records from database")
+            if s3_objects_to_delete:
+                logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
+                delete_s3_objects(s3_objects_to_delete)
+                logger.info("S3 documents deleted successfully")
+
+            # Delete from database
+            delete_stmt = delete(SiteMedia).where(
+                SiteMedia.site_id == site_data.id,
+                SiteMedia.media_type == MediaType.PHOTO
+            )
+            await session.execute(delete_stmt)
+            logger.info(f"Deleted {len(photos_to_delete)} site media records from database")
     
 
 
@@ -551,6 +684,114 @@ async def sync_media_info(session, site_data: KitsaSite, data: Dict[str, Any]) -
         raise
 
 
+async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Sync registry question answers to SiteDataAnswerRegistry table using mapping configuration
+    TO DO: Implement this function based on registry question mappings
+    """
+    try:
+        # Placeholder implementation
+        logger.info(f"Syncing registry answers for site_id: {site_id}")
+        registry_answers_data = {}
+
+        for question_id, search_fields in SITE_DATA_ANSWER_REGISTRY_MAPPING.items():
+            if isinstance(search_fields, str):
+                answer_value = get_mapped_value(data, [search_fields])
+            elif isinstance(search_fields, list):
+                answer_value = get_mapped_value_list(data, search_fields)
+            else:
+                answer_value = None
+                logger.warning(f"No mapping found for question_id: {question_id}")
+                continue
+
+            if answer_value is not None:
+                registry_answers_data[question_id] = {"standard": answer_value}
+
+        print(f"Registry answers data to sync: {registry_answers_data}")
+
+        if not registry_answers_data:
+            logger.info(f"No registry answers found to sync for site_id: {site_id}")
+            return {"success": True, "message": "No registry answers to sync"}
+        
+        # Get question details for validation
+        question_names = list(registry_answers_data.keys())
+        if not question_names:
+            logger.info(f"No registry answers found to sync for site_id: {site_id}")
+            return {"success": True, "message": "No registry answers to sync"}
+        
+        # Get full question details for validation
+        questions_query = select(SiteDataQuestionRegistry).where(
+            and_(
+                SiteDataQuestionRegistry.id.in_(question_names),
+                SiteDataQuestionRegistry.is_active == True
+            )
+        )
+        questions_result = await session.execute(questions_query)
+        questions = {q.id: q for q in questions_result.scalars().all()}
+        
+        # Check for invalid question names
+        invalid_question_names = set(question_names) - set(questions.keys())
+        if invalid_question_names:
+            return {"success": False, "message": f"Invalid question names: {list(invalid_question_names)}"}
+
+        # Reset the existing answers for the site to null before updating
+        reset_stmt = update(SiteDataAnswerRegistry).where(
+            SiteDataAnswerRegistry.site_id == site_id
+        ).values(
+            value_google={}
+        )
+
+        await session.execute(reset_stmt)
+
+        # Process and validate each answer
+        updated_answers = []
+        validation_warnings = []
+        
+        for question_name, answer_value in registry_answers_data.items():
+            question = questions[question_name]
+            
+            # Validate and format the answer
+            formatted_value = validate_answer_value(question, answer_value)
+            
+            if formatted_value is None:
+                validation_warnings.append(f"Skipped invalid value for {question_name}")
+                continue
+            
+            # Use PostgreSQL UPSERT
+            upsert_stmt = insert(SiteDataAnswerRegistry).values(
+                site_id=site_id,
+                question_id=question.id,
+                value_google=formatted_value,
+                value_override=formatted_value,
+                is_active=True
+            )
+            
+            # On conflict, update only value_override
+            upsert_stmt = upsert_stmt.on_conflict_do_update(
+                index_elements=['site_id', 'question_id'],
+                set_={'value_google': formatted_value, 'value_override': formatted_value}
+            )
+            
+            await session.execute(upsert_stmt)
+            updated_answers.append({
+                "question_name": question_name,
+                "question_id": question.id
+            })
+
+        await session.commit()
+
+        logger.info(f"Updated {len(updated_answers)} registry answers for site_id: {site_id}")
+        return {
+            "success": True,
+            "message": f"Updated {len(updated_answers)} registry answers",
+            "updated_answers": updated_answers
+        }
+
+    except Exception as e:
+        logger.error(f"Error syncing registry answers: {e}")
+        await session.rollback()
+        raise
+
 async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
     """
     Main handler for syncing Google Maps data to site tables
@@ -558,6 +799,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
     try:
         place_id = form.place_id
         profile_id = form.profile_id
+        photo_ids = form.photo_ids
         
         # 1. Verify site exists
         site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
@@ -594,33 +836,43 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
         results = {
             'contact': None,
             'location': None,
-            'media': None
+            'media': None,
+            'registry_answers': None
         }
+
+        # Sync contact info from Google Maps data
+        try:
+            results['contact'] = await sync_contact_info(db, site.id, parsed_data)
+        except Exception as e:
+            logger.error(f"Failed to sync contact info: {e}")
+            results['contact'] = {"success": False, "error": str(e)}
+
+    
+        # Sync Location info from Google Maps data
+        try:
+            results['location'] = await sync_location_info(db, site.id, place_id, parsed_data)
+        except Exception as e:
+            logger.error(f"Failed to sync location info: {e}")
+            results['location'] = {"success": False, "error": str(e)}
         
-        if form.sync_contact:
-            try:
-                results['contact'] = await sync_contact_info(db, site.id, parsed_data)
-            except Exception as e:
-                logger.error(f"Failed to sync contact info: {e}")
-                results['contact'] = {"success": False, "error": str(e)}
-        
-        if form.sync_location:
-            try:
-                results['location'] = await sync_location_info(db, site.id, place_id, parsed_data)
-            except Exception as e:
-                logger.error(f"Failed to sync location info: {e}")
-                results['location'] = {"success": False, "error": str(e)}
-        
-        if form.sync_media:
-            try:
-                results['media'] = await sync_media_info(db, site, parsed_data)
-            except Exception as e:
-                logger.error(f"Failed to sync media info: {e}")
-                results['media'] = {"success": False, "error": str(e)}
+        # Sync Media info from Google Maps data
+        try:
+            results['media'] = await sync_media_info(db, site, photo_ids, parsed_data)
+        except Exception as e:
+            logger.error(f"Failed to sync media info: {e}")
+            results['media'] = {"success": False, "error": str(e)}
+
+        # Sync Registry question answers
+        try:
+            results['registry_answers'] = await sync_registry_answers(db, site.id, parsed_data)
+        except Exception as e:
+            logger.error(f"Failed to sync registry answers: {e}")
+            results['registry_answers'] = {"success": False, "error": str(e)}
+
         
         # 5. Prepare response
         success_count = sum(1 for r in results.values() if r and r.get('success'))
-        total_count = sum(1 for v in [form.sync_contact, form.sync_location, form.sync_media] if v)
+        total_count = len(results)
         
         if success_count == 0:
             return StandardResponse(
@@ -657,9 +909,7 @@ if __name__ == "__main__":
     request = SyncGoogleMapsDataForm(
         place_id="ChIJM2SvlmAUK4cRRVA7bCJ88dQ",
         profile_id='84000231-akdh-phoenix-arizona-49d4a6',
-        sync_contact=False,
-        sync_location=False,
-        sync_media=True,
+        photo_ids=["EkzHo8dS_f-nHzA-fqkt9Q"],
         user_id=55
     )
     result = test_handler(handler, request, stage='dev')
