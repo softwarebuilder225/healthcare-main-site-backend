@@ -25,13 +25,13 @@ class UpdateSmartMatchStageForm(BaseModel):
     version_id:     int = Field(..., description="Version ID")
     job_id:         int = Field(..., description="Job ID")
 
-    stage_id:       Optional[str] = Field(None, description="Stage ID to assign (e.g., 'smart_match', 'in_contact', 'prescreening')")
-    stage_status:   Optional[str] = Field(None, description="Stage Status ID to assign (e.g., 'smart_match_in_progress')")
+    stage_id:       Optional[str] = Field("smart_match", description="Stage ID to assign (e.g., 'smart_match', 'in_contact', 'prescreening')")
+    stage_status_id:   Optional[str] = Field(None, description="Stage Status ID to assign (e.g., 'smart_match_in_progress')")
     reset_stage:    Optional[bool] = Field(False, description="If true, resets the stage (clears current stage and deletes status records)")
 
     user_id:        Optional[int] = Field(None, description="User ID making the request")
     org_id:         Optional[int] = Field(None, description="Organization ID")
-    
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -42,7 +42,7 @@ class UpdateSmartMatchStageForm(BaseModel):
                 "version_id": 1,
                 "job_id": 1,
                 "stage_id": "smart_match",
-                "stage_status": "smart_match_in_progress",
+                "stage_status_id": "smart_match_in_progress",
                 "reset_stage": False
             }
         }
@@ -57,7 +57,7 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
     """
     # Get workflow definitions
     smart_match_workflow, *_ = get_default_workflows('1')
-    
+
     # Validate stage_id and stage_status if not resetting
     if not form.reset_stage:
         if not form.stage_id:
@@ -65,21 +65,21 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="stage_id is required when reset_stage is False"
             )
-            
+
         # Check if stage_id exists in workflow
         if form.stage_id not in smart_match_workflow:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Invalid Stage ID: {form.stage_id}"
             )
-        
+
         # Validate stage_status if provided
-        if form.stage_status:
+        if form.stage_status_id:
             stage_statuses = smart_match_workflow[form.stage_id].get("stage_status", {})
-            if form.stage_status not in [item["stage_status_id"] for item in stage_statuses]:
+            if form.stage_status_id not in [item["stage_status_id"] for item in stage_statuses]:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Invalid Stage Status ID: {form.stage_status} for stage: {form.stage_id}"
+                    detail=f"Invalid Stage Status ID: {form.stage_status_id} for stage: {form.stage_id}"
                 )
 
     # Get smart match record
@@ -90,26 +90,26 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
         SmartMatch.version_id == form.version_id,
         SmartMatch.job_id == form.job_id
     )
-    
+
     result = await db.execute(smart_match_query)
     smart_match: SmartMatch = result.scalar_one_or_none()
-    
+
     if smart_match is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Smart match record not found for volunteer {form.volunteer_id}"
         )
-    
+
     # Track action taken
     action_taken = None
-    
+
     # Update Smart Match Table
     if form.reset_stage:
         # Reset stage: clear current stage and stage status
         smart_match.current_stage_id = None
         smart_match.current_stage_status_id = None
         action_taken = "stage_reset"
-        
+
         # Delete all smart match status records for this volunteer
         delete_stmt = delete(SmartMatchStatus).where(
             SmartMatchStatus.org_id == form.org_id,
@@ -119,14 +119,14 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
             SmartMatchStatus.job_id == form.job_id
         )
         await db.execute(delete_stmt)
-        
+
     else:
         # Get workflow info for the stage
         stage_info = smart_match_workflow[form.stage_id]
         stage_statuses = stage_info.get("stage_status", [])
-        
+
         # Determine which stage_status to use
-        target_stage_status = form.stage_status
+        target_stage_status = form.stage_status_id
         if not target_stage_status:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -141,19 +141,19 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
             # Update SmartMatch record
             previous_stage_id = smart_match.current_stage_id
             previous_stage_status_id = smart_match.current_stage_status_id
-            
+
             smart_match.current_stage_id = form.stage_id
             smart_match.current_stage_status_id = target_stage_status
-            
+
             if previous_stage_id == form.stage_id:
                 action_taken = "status_changed"
             else:
                 action_taken = "stage_assigned"
-            
+
             # Create or update SmartMatchStatus record
             if target_stage_status:
                 status_info, *_ = [status for status in stage_statuses if status["stage_status_id"] == target_stage_status]
-                
+
                 # Check if status record exists
                 status_query = select(SmartMatchStatus).where(
                     SmartMatchStatus.org_id == form.org_id,
@@ -164,10 +164,10 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                     SmartMatchStatus.stage_id == form.stage_id,
                     SmartMatchStatus.stage_status_id == target_stage_status
                 )
-                
+
                 status_result = await db.execute(status_query)
                 status_record = status_result.scalar_one_or_none()
-                
+
                 if status_record is None:
                     # Create new status record
                     status_record = SmartMatchStatus(
@@ -191,7 +191,7 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                 else:
                     # Update existing status record
                     status_record.current_stage = True
-                
+
                 # Set all other status records for this volunteer to current_stage=False
                 update_other_statuses = select(SmartMatchStatus).where(
                     SmartMatchStatus.org_id == form.org_id,
@@ -201,10 +201,10 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                     SmartMatchStatus.job_id == form.job_id,
                     SmartMatchStatus.id != (status_record.id if status_record.id else 0)
                 )
-                
+
                 other_statuses_result = await db.execute(update_other_statuses)
                 other_statuses = other_statuses_result.scalars().all()
-                
+
                 for other_status in other_statuses:
                     other_status.current_stage = False
 
@@ -219,7 +219,7 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to update smart match stage"
         )
-    
+
     # Build response
     response_data = {
         "org_id": smart_match.org_id,
@@ -232,7 +232,7 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
         "current_stage_status_id": smart_match.current_stage_status_id,
         "action_taken": action_taken
     }
-    
+
     # Create appropriate message based on action
     if action_taken == "stage_reset":
         message = "Stage reset successfully. All status records deleted."
@@ -242,7 +242,7 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
         message = f"Stage status updated successfully to '{smart_match.current_stage_status_id}'."
     else:  # stage_assigned
         message = f"Stage updated successfully to '{form.stage_id}' with status '{smart_match.current_stage_status_id}'."
-    
+
     return StandardResponse(
         status=ResponseStatus.SUCCESS,
         message=message,
@@ -253,11 +253,11 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
 async def handler(form: UpdateSmartMatchStageForm, db: DBSession):
     """
     Update smart match stage for a volunteer.
-    
+
     Can either:
     1. Assign a new stage (sets current_stage_id and current_stage_status_id, creates/updates SmartMatchStatus record)
     2. Reset the stage (clears current_stage_id and current_stage_status_id, deletes all status records)
-    
+
     When assigning a stage:
     - If stage_status is provided, uses that status
     - If stage_status is not provided, uses the init_stage status from workflow
@@ -267,7 +267,7 @@ async def handler(form: UpdateSmartMatchStageForm, db: DBSession):
     """
     try:
         return await update_smartmatch_stage(form, db)
-            
+
     except SQLAlchemyError as dbe:
         logger.error(f"Database error updating smart match stage: {str(dbe)}")
         raise HTTPException(
