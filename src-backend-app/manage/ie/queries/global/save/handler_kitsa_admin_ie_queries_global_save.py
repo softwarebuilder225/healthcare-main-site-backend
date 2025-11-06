@@ -5,8 +5,6 @@ import logging
 from common.db.dependencies     import DBSession
 from common.models.api_models   import StandardResponse, ResponseStatus, PaginationRequest
 from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode,IESource
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStudies
-from common.utils.pagination    import get_pagination_dict
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 logging.basicConfig(level=logging.INFO)
