@@ -1,21 +1,20 @@
-from typing                     import Optional,Any, Dict
-from sqlalchemy                 import select
-from pydantic                   import BaseModel, Field
 import logging 
-from common.db.dependencies     import DBSession
-from common.models.api_models   import StandardResponse, ResponseStatus, PaginationRequest
+from typing                                      import Optional,Any, Dict
+from sqlalchemy                                  import select
+from pydantic                                    import BaseModel, Field
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode,IESource
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class IEInterimGlobalCodeRequestForm(BaseModel):
-    user_id: int = Field(..., description="User ID making the request - Added by system")
-    trial_id: int = Field(..., description="The NCT ID of the trial.")
-    version_id: int = Field(..., description="The version ID of the trial.")
-    query : Dict[str,Any] = Field(..., description="The IE Interim Global Code query.")
-    query_title : str = Field(..., description="The title of the IE Interim Global Code query.")
+    user_id: int                  = Field(..., description="User ID making the request - Added by system")
+    trial_id: int                 = Field(..., description="The NCT ID of the trial.")
+    version_id: int               = Field(..., description="The version ID of the trial.")
+    query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
+    query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
 
 async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
@@ -77,8 +76,6 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    import os
-    os.environ['STAGE'] = 'dev'
     sample_query = {
         "conditions": [
             {
@@ -113,13 +110,6 @@ if __name__ == "__main__":
         "right_brackets": [2, 4]
     }
 
-    # event = {
-
-    #         "nct_id" : "NCT06383390",
-    #         "version_id" : 1,
-    #         "query_title" : "Sample Query",
-    #         "query" : sample_query
-    #     }
     form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=4, version_id=1, query_title="Sample Query", query=sample_query)
-    result = test_handler(handler, form)
+    result = test_handler(handler, form, stage = 'dev')
     print(result)

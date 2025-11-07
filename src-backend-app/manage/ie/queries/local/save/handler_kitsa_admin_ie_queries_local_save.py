@@ -1,23 +1,21 @@
-from typing                     import Optional,Any, Dict
-from sqlalchemy                 import select
-from pydantic                   import BaseModel, Field
 import logging 
-from _common.common.utils.utils_test import test_handler
-from common.db.dependencies     import DBSession
-from common.models.api_models   import StandardResponse, ResponseStatus, PaginationRequest
-from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode,IEInterimLocalCode
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from typing                                      import Optional,Any, Dict
+from sqlalchemy                                  import select
+from pydantic                                    import BaseModel, Field
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IEInterimLocalCode
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class IEInterimLocalCodeRequestForm(BaseModel):
-    user_id: int = Field(..., description="User ID making the request - Added by system")
-    org_id : int = Field(..., description="Organization ID ")
-    trial_id: int = Field(..., description="The NCT ID of the trial.")
-    version_id: int = Field(..., description="The version ID of the trial.")
-    query : Dict[str,Any] = Field(..., description="The IE Interim Global Code query.")
-    query_title : str = Field(..., description="The title of the IE Interim Global Code query.")
+    user_id: int                  = Field(..., description="User ID making the request - Added by system")
+    org_id : int                  = Field(..., description="Organization ID ")
+    trial_id: int                 = Field(..., description="The NCT ID of the trial.")
+    version_id: int               = Field(..., description="The version ID of the trial.")
+    query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
+    query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
 
 async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
@@ -47,8 +45,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
 
         item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id,
-                                                    IEInterimGlobalCode.version_id==version_id,
-                                                    IEInterimGlobalCode.org_id==org_id))
+                                                    IEInterimGlobalCode.version_id==version_id))
         item = item.scalars().first()   
         if item:
             await db.delete(item)
@@ -75,8 +72,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         )
 
 if __name__ == "__main__":
-    import os
-    os.environ["STAGE"] = "dev"
+    from common.utils.utils_test import test_handler
     sample_query = {
         "conditions": [
             {
@@ -110,15 +106,6 @@ if __name__ == "__main__":
         "left_brackets": [1, 3],
         "right_brackets": [2, 4]
     }
-
-    # event = {
-    #         "_rds_conn_": "local",
-    #         "org_id" : "kitsa",
-    #         "nct_id" : "NCT06383390",
-    #         "version_id" : 1,
-    #         "query_title" : "Sample Query",
-    #         "query" : sample_query
-    #     }
-    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=4, version_id=1,org_id=1, query_title="Sample Query", query=sample_query)
-    result = test_handler(handler, form)
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=4, version_id=1,org_id=1, query_title="Sample Query", query=sample_query)
+    result = test_handler(handler, form, stage = 'dev')
     print(result)
