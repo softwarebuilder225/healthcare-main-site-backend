@@ -1,33 +1,38 @@
-from typing                     import Optional,Any, Dict
-from sqlalchemy                 import select
-from pydantic                   import BaseModel, Field
 import logging 
-from common.db.dependencies     import DBSession
-from common.models.api_models   import StandardResponse, ResponseStatus, PaginationRequest
+from typing                                      import Optional,Any, Dict
+from sqlalchemy                                  import select
+from pydantic                                    import BaseModel, Field
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match        import IEInterimLocalCode,IEInterimGlobalCode
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStudies
-from common.utils.pagination    import get_pagination_dict
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
-logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 class IEInterimLocalCodeRequestForm(BaseModel):
-    user_id: int = Field(..., description="User ID making the request - Added by system")
-    org_id: int = Field(..., description="Organization ID making the request - Added by system")
-    trial_id: int = Field(..., description="The NCT ID of the trial.")
+    user_id: int    = Field(..., description="User ID making the request - Added by system")
+    org_id: int     = Field(..., description="Organization ID making the request - Added by system")
+    trial_id: int   = Field(..., description="The NCT ID of the trial.")
     version_id: int = Field(..., description="The version ID of the trial.")
     
 class IEInterimLocalCodeResponse(BaseModel):
-    query_title: Optional[str] = Field(None, description="The title of the IE Interim Global Code query.")
+    query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
     query: Optional[Dict[str, Any]] = Field(None, description="The IE Interim Global Code query.")
 
 async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
     try:
+        admin_user_id = form.user_id
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+        if not is_kitsa_admin_superadmin:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
+            )
+        
         org_id      = form.org_id
         trial_id    = form.trial_id
         version_id  = form.version_id
-        result = await db.execute(select(IEInterimLocalCode.query_title, 
+        result      = await db.execute(select(IEInterimLocalCode.query_title, 
                                                     IEInterimLocalCode.query).where(
                                                     IEInterimLocalCode.trial_id==trial_id, 
                                                     IEInterimLocalCode.version_id==version_id,
@@ -65,10 +70,9 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
 
 
 if __name__ == "__main__":
-    import os
     from common.utils.utils_test import test_handler
-    os.environ['STAGE'] = 'dev'
+
     form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=1, version_id=1,org_id=1)
-    result = test_handler(handler, form)
+    result = test_handler(handler, form, stage = 'dev')
     print(result)
 

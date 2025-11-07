@@ -1,17 +1,17 @@
-import traceback
-from sqlalchemy                     import desc, and_, or_
-import re
-from sqlalchemy_models.ie           import KitsaIESplit, IEQueryMapping
+import traceback, re
+from sqlalchemy                                      import select
+from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQueryMapping
 
 
 
-def insert_queries(session, nct_id, version_id, input_queries):
+async def insert_queries(db, trial_id, version_id, input_queries):
     try:    
                 
-        # Fetch existing records for the given nct_id and version_id to find the next available query_id
-        existing_query_ids = session.query(
+        # Fetch existing records for the given trial_id and version_id to find the next available query_id
+        existing_query_result = await db.execute(select(
                                 IEQueryMapping.query_id
-                                ).all()
+                                ))
+        existing_query_ids = existing_query_result.all()
         
         # -----------------------------------------------
         # Make a list of new QueryIDs to be inserted
@@ -54,13 +54,13 @@ def insert_queries(session, nct_id, version_id, input_queries):
         for criteria_type in ['inclusion', 'exclusion']:
             for criteria in input_queries.get(criteria_type, []):
                 criteria_id = criteria['criteria_id']
-                
-                ie_split_record = session.query(KitsaIESplit).filter_by(
-                    nct_id          = nct_id,
-                    version_id      = version_id,
-                    criteria_type   = criteria_type,
-                    criteria_id     = criteria_id
-                ).first()
+
+                ie_split_record = (await db.execute(select(KitsaIESplit).where(
+                    KitsaIESplit.trial_id          == trial_id,
+                    KitsaIESplit.version_id      == version_id,
+                    KitsaIESplit.criteria_type   == criteria_type,
+                    KitsaIESplit.criteria_id     == criteria_id
+                ))).scalar_one_or_none()
                 
                 if ie_split_record:
                     criteria_text_mapping[(criteria_type, criteria_id)] = ie_split_record.criteria_text
@@ -95,7 +95,7 @@ def insert_queries(session, nct_id, version_id, input_queries):
                     
                     # Insert the record
                     query_mapping = IEQueryMapping(
-                        nct_id          = nct_id,
+                        trial_id          = trial_id,
                         version_id      = version_id,
                         criteria_type   = criteria_type,
                         criteria_id     = criteria_id,
@@ -105,7 +105,7 @@ def insert_queries(session, nct_id, version_id, input_queries):
                         query_text      = " ".join(filter(None, [query['query_text'], f"(HINT: {query['hint']})" if query.get('hint') else None]))
                     )
                     
-                    session.add(query_mapping)
+                    db.add(query_mapping)
                 
                 # Rederive query_mapping_relation using the new query_ids
                 new_query_mapping_relation = query_mapping_relation
@@ -123,18 +123,16 @@ def insert_queries(session, nct_id, version_id, input_queries):
                     query_mapping_description = re.sub(pattern, f'"{query["query_heading"]}"', query_mapping_description)
                 
                 # Update KitsaIESplit with the new query_mapping_relation and query_mapping_description
-                ie_split_record = session.query(KitsaIESplit).filter_by(
-                    nct_id          = nct_id,
-                    version_id      = version_id,
-                    criteria_type   = criteria_type,
-                    criteria_id     = criteria_id
-                ).first()
+                ie_split_record = (await db.execute(select(KitsaIESplit).where(
+                    KitsaIESplit.trial_id          == trial_id,
+                    KitsaIESplit.version_id      == version_id,
+                    KitsaIESplit.criteria_type   == criteria_type,
+                    KitsaIESplit.criteria_id     == criteria_id
+                ))).scalar_one_or_none()
                 
                 if ie_split_record:
                     ie_split_record.query_mapping_relation      = new_query_mapping_relation
                     ie_split_record.query_mapping_description   = query_mapping_description
-        
-        print(f"Successfully added queries and query mappings details in postgresql DB for nct id: {nct_id}")
         
         return True
     
