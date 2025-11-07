@@ -35,6 +35,46 @@ def upgrade() -> None:
         schema='smart_match',
         create_type=False
     )
+    create_table_safely(
+        'kitsa_ie_source',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('trial_id', sa.String(20), nullable=False),
+            sa.Column('version_id', sa.Integer(), nullable=False),
+            sa.Column('version_name', sa.String(255), nullable=True),
+            sa.Column('source', sa.String(255), nullable=True),
+            sa.Column('split_yn', sa.Boolean(), nullable=True),
+            sa.Column('query_mapped_yn', sa.Boolean(), nullable=True),
+            sa.Column('query_registered_yn', sa.Boolean(), nullable=True),
+            sa.Column('query_dnf_yn', sa.Boolean(), nullable=True),
+            sa.Column('criteria_final_yn', sa.Boolean(), nullable=True),
+            sa.Column('interim_yn', sa.Boolean(), nullable=True),
+            sa.Column('status', JSONB, server_default='{}', nullable=True),
+            sa.Column('criteria', Text, nullable=True),
+            sa.Column('gender', sa.String(20), nullable=True),
+            sa.Column('minimum_age', sa.String(20), nullable=True),
+            sa.Column('maximum_age', sa.String(20), nullable=True),
+            sa.Column('healthy_volunteers', sa.String(20), nullable=True),
+            sa.Column('population', Text, nullable=True),
+            sa.Column('gender_description', Text, nullable=True),
+            sa.Column('gender_based', sa.String(20), nullable=True),
+            sa.Column('adult', sa.String(20), nullable=True),
+            sa.Column('child', sa.String(20), nullable=True),
+            sa.Column('older_adult', sa.String(20), nullable=True),
+            sa.Column('notes', Text, nullable=True),
+            sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
+
+            sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
+            sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.UniqueConstraint('trial_id', 'version_id', name='uq_smart_match_ie_source'),
+        ],
+        schema=schema,
+    )
 
     create_table_safely(
         'my_pre_screening',
@@ -42,7 +82,8 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pre_screening_uq_id', sa.String(16), nullable=False, unique=True),
             sa.Column('org_id', sa.BigInteger(), nullable=False),
-            sa.Column('trial_id', sa.String(255), nullable=False),
+            sa.Column('trial_identifier', sa.String(20), nullable=False),
+            sa.Column('trial_id_ie_source', sa.BigInteger(), nullable=False),
             sa.Column('protocol_version_name', sa.String(100), nullable=False),
             sa.Column('status',     PreScreeningStatus, server_default='draft', nullable=False),
             sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
@@ -55,6 +96,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['trial_id_ie_source'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('pre_screening_uq_id', name='uq_my_pre_screening_uq_id'),
         ],
         schema=schema,
@@ -446,47 +488,6 @@ def upgrade() -> None:
         schema=schema,
     )
 
-    create_table_safely(
-        'kitsa_ie_source',
-        [
-            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('version_name', sa.String(255), nullable=True),
-            sa.Column('source', sa.String(255), nullable=True),
-            sa.Column('split_yn', sa.Boolean(), nullable=True),
-            sa.Column('query_mapped_yn', sa.Boolean(), nullable=True),
-            sa.Column('query_registered_yn', sa.Boolean(), nullable=True),
-            sa.Column('query_dnf_yn', sa.Boolean(), nullable=True),
-            sa.Column('criteria_final_yn', sa.Boolean(), nullable=True),
-            sa.Column('interim_yn', sa.Boolean(), nullable=True),
-            sa.Column('status', JSONB, server_default='{}', nullable=True),
-            sa.Column('criteria', Text, nullable=True),
-            sa.Column('gender', sa.String(20), nullable=True),
-            sa.Column('minimum_age', sa.String(20), nullable=True),
-            sa.Column('maximum_age', sa.String(20), nullable=True),
-            sa.Column('healthy_volunteers', sa.String(20), nullable=True),
-            sa.Column('population', Text, nullable=True),
-            sa.Column('gender_description', Text, nullable=True),
-            sa.Column('gender_based', sa.String(20), nullable=True),
-            sa.Column('adult', sa.String(20), nullable=True),
-            sa.Column('child', sa.String(20), nullable=True),
-            sa.Column('older_adult', sa.String(20), nullable=True),
-            sa.Column('notes', Text, nullable=True),
-            sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
-
-            sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-            sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
-        ],
-        [
-            sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'version_id', name='uq_smart_match_ie_source'),
-        ],
-        schema=schema,
-    )
 
     create_table_safely(
         'kitsa_ie_split',
