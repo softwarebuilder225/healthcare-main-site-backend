@@ -12,6 +12,7 @@ from prescreening.handler_prescreening_delete   import handler as delete_prescre
 
 from prescreening.smartmatch.handler_smartmatch_request             import handler as request_smartmatch, RequestSmartmatchForm
 from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
+from prescreening.smartmatch.handler_smartmatch_details_update              import handler as update_smartmatch_details_handler, UpdateSmartMatchDetailsForm
 from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
 from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
 
@@ -622,3 +623,41 @@ async def update_smartmatch_stage(
     form.volunteer_id = volunteer_id
     
     return await update_smartmatch_stage_handler(form, db)
+
+
+@prescreening_router.get('/{prescreening_id}/volunteers/{volunteer_id}/details', summary='Get smart match details')
+async def smartmatch_details(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+    volunteer_id: int = Path(..., description="Volunteer ID"),
+    version_id: int = Query(..., description="Version ID"),
+    job_id: int = Query(..., description="Job ID"),
+):
+    form_data = UpdateSmartMatchDetailsForm(
+        org_id=user_context['active_org_id'],
+        user_id=user_context['user_id'],
+        trial_id=prescreening_id,
+        volunteer_id=volunteer_id,
+        version_id=version_id,
+        job_id=job_id,
+        smart_match_details=None
+    )
+    
+    return await update_smartmatch_details_handler(form_data, db)
+
+
+@prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/details', summary='Update and get smart match details')
+async def smartmatch_details(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: UpdateSmartMatchDetailsForm,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+    volunteer_id: int = Path(..., description="Volunteer ID"),
+):
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    form.trial_id = prescreening_id
+    form.volunteer_id = volunteer_id
+    
+    return await update_smartmatch_details_handler(form, db)
