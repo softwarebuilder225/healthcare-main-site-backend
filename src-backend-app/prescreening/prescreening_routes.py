@@ -16,6 +16,8 @@ from prescreening.smartmatch.handler_smartmatch_details_update              impo
 from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
 from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
 
+from prescreening.jobs.handler_smartmatch_job_list          import handler as list_smartmatch_jobs_handler, GetSmartMatchJobsForm
+
 
 logger = logging.getLogger(__name__)
 prescreening_router = APIRouter()
@@ -661,3 +663,82 @@ async def smartmatch_details(
     form.volunteer_id = volunteer_id
     
     return await update_smartmatch_details_handler(form, db)
+
+
+@prescreening_router.get('/{prescreening_id}/smartmatch/jobs', summary='List smart match jobs for a prescreening')
+async def list_smartmatch_jobs(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+    status: Optional[str] = Query(None, description="Job status filter (e.g., 'completed', 'in_progress', 'failed')"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
+):
+    """
+    List all smart match jobs for a specific prescreening with pagination and optional status filtering.
+    
+    **Path Parameters:**
+    - **prescreening_id**: PreScreening ID (PK)
+    
+    **Query Parameters:**
+    - **status**: Optional filter by job status (completed, in_progress, failed, etc.)
+    - **page**: Page number for pagination (default: 0)
+    - **limit**: Number of results per page (default: 25, max: 100)
+    
+    **Returns:**
+    - List of smart match jobs with complete details
+    - Total count of jobs matching the filter
+    - Pagination metadata
+    
+    **Example Response:**
+    ```json
+    {
+        "status": "success",
+        "message": "Smart match jobs retrieved successfully",
+        "data": {
+            "jobs": [
+                {
+                    "id": 789,
+                    "org_id": 881,
+                    "trial_id": 123,
+                    "job_id": 1,
+                    "version_id": 2,
+                    "status": "completed",
+                    "patients_identified": "45",
+                    "total_patients": "100",
+                    "volunteer_list_names": ["diabetes-study", "phase-3"],
+                    "status_smart_match_basic": {"status": "completed"},
+                    "status_smart_match_interim": {"status": "completed"},
+                    "status_smart_match_final": {"status": "completed"},
+                    "resource_config": {},
+                    "job_owner_info": {"user_id": 47, "username": "john.doe"},
+                    "created_user_id": "47",
+                    "created_timestamp": "15 Jan 2025",
+                    "created_timestamp_unix": 1736899200,
+                    "last_updated_timestamp": "20 Jan 2025",
+                    "last_updated_timestamp_unix": 1737331200
+                }
+            ],
+            "total": 5,
+            "pagination": {
+                "total_count": 5,
+                "page": 0,
+                "limit": 25,
+                "total_pages": 1
+            }
+        }
+    }
+    ```
+    """
+    
+    # Create the form object with the request parameters
+    form = GetSmartMatchJobsForm(
+        user_id=user_context["user_id"],
+        org_id=user_context['active_org_id'],
+        trial_id=prescreening_id,
+        status=status,
+        page=page,
+        limit=limit,
+    )
+    
+    return await list_smartmatch_jobs_handler(form, db)
