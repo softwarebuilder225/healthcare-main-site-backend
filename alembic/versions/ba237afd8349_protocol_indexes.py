@@ -70,7 +70,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_protocol_team_members_can_manage_team', 'protocol_team_members', ['can_manage_team'], 'protocol')
     
     # section_info table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_info', 'protocol')
     create_index_if_not_exists('idx_protocol_section_info_protocol_id', 'section_info', ['protocol_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_info_section_id', 'section_info', ['section_id'], 'protocol')
     
@@ -79,7 +78,6 @@ def upgrade() -> None:
     # --------------------------------------------
 
     # workflow_definitions table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_definitions', 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_definitions_workflow_type', 'workflow_definitions', ['workflow_type'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_definitions_is_active', 'workflow_definitions', ['is_active'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_definitions_is_default', 'workflow_definitions', ['is_default'], 'protocol')
@@ -91,7 +89,6 @@ def upgrade() -> None:
     """)
 
     # workflow_stages table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_stages', 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stages_workflow_definition_id', 'workflow_stages', ['workflow_definition_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stages_stage_type', 'workflow_stages', ['stage_type'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stages_stage_order', 'workflow_stages', ['stage_order'], 'protocol')
@@ -104,7 +101,6 @@ def upgrade() -> None:
     """)
 
     # workflow_stage_instances table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'workflow_stage_instances', 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stage_instances_protocol_id', 'workflow_stage_instances', ['protocol_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stage_instances_section_id', 'workflow_stage_instances', ['section_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_workflow_stage_instances_workflow_stage_id', 'workflow_stage_instances', ['workflow_stage_id'], 'protocol')
@@ -119,7 +115,6 @@ def upgrade() -> None:
     """)
 
     # section_content_versions table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_content_versions', 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_versions_section_id', 'section_content_versions', ['section_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_versions_version_number', 'section_content_versions', ['version_number'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_versions_is_current', 'section_content_versions', ['is_current'], 'protocol')
@@ -128,7 +123,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_protocol_section_content_versions_locked_by', 'section_content_versions', ['locked_by'], 'protocol')
 
     # section_content_comments table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_content_comments', 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_comments_commenter_id', 'section_content_comments', ['commenter_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_comments_is_resolved', 'section_content_comments', ['is_resolved'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_content_comments_parent_comment_id', 'section_content_comments', ['parent_comment_id'], 'protocol')
@@ -138,7 +132,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_protocol_section_content_comments_is_deleted', 'section_content_comments', ['is_deleted'], 'protocol')
     
     # section_comment_anchors table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_comment_anchors', 'protocol')
     create_index_if_not_exists('idx_protocol_section_comment_anchors_comment_id', 'section_comment_anchors', ['comment_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_comment_anchors_content_version_id', 'section_comment_anchors', ['content_version_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_comment_anchors_status', 'section_comment_anchors', ['status'], 'protocol')
@@ -154,7 +147,6 @@ def upgrade() -> None:
     """)
     
     # section_event_log table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_event_log', 'protocol')
     create_index_if_not_exists('idx_protocol_section_event_log_section_id', 'section_event_log', ['section_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_event_log_content_version_id', 'section_event_log', ['content_version_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_section_event_log_action', 'section_event_log', ['action'], 'protocol')
@@ -197,18 +189,17 @@ def upgrade() -> None:
         ON protocol.agent_master USING GIN (agent_config)
     """)
  
-    # section_agent_relation table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'section_agent_relation', 'protocol')
-    create_index_if_not_exists('idx_protocol_section_agent_relation_protocol_id', 'section_agent_relation', ['protocol_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_section_agent_relation_section_id', 'section_agent_relation', ['section_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_section_agent_relation_agent_master_id', 'section_agent_relation', ['agent_master_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_section_agent_relation_model_id', 'section_agent_relation', ['model_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_section_agent_relation_is_primary', 'section_agent_relation', ['is_primary'], 'protocol')
+    # section_agent_settings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'section_agent_settings', 'protocol')
+    create_index_if_not_exists('idx_protocol_section_agent_settings_protocol_id', 'section_agent_settings', ['protocol_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_section_agent_settings_section_id', 'section_agent_settings', ['section_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_section_agent_settings_agent_master_id', 'section_agent_settings', ['agent_master_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_section_agent_settings_model_id', 'section_agent_settings', ['model_id'], 'protocol')
     
-    # GIN index for instance_config JSONB in section_agent_relation
+    # GIN index for instance_config JSONB in section_agent_settings
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_section_agent_relation_instance_config_gin 
-        ON protocol.section_agent_relation USING GIN (instance_config)
+        CREATE INDEX IF NOT EXISTS idx_protocol_section_agent_settings_instance_config_gin 
+        ON protocol.section_agent_settings USING GIN (instance_config)
     """)
  
     # conversations table indexes

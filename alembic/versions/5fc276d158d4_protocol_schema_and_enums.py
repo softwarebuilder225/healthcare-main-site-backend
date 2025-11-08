@@ -32,7 +32,8 @@ def upgrade() -> None:
     # Section related enums
     create_enum_if_not_exists('sectiontype', [
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 
-        'study_intervention', 'schedule_activities', 'statistical_considerations'
+        'study_intervention', 'schedule_activities', 'statistical_considerations',
+        'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'
     ], schema='protocol')
     
     create_enum_if_not_exists('sectionstatus', [
@@ -64,6 +65,11 @@ def upgrade() -> None:
         'study_intervention', 'schedule_activities', 'statistical_considerations',
         'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary'
     ], schema='protocol')
+    
+    create_enum_if_not_exists('agentsectiontype', [
+        'section', 'knowledge_base', 'general', 'benchmarking', 
+        'delta', 'regulatory', 'medical_writing'
+    ], schema='protocol')
 
     # Conversation enums
     create_enum_if_not_exists('conversationstatus', ['active', 'draft_ready', 'pending_approval', 'approved', 'rejected'], schema='protocol')
@@ -83,6 +89,7 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS protocol.knowledgebasescope')
     op.execute('DROP TYPE IF EXISTS protocol.knowledgebasetype')
     op.execute('DROP TYPE IF EXISTS protocol.conversationstatus')
+    op.execute('DROP TYPE IF EXISTS protocol.agentsectiontype')
     op.execute('DROP TYPE IF EXISTS protocol.agenttype')
     op.execute('DROP TYPE IF EXISTS protocol.protocolrole')
     op.execute('DROP TYPE IF EXISTS protocol.workflowaction')

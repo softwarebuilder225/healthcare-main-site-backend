@@ -23,7 +23,8 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
-    section_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations', name='sectiontype', schema='protocol', create_type=False)
+    section_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
+                        'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', name='sectiontype', schema='protocol', create_type=False)
     section_status = ENUM('not_started', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked', name='sectionstatus', schema='protocol', create_type=False)
     protocol_status = ENUM('draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived', name='protocolstatus', schema='protocol', create_type=False)
     protocol_role = ENUM('admin', 'editor', 'viewer', name='protocolrole', schema='protocol', create_type=False)
@@ -42,8 +43,7 @@ def upgrade() -> None:
         sa.Column('workflow_type', workflow_type, nullable=False),
         sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
         sa.Column('is_default', sa.Boolean(), server_default='false', nullable=True),
-        sa.Column('stages_config', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('stages_config', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -66,7 +66,6 @@ def upgrade() -> None:
         sa.Column('workflow_definition_id', sa.BigInteger(), sa.ForeignKey('protocol.workflow_definitions.id'), nullable=True),
         sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -91,7 +90,6 @@ def upgrade() -> None:
         sa.Column('status', section_status, server_default='not_started', nullable=False),
         sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}', nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -113,7 +111,6 @@ def upgrade() -> None:
         sa.Column('conditions', sa.ARRAY(sa.String()), nullable=True),
         sa.Column('trial_info', sa.Text(), nullable=True),
 
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -140,8 +137,7 @@ def upgrade() -> None:
         sa.Column('is_processed', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('processed_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('extracted_content', sa.Text(), nullable=True),
-        sa.Column('additional_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -163,7 +159,6 @@ def upgrade() -> None:
         sa.Column('role',  sa.String(100), nullable=False),
         sa.Column('can_edit', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('can_manage_team', sa.Boolean(), nullable=False, server_default='false'),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -185,8 +180,7 @@ def upgrade() -> None:
         sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=False),
         sa.Column('info_type', sa.String(50), nullable=False),
         sa.Column('info_content', sa.Text(), nullable=True),
-        sa.Column('info_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('info_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -214,7 +208,6 @@ def upgrade() -> None:
         sa.Column('min_approvers', sa.Integer(), server_default='1', nullable=True),
         sa.Column('max_approvers', sa.Integer(), server_default='1', nullable=True),
         sa.Column('workflow_actions', postgresql.JSONB(), server_default='{}', nullable=True),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -237,8 +230,7 @@ def upgrade() -> None:
         sa.Column('status', workflow_status, server_default='not_started', nullable=True),
         sa.Column('is_current', sa.Boolean(), server_default='false', nullable=True),
 	    sa.Column('is_editable', sa.Boolean(), server_default='false', nullable=False),
-        sa.Column('additional_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -264,7 +256,6 @@ def upgrade() -> None:
         sa.Column('status', content_version_status, nullable=False),
         sa.Column('is_locked', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('locked_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=True),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -285,23 +276,21 @@ def upgrade() -> None:
         sa.Column('root_comment_id', sa.BigInteger(), sa.ForeignKey('protocol.section_content_comments.id', ondelete='CASCADE'), nullable=True),
         sa.Column('depth_level', sa.Integer(), server_default='0', nullable=True),
         sa.Column('comment_type', comment_type, nullable=False),
-        sa.Column('commenter_id', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('commenter_id', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=False),
         sa.Column('comment_text', sa.Text(), nullable=False),
-        sa.Column('content_reference', postgresql.JSONB(), nullable=True),
         sa.Column('thread_position', sa.Integer(), server_default='0', nullable=True),
         sa.Column('reply_count', sa.Integer(), server_default='0', nullable=True),
         sa.Column('is_resolved', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('resolution_note', sa.Text(), nullable=True),
-        sa.Column('resolved_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=True),
+        sa.Column('resolved_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
         sa.Column('resolved_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('is_edited', sa.Boolean(), server_default='false', nullable=True),
-        sa.Column('edited_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=True),
+        sa.Column('edited_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
         sa.Column('edited_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('is_deleted', sa.Boolean(), server_default='false', nullable=True),
-        sa.Column('deleted_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=True),
+        sa.Column('deleted_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="SET NULL"), nullable=True),
         sa.Column('deleted_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('additional_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -311,10 +300,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['parent_comment_id'], ['protocol.section_content_comments.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['root_comment_id'], ['protocol.section_content_comments.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['commenter_id'], ['users.users.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['resolved_by'], ['users.users.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['edited_by'], ['users.users.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['deleted_by'], ['users.users.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['commenter_id'], ['users.users.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['resolved_by'], ['users.users.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['edited_by'], ['users.users.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(['deleted_by'], ['users.users.id'], ondelete='SET NULL'),
     ],
         schema='protocol'
     )
@@ -331,8 +320,7 @@ def upgrade() -> None:
         sa.Column('from_status', workflow_status, nullable=True),
         sa.Column('to_status', workflow_status, nullable=True),
         sa.Column('comments', sa.Text(), nullable=True),
-        sa.Column('action_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('action_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -354,9 +342,8 @@ def upgrade() -> None:
         sa.Column('name', sa.String(255), nullable=False),
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('template_file_path', sa.String(500), nullable=True),
-        sa.Column('template_mapping', postgresql.JSONB(), nullable=True),
+        sa.Column('template_mapping', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
-        # Base class columns
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -376,9 +363,8 @@ def upgrade() -> None:
         sa.Column('template_id', sa.BigInteger(), sa.ForeignKey('protocol.document_templates.id', ondelete='SET NULL'), nullable=True),
         sa.Column('file_path', sa.String(500), nullable=True),
         sa.Column('file_name', sa.String(255), nullable=True),
-        sa.Column('sections_included', postgresql.JSONB(), nullable=True),
-        sa.Column('generation_metadata', postgresql.JSONB(), nullable=True),
-        # Base class columns
+        sa.Column('sections_included', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('generation_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -405,8 +391,7 @@ def upgrade() -> None:
         sa.Column('status', sa.String(20), server_default='active', nullable=True),
         sa.Column('confidence_score', sa.Float(), server_default='1.0', nullable=True),
         sa.Column('last_verified_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('position_history', postgresql.JSONB(), server_default='[]', nullable=True),
-        # Base class columns
+        sa.Column('position_history', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
