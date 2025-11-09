@@ -205,11 +205,12 @@ def upgrade() -> None:
     # conversations table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'conversations', 'protocol')
     create_index_if_not_exists('idx_protocol_conversations_protocol_id', 'conversations', ['protocol_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_conversations_agent_id', 'conversations', ['agent_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_conversations_section_id', 'conversations', ['section_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_conversations_agent_settings_id', 'conversations', ['agent_settings_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_conversations_user_id', 'conversations', ['user_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_conversations_status', 'conversations', ['status'], 'protocol')
     create_index_if_not_exists('idx_protocol_conversations_user_protocol', 'conversations', ['user_id', 'protocol_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_conversations_user_agent', 'conversations', ['user_id', 'agent_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_conversations_user_agent', 'conversations', ['user_id', 'agent_settings_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_conversations_last_summary_message_id', 'conversations', ['last_summary_message_id'], 'protocol')
     
     # GIN index for chat_metadata JSONB in conversations
