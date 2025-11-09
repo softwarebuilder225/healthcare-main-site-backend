@@ -116,7 +116,8 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('agent_id', sa.BigInteger(), sa.ForeignKey('protocol.section_agent_settings.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('agent_settings_id', sa.BigInteger(), sa.ForeignKey('protocol.section_agent_settings.id', ondelete='CASCADE'), nullable=False),
         sa.Column('user_id', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete='CASCADE'), nullable=False),
         sa.Column('title', sa.String(255), nullable=True),
         sa.Column('status', conversation_status, server_default='active', nullable=True),
@@ -134,7 +135,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_id'], ['protocol.section_agent_settings.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['section_id'], ['protocol.section_list.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['agent_settings_id'], ['protocol.section_agent_settings.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
     ],
         schema='protocol'
@@ -349,7 +351,8 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('agent_id', sa.BigInteger(), sa.ForeignKey('protocol.section_agent_settings.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('agent_settings_id', sa.BigInteger(), sa.ForeignKey('protocol.section_agent_settings.id', ondelete='CASCADE'), nullable=True),
         sa.Column('title', sa.String(255), nullable=True),
         sa.Column('status', conversation_status, server_default='active', nullable=True),
         sa.Column('is_public', sa.Boolean(), server_default='true', nullable=True),
@@ -368,7 +371,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['agent_id'], ['protocol.section_agent_settings.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['section_id'], ['protocol.section_list.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['agent_settings_id'], ['protocol.section_agent_settings.id'], ondelete='CASCADE'),
         sa.UniqueConstraint('share_token', name='uq_shared_conversation_share_token'),
     ],
         schema='protocol'
