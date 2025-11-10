@@ -347,13 +347,13 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_protocol_kb_embeddings_knowledge_base_id', 'knowledge_base_embeddings', ['knowledge_base_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_kb_embeddings_content_token_length', 'knowledge_base_embeddings', ['content_token_length'], 'protocol')
     
-    # Vector similarity search indexes for embeddings (commented out - enable when pgvector is available)
-    # op.execute("""
-    #     CREATE INDEX IF NOT EXISTS idx_protocol_kb_embeddings_embeddings_ivfflat
-    #     ON protocol.knowledge_base_embeddings
-    #     USING ivfflat (embeddings vector_cosine_ops)
-    #     WITH (lists = 100)
-    # """)
+    # Vector similarity search index for embeddings using HNSW (Hierarchical Navigable Small World)
+    # This provides faster approximate nearest neighbor search compared to IVFFlat
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_protocol_kb_embeddings_hnsw
+        ON protocol.knowledge_base_embeddings
+        USING hnsw (embeddings vector_cosine_ops)
+    """)
 
 
     # --------------------------------------------

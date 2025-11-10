@@ -12,6 +12,7 @@ import sqlalchemy as sa
 
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import ENUM
+from pgvector.sqlalchemy import Vector
 from common.utils.utils_alembic import create_table_safely, create_foreign_key_safely
 
 
@@ -285,7 +286,7 @@ def upgrade() -> None:
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('knowledge_base_id', sa.BigInteger(), sa.ForeignKey('protocol.knowledge_base.id', ondelete='CASCADE'), nullable=False),
         sa.Column('content_token_length', sa.Integer(), nullable=True),
-        sa.Column('embeddings', postgresql.ARRAY(sa.Float()), nullable=True),  # Using ARRAY instead of Vector for now
+        sa.Column('embeddings', Vector(1024), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
