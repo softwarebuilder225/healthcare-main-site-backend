@@ -37,7 +37,7 @@ def upgrade() -> None:
     ], schema='protocol')
     
     create_enum_if_not_exists('sectionstatus', [
-        'not_started', 'draft', 'ai_generated', 'in_review', 
+        'not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 
         'revision_requested', 'approved', 'locked'
     ], schema='protocol')
 

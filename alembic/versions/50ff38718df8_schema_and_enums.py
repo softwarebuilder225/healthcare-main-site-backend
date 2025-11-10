@@ -79,7 +79,7 @@ def upgrade() -> None:
     create_enum_if_not_exists('sectiontype', ['objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
                                               'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'], schema='kitsa')
 
-    create_enum_if_not_exists('sectionstatus', ['not_started', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked'], schema='kitsa')
+    create_enum_if_not_exists('sectionstatus', ['not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked'], schema='kitsa')
 
     create_enum_if_not_exists('knowledgebasescope', ['global', 'section', 'study', 'therapeutic_area'], schema='kitsa')
 

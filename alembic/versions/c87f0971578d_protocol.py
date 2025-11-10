@@ -25,7 +25,7 @@ def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
     section_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
                         'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', name='sectiontype', schema='protocol', create_type=False)
-    section_status = ENUM('not_started', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked', name='sectionstatus', schema='protocol', create_type=False)
+    section_status = ENUM('not_started', 'draft', 'in_progress', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked', name='sectionstatus', schema='protocol', create_type=False)
     protocol_status = ENUM('draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived', name='protocolstatus', schema='protocol', create_type=False)
     protocol_role = ENUM('admin', 'editor', 'viewer', name='protocolrole', schema='protocol', create_type=False)
     workflow_type = ENUM('section_approval', 'protocol_approval', name='workflowtype', schema='protocol', create_type=False)
