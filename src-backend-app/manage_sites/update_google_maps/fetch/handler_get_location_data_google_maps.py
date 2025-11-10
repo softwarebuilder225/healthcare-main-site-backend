@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies import DBSession
 from common.utils.util_general import get_ssm_parameter_value
+from common.utils.config_settings import get_settings
 from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
@@ -453,11 +454,14 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 message="Either profile_id or place_url must be provided to extract Google Maps data."
             )
         
-        # Initialize RapidAPI fetcher
-        search_url                  = get_ssm_parameter_value("/kitsa/dev/rapid_google_maps_api/search_url")
-        business_detail_url         = get_ssm_parameter_value("/kitsa/dev/rapid_google_maps_api/business_detail_url")
-        api_key                     = get_ssm_parameter_value("/kitsa/dev/rapid_google_maps_api/api_key")
-        host                        = get_ssm_parameter_value("/kitsa/dev/rapid_google_maps_api/host")
+        # Get settings for dynamic parameter paths
+        settings = get_settings()
+        
+        # Initialize RapidAPI fetcher with dynamic SSM parameter paths
+        search_url                  = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/search_url")
+        business_detail_url         = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/business_detail_url")
+        api_key                     = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/api_key")
+        host                        = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/host")
 
         rapid_api = RapidAPIDetailsFetcher(search_url, business_detail_url, api_key, host)
 
