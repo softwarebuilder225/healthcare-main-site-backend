@@ -58,7 +58,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
             MyPreScreening.id,
             MyPreScreening.pre_screening_uq_id,
             MyPreScreening.org_id,
-            MyPreScreening.trial_id,
+            MyPreScreening.trial_identifier,
             MyPreScreening.protocol_version_name,
             MyPreScreening.status,
             MyPreScreening.notes,
@@ -98,7 +98,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
         query = query.where(
             or_(
                 PreScreeningTrialInfo.trial_title.ilike(f'%{form.trial_name}%'),
-                MyPreScreening.trial_id.ilike(f'%{form.trial_name}%')
+                MyPreScreening.trial_identifier.ilike(f'%{form.trial_name}%')
             )
         )
 
@@ -120,7 +120,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
         trial_dict = {
             "id": item.id,
             "pre_screening_uq_id": item.pre_screening_uq_id,
-            "trial_id": item.trial_id,
+            "trial_identifier": item.trial_identifier,
             "protocol_version_name": item.protocol_version_name,
             "status": item.status,
             "trial_title": item.trial_title,
