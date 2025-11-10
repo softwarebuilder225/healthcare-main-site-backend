@@ -108,7 +108,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     response_data = {
         "id": prescreening.id,
         "pre_screening_uq_id": prescreening.pre_screening_uq_id,
-        "trial_id": prescreening.trial_id,
+        "trial_identifier": prescreening.trial_identifier,
         "protocol_version_name": prescreening.protocol_version_name,
         "status": prescreening.status.value if prescreening.status else None,
         "notes": prescreening.notes,
@@ -153,7 +153,7 @@ if __name__ == "__main__":
     request = UpdatePreScreeningForm(
         user_id=47,
         org_id=881,
-        trial_id="NCT06934226",
+        prescreening_id=123,
         status="in_progress",
         notes="Test Note",
         tags=["Demo Tag"]
