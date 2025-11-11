@@ -199,7 +199,6 @@ def upgrade() -> None:
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_text', Text, nullable=True),
@@ -221,44 +220,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'job_id', 'criteria_type', 'criteria_id', name='uq_kitsa_smart_match_details'),
-        ],
-        schema=schema,
-    )
-
-    create_table_safely(
-        'kitsa_smart_match_jobs',
-        [
-            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('org_id', sa.Integer(), nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('volunteer_list_names', sa.ARRAY(sa.String), server_default='{}', nullable=True),
-            sa.Column('status', sa.String(100), nullable=True),
-            sa.Column('patients_identified', sa.String(100), nullable=True),
-            sa.Column('total_patients', sa.String(100), nullable=True),
-            sa.Column('status_smart_match_ocr', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_basic', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_interim', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_ehr_embed', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_ehr_relevant_info', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_llm_ex', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_llm_in', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_post', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_final', JSONB, server_default='{}', nullable=True),
-            sa.Column('resource_config', JSONB, server_default='{}', nullable=True),
-            sa.Column('job_owner_info', JSONB, server_default='{}', nullable=True),
-            sa.Column('created_user_id', sa.String(100), nullable=True),
-            sa.Column('created_timestamp', sa.DateTime(), server_default=sa.text('now()'), nullable=True),
-            sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-            sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
-        ],
-        [
-            sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', name='uq_kitsa_smart_match_jobs'),
+            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'criteria_type', 'criteria_id', name='uq_kitsa_smart_match_details'),
         ],
         schema=schema,
     )
@@ -646,6 +608,5 @@ def downgrade() -> None:
     op.drop_table('kitsa_smart_match_facility', schema=schema)
     op.drop_table('kitsa_smart_match_status', schema=schema)
     op.drop_table('kitsa_smart_match_relevant_info', schema=schema)
-    op.drop_table('kitsa_smart_match_jobs', schema=schema)
     op.drop_table('kitsa_smart_match_details', schema=schema)
     op.drop_table('kitsa_smart_match', schema=schema)
