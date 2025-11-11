@@ -211,142 +211,6 @@ def upgrade() -> None:
         referent_schema='protocol'
     )
 
-    # Create knowledge_base table - exact match to KnowledgeBase model
-    create_table_safely('knowledge_base',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
-        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=True),
-        sa.Column('type', knowledge_base_type, nullable=False),
-        sa.Column('source_id', sa.String(255), nullable=False),
-        sa.Column('source_type', sa.String(100), nullable=False),
-        sa.Column('title', sa.String(512), nullable=True),
-        sa.Column('s3_url', sa.Text(), nullable=True),
-        sa.Column('source_url', sa.Text(), nullable=True),
-        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
-        sa.Column('research_context', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}', nullable=False),
-        sa.Column('notes', sa.Text(), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('source_id', 'source_type', 'scope', 'protocol_id', name='uq_kb_source_scope'),
-    ],
-        schema='protocol'
-    )
-
-    # Create knowledge_base_research_queries table - exact match to ResearchQuery model
-    create_table_safely('knowledge_base_research_queries',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('query_text', sa.Text(), nullable=False),
-        sa.Column('source_type', sa.String(100), nullable=False),
-        sa.Column('results_count', sa.Integer(), nullable=True),
-        sa.Column('execution_time_ms', sa.Integer(), nullable=True),
-        sa.Column('research_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-    ],
-        schema='protocol'
-    )
-
-    # Create knowledge_base_agent_summaries table first (no dependencies on agent_results)
-    create_table_safely('knowledge_base_agent_summaries',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('summary', sa.Text(), nullable=False),
-        sa.Column('agent_output', postgresql.JSONB(), server_default='{}', nullable=False),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('protocol_id', 'summary', name='uq_kb_agent_summaries'),
-    ],
-        schema='protocol'
-    )
-
-    # Create knowledge_base_embeddings table
-    create_table_safely('knowledge_base_embeddings',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('knowledge_base_id', sa.BigInteger(), sa.ForeignKey('protocol.knowledge_base.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('content_token_length', sa.Integer(), nullable=True),
-        sa.Column('embeddings', Vector(1024), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['knowledge_base_id'], ['protocol.knowledge_base.id'], ondelete='CASCADE'),
-    ],
-        schema='protocol'
-    )
-
-    # Create knowledge_base_agent_results table - exact match to KnowledgeBaseAgentResults model
-    create_table_safely('knowledge_base_agent_results',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('conversation_id', sa.BigInteger(), nullable=True),
-        sa.Column('title', sa.String(512), nullable=False),
-        sa.Column('url', sa.Text(), nullable=True),
-        sa.Column('date', sa.DateTime(timezone=True), nullable=False),
-        sa.Column('summary', sa.Text(), nullable=True),
-        sa.Column('in_kb', sa.Boolean(), server_default='false', nullable=False),
-        sa.Column('summary_id', sa.BigInteger(), sa.ForeignKey('protocol.knowledge_base_agent_summaries.id', ondelete='CASCADE'), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['summary_id'], ['protocol.knowledge_base_agent_summaries.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('protocol_id', 'url', 'conversation_id', name='uq_kb_agent_results'),
-    ],
-        schema='protocol'
-    )
-
-    # Create knowledge_base_content table - exact match to KnowledgeBaseContent model
-    create_table_safely('knowledge_base_content',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('knowledge_base_id', sa.BigInteger(), sa.ForeignKey('protocol.knowledge_base.id', ondelete='CASCADE'), nullable=False),
-        sa.Column('content', sa.Text(), nullable=True),
-        sa.Column('summary', sa.Text(), nullable=True),
-        sa.Column('structured_data', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('embedding_id', sa.BigInteger(), sa.ForeignKey('protocol.knowledge_base_embeddings.id', ondelete='SET NULL'), nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['knowledge_base_id'], ['protocol.knowledge_base.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['embedding_id'], ['protocol.knowledge_base_embeddings.id'], ondelete='SET NULL'),
-    ],
-        schema='protocol'
-    )
-
     # Create shared_conversations table - exact match to SharedConversation model
     create_table_safely('shared_conversations',
     [
@@ -472,22 +336,183 @@ def upgrade() -> None:
         schema='protocol'
     )
 
+    # =========================================================================================
+    # KNOWLEDGE BASE TABLES (NEW REFACTORED STRUCTURE)
+    # =========================================================================================
+
+    # kb_research_agent - stores content from Research Agent (shared across all protocols/orgs)
+    create_table_safely('kb_research_agent',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('source_id_hash', sa.String(255), nullable=False),
+        sa.Column('source_url', sa.Text(), nullable=False),
+        sa.Column('source_content_hash', sa.String(64), nullable=False),
+        sa.Column('content', sa.Text(), nullable=True),
+        sa.Column('summary', sa.Text(), nullable=True),
+        sa.Column('title', sa.String(512), nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('source_content_hash', name='uq_kb_research_agent_hash'),
+    ],
+        schema='protocol'
+    )
+
+    # kb_research_agent_embeddings
+    create_table_safely('kb_research_agent_embeddings',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_research_agent.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('embedding_type', sa.String(50), server_default='summary', nullable=False),
+        sa.Column('chunk_index', sa.Integer(), nullable=True),
+        sa.Column('text_content', sa.Text(), nullable=False),
+        sa.Column('content_token_length', sa.Integer(), nullable=True),
+        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['kb_research_agent_id'], ['protocol.kb_research_agent.id'], ondelete='CASCADE'),
+    ],
+        schema='protocol'
+    )
+
+    # kb_private_data_sources - organization-specific private documents
+    create_table_safely('kb_private_data_sources',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('org_id', sa.BigInteger(), nullable=False),
+        sa.Column('source_id_hash', sa.String(255), nullable=False),
+        sa.Column('s3_url', sa.Text(), nullable=False),
+        sa.Column('source_content_hash', sa.String(64), nullable=False),
+        sa.Column('content', sa.Text(), nullable=True),
+        sa.Column('summary', sa.Text(), nullable=True),
+        sa.Column('title', sa.String(512), nullable=True),
+        sa.Column('file_name', sa.String(512), nullable=True),
+        sa.Column('file_type', sa.String(50), nullable=True),
+        sa.Column('file_size_bytes', sa.BigInteger(), nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('org_id', 'source_content_hash', name='uq_kb_private_content_hash'),
+    ],
+        schema='protocol'
+    )
+
+    # kb_private_data_sources_embeddings
+    create_table_safely('kb_private_data_sources_embeddings',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('kb_private_data_sources_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_private_data_sources.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('embedding_type', sa.String(50), server_default='summary', nullable=False),
+        sa.Column('chunk_index', sa.Integer(), nullable=True),
+        sa.Column('text_content', sa.Text(), nullable=False),
+        sa.Column('content_token_length', sa.Integer(), nullable=True),
+        sa.Column('embedding', Vector(1536), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['kb_private_data_sources_id'], ['protocol.kb_private_data_sources.id'], ondelete='CASCADE'),
+    ],
+        schema='protocol'
+    )
+
+    # knowledge_base - protocol-level knowledge base entries (references to content)
+    # Note: This is the NEW structure - replaces old knowledge_base table
+    create_table_safely('knowledge_base',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('type', knowledge_base_type, nullable=False),
+        sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
+        sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_research_agent.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('ctgov_content_id', sa.BigInteger(), sa.ForeignKey('ctgov.ctgov_content.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('kb_private_data_sources_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_private_data_sources.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=False),
+        sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
+        sa.Column('notes', sa.Text(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('protocol_id', 'kb_research_agent_id', name='uq_kb_protocol_research_agent'),
+        sa.UniqueConstraint('protocol_id', 'ctgov_content_id', name='uq_kb_protocol_ctgov'),
+        sa.UniqueConstraint('protocol_id', 'kb_private_data_sources_id', name='uq_kb_protocol_private'),
+        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['kb_research_agent_id'], ['protocol.kb_research_agent.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['ctgov_content_id'], ['ctgov.ctgov_content.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['kb_private_data_sources_id'], ['protocol.kb_private_data_sources.id'], ondelete='CASCADE'),
+    ],
+        schema='protocol'
+    )
+
+    # kb_research_agent_results - tracks research agent search results per conversation
+    create_table_safely('kb_research_agent_results',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('conversation_id', sa.BigInteger(), nullable=False),
+        sa.Column('title', sa.String(512), nullable=False),
+        sa.Column('url', sa.Text(), nullable=False),
+        sa.Column('snippet', sa.Text(), nullable=True),
+        sa.Column('in_kb', sa.Boolean(), server_default='false', nullable=False),
+        sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_research_agent.id', ondelete='SET NULL'), nullable=True),
+        sa.Column('search_query', sa.Text(), nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('protocol_id', 'conversation_id', 'url', name='uq_kb_research_agent_results'),
+        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['kb_research_agent_id'], ['protocol.kb_research_agent.id'], ondelete='SET NULL'),
+    ],
+        schema='protocol'
+    )
+
 
 def downgrade() -> None:
-
+    # Drop new knowledge base tables
+    op.drop_table('kb_research_agent_results', schema='protocol')
+    op.drop_table('knowledge_base', schema='protocol')
+    op.drop_table('kb_private_data_sources_embeddings', schema='protocol')
+    op.drop_table('kb_private_data_sources', schema='protocol')
+    op.drop_table('kb_research_agent_embeddings', schema='protocol')
+    op.drop_table('kb_research_agent', schema='protocol')
+    
+    # Drop agent and conversation tables
     op.drop_table('agent_states', schema='protocol')
     op.drop_table('shared_conversation_summaries', schema='protocol')
     op.drop_table('shared_conversation_messages', schema='protocol')
     op.drop_table('shared_conversations', schema='protocol')
-    op.drop_table('knowledge_base_content', schema='protocol')
-    op.drop_table('knowledge_base_agent_results', schema='protocol')
-    op.drop_table('knowledge_base_embeddings', schema='protocol')
-    op.drop_table('knowledge_base_agent_summaries', schema='protocol')
-    op.drop_table('knowledge_base_research_queries', schema='protocol')
-    op.drop_table('knowledge_base', schema='protocol')
     op.drop_table('conversation_summaries', schema='protocol')
     op.drop_table('conversation_messages', schema='protocol')
     op.drop_table('conversations', schema='protocol')
+    op.drop_table('section_agent_settings', schema='protocol')
+    op.drop_table('agent_master', schema='protocol')
+    op.drop_table('agent_model_list', schema='protocol')
     op.drop_table('section_agent_settings', schema='protocol')
     op.drop_table('agent_master', schema='protocol')
     op.drop_table('agent_model_list', schema='protocol')
