@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import ENUM
 from common.utils.utils_alembic import create_table_safely
+from pgvector.sqlalchemy import Vector
 
 # revision identifiers, used by Alembic.
 revision: str = 'c87f0971578d'
@@ -34,6 +35,11 @@ def upgrade() -> None:
     workflow_status = ENUM('not_started', 'in_progress', 'pending', 'completed', name='workflowstatus', schema='protocol', create_type=False)
     workflow_action = ENUM('submit_for_review', 'submit_for_approval', 'request_changes', 'reject', 'approve', name='workflowaction', schema='protocol', create_type=False)
     comment_type = ENUM('comment', 'feedback', name='commenttype', schema='protocol', create_type=False)
+    agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
+                      'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary', name='agenttype', schema='protocol', create_type=False)
+    conversation_status = ENUM('active', 'draft_ready', 'pending_approval', 'approved', 'rejected', name='conversationstatus', schema='protocol', create_type=False)
+    kb_type = ENUM('internal', 'external', 'clinical_trials_gov', 'research_agent', 'protocol_specific', name='knowledgebasetype', schema='protocol', create_type=False)
+    kb_scope = ENUM('global', 'protocol', name='knowledgebasescope', schema='protocol', create_type=False)
 
     create_table_safely('workflow_definitions',
     [
@@ -227,9 +233,9 @@ def upgrade() -> None:
         sa.Column('section_id', sa.BigInteger(), sa.ForeignKey('protocol.section_list.id', ondelete='CASCADE'), nullable=False),
         sa.Column('workflow_stage_id', sa.BigInteger(), sa.ForeignKey('protocol.workflow_stages.id', ondelete='CASCADE'), nullable=False),
         sa.Column('member_ids', sa.ARRAY(sa.BigInteger()), nullable=False),
-        sa.Column('status', workflow_status, server_default='not_started', nullable=True),
-        sa.Column('is_current', sa.Boolean(), server_default='false', nullable=True),
-	    sa.Column('is_editable', sa.Boolean(), server_default='false', nullable=False),
+        sa.Column('status', workflow_status, server_default='not_started', nullable=False),
+        sa.Column('is_current', sa.Boolean(), server_default='false', nullable=False),
+        sa.Column('is_editable', sa.Boolean(), server_default='false', nullable=False),
         sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -335,6 +341,34 @@ def upgrade() -> None:
         schema='protocol'
     )
 
+    # Create my_protocol_usage_statistics table
+    create_table_safely('my_protocol_usage_statistics',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
+        sa.Column('org_id', sa.BigInteger(), nullable=False),
+        sa.Column('protocol_id', sa.BigInteger(), sa.ForeignKey('protocol.my_protocols.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('operation_type', sa.String(100), nullable=False),
+        sa.Column('source_type', sa.String(100), nullable=False),
+        sa.Column('query_text', sa.Text(), nullable=True),
+        sa.Column('results_count', sa.Integer(), nullable=True),
+        sa.Column('input_tokens', sa.Integer(), nullable=True),
+        sa.Column('output_tokens', sa.Integer(), nullable=True),
+        sa.Column('total_tokens', sa.Integer(), nullable=True),
+        sa.Column('execution_time_ms', sa.Integer(), nullable=True),
+        sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['protocol_id'], ['protocol.my_protocols.id'], ondelete='CASCADE'),
+    ],
+        schema='protocol'
+    )
+
     # Create document_templates table - exact match to DocumentTemplate model
     create_table_safely('document_templates',
     [
@@ -404,22 +438,23 @@ def upgrade() -> None:
     ],
         schema='protocol'
     )
- 
 
 
 def downgrade() -> None:
+    # Drop tables in reverse order of creation
     op.drop_table('section_comment_anchors', schema='protocol')
     op.drop_table('generated_documents', schema='protocol')
     op.drop_table('document_templates', schema='protocol')
+    op.drop_table('my_protocol_usage_statistics', schema='protocol')
     op.drop_table('section_event_log', schema='protocol')
     op.drop_table('section_content_comments', schema='protocol')
     op.drop_table('section_content_versions', schema='protocol')
     op.drop_table('workflow_stage_instances', schema='protocol')
     op.drop_table('workflow_stages', schema='protocol')
-    op.drop_table('workflow_definitions', schema='protocol')
     op.drop_table('section_info', schema='protocol')
     op.drop_table('protocol_team_members', schema='protocol')
     op.drop_table('protocol_documents', schema='protocol')
     op.drop_table('protocol_trial_info', schema='protocol')
     op.drop_table('section_list', schema='protocol')
     op.drop_table('my_protocols', schema='protocol')
+    op.drop_table('workflow_definitions', schema='protocol')
