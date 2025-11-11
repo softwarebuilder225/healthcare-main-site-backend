@@ -96,6 +96,7 @@ STAGE=prd alembic downgrade -1
 
 13616dc93e75 - Initial DB & Schema
 61c1461fdee7 - CtGov Clone
+615c74bd103b - CTGov Embeddings
 50ff38718df8 - Schema and Enums
 
 6328c8d9b523 - User Tables
