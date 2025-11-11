@@ -12,12 +12,7 @@ from datetime import datetime, timedelta
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
-from common.sqlalchemy_models.smart_match import (
-    SmartMatch,
-    SmartMatchJobs,
-    SmartMatchTrialVolunteerDetails,
-)
+from common.sqlalchemy_models.smart_match import SmartMatch, SmartMatchTrialVolunteerDetails
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 
 
@@ -30,9 +25,6 @@ class GetPreScreeningVolunteersForm(BaseModel):
 
     user_id:    int = Field(..., description="User ID making the request")
     org_id:     int = Field(..., description="Organization ID")
-
-    # Job and version filters
-    job_id: Optional[int] = Field(None, description="Specific job ID (if not provided, uses last completed job)")
     
     # Smart match score filters
     minimum_smart_match_score: Optional[int] = Field(None, ge=0, le=100, description="Minimum smart match score")
@@ -74,7 +66,6 @@ class GetPreScreeningVolunteersForm(BaseModel):
                 "user_id": 1,
                 "org_id": 1,
                 "prescreening_id": 123,
-                "job_id": 1,
                 "minimum_smart_match_score": 0,
                 "maximum_smart_match_score": 100,
                 "minimum_age": 18,
@@ -119,80 +110,12 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
     result = {}
 
     ##############################################################################
-    # Find Last Completed Job ID
-    ##############################################################################
-    last_completed_job_id = form.job_id
-    version_id = None
-    
-    if last_completed_job_id is None:
-        # Find the last completed job for this prescreening
-        # Note: trial_id in SmartMatchJobs is now a BigInteger FK to MyPreScreening.id
-        job_query = (
-            select(SmartMatchJobs.job_id, SmartMatchJobs.version_id)
-            .where(
-                SmartMatchJobs.org_id == form.org_id,
-                SmartMatchJobs.trial_id == form.prescreening_id,  # Use prescreening internal ID
-                SmartMatchJobs.status == 'SUCCESS'
-            )
-            .order_by(desc(SmartMatchJobs.job_id))
-            .limit(1)
-        )
-        job_result = await db.execute(job_query)
-        job_data = job_result.first()
-        
-        if job_data is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No completed smart match job found for this prescreening"
-            )
-        
-        last_completed_job_id = job_data.job_id
-        version_id = job_data.version_id
-        
-        # Get full job details
-        job_details_query = select(SmartMatchJobs).where(
-            SmartMatchJobs.org_id == form.org_id,
-            SmartMatchJobs.trial_id == form.prescreening_id,
-            SmartMatchJobs.job_id == last_completed_job_id
-        )
-        job_details_result = await db.execute(job_details_query)
-        job_details = job_details_result.scalar_one_or_none()
-        
-        if job_details:
-            result['job_details'] = {
-                'job_id': job_details.job_id,
-                'version_id': job_details.version_id,
-                'patients_identified': job_details.patients_identified,
-                'total_patients': job_details.total_patients
-            }
-    else:
-        # If job_id is provided, get the version_id
-        job_details_query = select(SmartMatchJobs).where(
-            SmartMatchJobs.org_id == form.org_id,
-            SmartMatchJobs.trial_id == form.prescreening_id,
-            SmartMatchJobs.job_id == last_completed_job_id
-        )
-        job_details_result = await db.execute(job_details_query)
-        job_details = job_details_result.scalar_one_or_none()
-        
-        if job_details:
-            version_id = job_details.version_id
-            result['job_details'] = {
-                'job_id': job_details.job_id,
-                'version_id': job_details.version_id,
-                'patients_identified': job_details.patients_identified,
-                'total_patients': job_details.total_patients
-            }
-    
-    ##############################################################################
     # Build Smart Match Query
     ##############################################################################
     query = (
         select(
             SmartMatch.org_id,
             SmartMatch.volunteer_id,
-            SmartMatch.job_id,
-            SmartMatch.version_id,
             SmartMatch.smart_match_score,
             SmartMatch.current_stage_id,
             SmartMatch.current_stage_status_id,
@@ -219,14 +142,12 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
             and_(
                 SmartMatch.org_id == SmartMatchTrialVolunteerDetails.org_id,
                 SmartMatch.trial_id == SmartMatchTrialVolunteerDetails.trial_id,
-                SmartMatch.version_id == SmartMatchTrialVolunteerDetails.version_id,
                 SmartMatch.volunteer_id == SmartMatchTrialVolunteerDetails.volunteer_id,
             )
         )
         .where(
             SmartMatch.org_id == form.org_id,
             SmartMatch.trial_id == form.prescreening_id,
-            SmartMatch.job_id == last_completed_job_id,
             SmartMatch.current_stage_id == 'smart_match',
         )
     )
@@ -384,8 +305,6 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
                     'org_id': next_volunteer.org_id,
                     'volunteer_id': next_volunteer.volunteer_id,
                     'prescreening_id': form.prescreening_id,
-                    'job_id': next_volunteer.job_id,
-                    'version_id': next_volunteer.version_id,
                 }
             )
         else:
@@ -403,8 +322,6 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
             'org_id': rec.org_id,
             'volunteer_id': rec.volunteer_id,
             'volunteer_source_id': rec.volunteer_source_id,  # Include the source_id for display
-            'job_id': rec.job_id,
-            'version_id': rec.version_id,
             'smart_match_score': rec.smart_match_score,
             'current_stage_id': rec.current_stage_id,
             'current_stage_status_id': rec.current_stage_status_id,
@@ -479,7 +396,6 @@ if __name__ == "__main__":
         user_id=1,
         org_id=1,
         prescreening_id=123,
-        job_id=1,
         minimum_smart_match_score=0,
         maximum_smart_match_score=100,
         page=0,
