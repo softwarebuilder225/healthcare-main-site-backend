@@ -15,7 +15,7 @@ import traceback
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.sqlalchemy_models.smart_match        import IESource
-from common.sqlalchemy_models.smart_match import MyPreScreening, PreScreeningStudies
+from common.sqlalchemy_models.smart_match import MyPreScreening
 from common.sqlalchemy_models.user.org        import Organization
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 from common.utils.pagination import get_pagination_dict
@@ -140,9 +140,9 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
             filtered_sources.c.query_registered_yn,
             filtered_sources.c.interim_yn,
             filtered_sources.c.source,
-            PreScreeningStudies.trial_display_name,   
-            PreScreeningStudies.notes,
-            PreScreeningStudies.tags,
+            MyPreScreening.trial_identifier.label('trial_display_name'),   
+            MyPreScreening.notes,
+            MyPreScreening.tags,
             # Replace the array_agg section in the query with:
             func.array_agg(
                 func.distinct(
@@ -161,24 +161,19 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
             MyPreScreening,
             (filtered_sources.c.id == MyPreScreening.trial_id_ie_source) 
         ).outerjoin(
-            PreScreeningStudies,
-            (MyPreScreening.trial_id_ie_source == PreScreeningStudies.trial_id) & 
-            (filtered_sources.c.version_id == PreScreeningStudies.version_id)
-
-        ).outerjoin(
             Organization,
             MyPreScreening.org_id == Organization.id
         )   
 
         if filters.get('notes'):
             notes = filters['notes']
-            query = query.filter(PreScreeningStudies.notes.ilike(f'%{notes}%'))
+            query = query.filter(MyPreScreening.notes.ilike(f'%{notes}%'))
 
         if filters.get('tags'):
             tags = filters['tags']
             if tags != []:
                 for tag in tags:
-                    query = query.filter(PreScreeningStudies.tags.any(tag))
+                    query = query.filter(MyPreScreening.tags.any(tag))
 
         query = query.group_by(
             filtered_sources.c.trial_id,
@@ -189,9 +184,9 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
             filtered_sources.c.query_registered_yn,
             filtered_sources.c.interim_yn,
             filtered_sources.c.source,
-            PreScreeningStudies.trial_display_name,
-            PreScreeningStudies.notes,
-            PreScreeningStudies.tags
+            MyPreScreening.trial_identifier,
+            MyPreScreening.notes,
+            MyPreScreening.tags
         )
         
         # Apply ordering and pagination
@@ -266,7 +261,7 @@ if __name__ == "__main__":
             # "version_name" : "1",
             # "split_yn" : False,
             # "query_mapped_yn" : True, 
-            "notes" : "jop",
+            # "notes" : "joSp",
             # "tags" : None,
             }
     }

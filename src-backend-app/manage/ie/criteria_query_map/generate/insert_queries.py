@@ -4,10 +4,10 @@ from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQuer
 
 
 
-async def insert_queries(db, trial_id, version_id, input_queries):
+async def insert_queries(db, trial_id, input_queries):
     try:    
                 
-        # Fetch existing records for the given trial_id and version_id to find the next available query_id
+        # Fetch existing records for the given trial_id to find the next available query_id
         existing_query_result = await db.execute(select(
                                 IEQueryMapping.query_id
                                 ))
@@ -57,7 +57,6 @@ async def insert_queries(db, trial_id, version_id, input_queries):
 
                 ie_split_record = (await db.execute(select(KitsaIESplit).where(
                     KitsaIESplit.trial_id          == trial_id,
-                    KitsaIESplit.version_id      == version_id,
                     KitsaIESplit.criteria_type   == criteria_type,
                     KitsaIESplit.criteria_id     == criteria_id
                 ))).scalar_one_or_none()
@@ -96,7 +95,6 @@ async def insert_queries(db, trial_id, version_id, input_queries):
                     # Insert the record
                     query_mapping = IEQueryMapping(
                         trial_id          = trial_id,
-                        version_id      = version_id,
                         criteria_type   = criteria_type,
                         criteria_id     = criteria_id,
                         criteria_text   = criteria_text,
@@ -125,7 +123,6 @@ async def insert_queries(db, trial_id, version_id, input_queries):
                 # Update KitsaIESplit with the new query_mapping_relation and query_mapping_description
                 ie_split_record = (await db.execute(select(KitsaIESplit).where(
                     KitsaIESplit.trial_id          == trial_id,
-                    KitsaIESplit.version_id      == version_id,
                     KitsaIESplit.criteria_type   == criteria_type,
                     KitsaIESplit.criteria_id     == criteria_id
                 ))).scalar_one_or_none()

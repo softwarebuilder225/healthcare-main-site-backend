@@ -13,7 +13,6 @@ class IEInterimLocalCodeRequestForm(BaseModel):
     user_id: int    = Field(..., description="User ID making the request - Added by system")
     org_id: int     = Field(..., description="Organization ID making the request - Added by system")
     trial_id: int   = Field(..., description="The NCT ID of the trial.")
-    version_id: int = Field(..., description="The version ID of the trial.")
     
 class IEInterimLocalCodeResponse(BaseModel):
     query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
@@ -31,11 +30,9 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         
         org_id      = form.org_id
         trial_id    = form.trial_id
-        version_id  = form.version_id
         result      = await db.execute(select(IEInterimLocalCode.query_title, 
                                                     IEInterimLocalCode.query).where(
                                                     IEInterimLocalCode.trial_id==trial_id, 
-                                                    IEInterimLocalCode.version_id==version_id,
                                                     IEInterimLocalCode.org_id==org_id))
         ie_interim_local_code = result.first()
         output = {}
@@ -47,8 +44,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         else:
             result = await db.execute(select(IEInterimGlobalCode.query_title, 
                                             IEInterimGlobalCode.query).where(
-                                                        IEInterimGlobalCode.trial_id==trial_id, 
-                                                        IEInterimGlobalCode.version_id==version_id))
+                                                        IEInterimGlobalCode.trial_id==trial_id))
             ie_interim_global_code = result.first()
             output = {}
             if ie_interim_global_code:
@@ -72,7 +68,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=1, version_id=1,org_id=1)
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=10, org_id=1)
     result = test_handler(handler, form, stage = 'dev')
     print(result)
 

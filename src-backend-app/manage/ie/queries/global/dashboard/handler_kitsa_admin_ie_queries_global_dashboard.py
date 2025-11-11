@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 class IEInterimGlobalCodeRequestForm(BaseModel):
     user_id: int    = Field(..., description="User ID making the request - Added by system")
     trial_id: int   = Field(..., description="The NCT ID of the trial.")
-    version_id: int = Field(..., description="The version ID of the trial.")
 
 class IEInterimGlobalCodeResponse(BaseModel):
     query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
@@ -34,12 +33,9 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
                 message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
             )   
         trial_id = form.trial_id
-        version_id  = form.version_id
-
         result = await db.execute(select(IEInterimGlobalCode.query_title, 
                                         IEInterimGlobalCode.query).where(
-                                                    IEInterimGlobalCode.trial_id==trial_id, 
-                                                    IEInterimGlobalCode.version_id==version_id))
+                                                    IEInterimGlobalCode.trial_id==trial_id))
         ie_interim_global_code = result.first()
         output = {}
         if ie_interim_global_code:
@@ -62,6 +58,6 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=1, version_id=1)
+    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=10)
     result = test_handler(handler, form, stage = 'dev')
     print(result)
