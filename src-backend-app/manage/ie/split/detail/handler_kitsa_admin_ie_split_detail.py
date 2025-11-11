@@ -62,9 +62,9 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         trial_id      = form.trial_id
         version_id  = form.version_id
 
-        result = await db.execute(select(IESource).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+        result = await db.execute(select(IESource).where(IESource.id==trial_id, IESource.version_id==version_id))
         ie_source = result.scalar_one_or_none()
-        result = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id).order_by(desc(KitsaIESplit.criteria_type), KitsaIESplit.criteria_id))
+        result = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id).order_by(desc(KitsaIESplit.criteria_type), KitsaIESplit.criteria_id))
         ie_split = result.scalars()
         if ie_source is None:
             return StandardResponse(

@@ -35,7 +35,6 @@ class CriteriaItem(BaseModel):
 class CriteriaQueryMapEditRequest(BaseModel):
     user_id                 : int = Field(..., description='Enter User ID')
     trial_id                : int = Field(..., description='Enter Trial ID')
-    version_id              : int = Field(..., description='Enter Version ID')
     criteria                : List[CriteriaItem] = Field(..., min_items=1)
 
     model_config = {
@@ -43,7 +42,6 @@ class CriteriaQueryMapEditRequest(BaseModel):
             "example": {
                 "user_id": 1,
                 "trial_id": 1,
-                "version_id": 0,
                 "criteria": [
                     {
                         "criteria_type": "inclusion",
@@ -89,7 +87,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
             )
         
         trial_id    = request.trial_id
-        version_id  = request.version_id
         criteria    = request.criteria
 
         if criteria is None or len(criteria) == 0:
@@ -129,7 +126,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 delete_result = await db.execute(select(IEQueryMapping).where(
                     and_(
                         IEQueryMapping.trial_id          == trial_id,
-                        IEQueryMapping.version_id        == version_id,
                         IEQueryMapping.criteria_id       == criteria_id,
                         IEQueryMapping.criteria_type     == criteria_type,
                         IEQueryMapping.query_id          == query_id
@@ -142,7 +138,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 else:
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
-                        message=f"Criteria Type: {criteria_type}, Criteria ID: {criteria_id}, Query ID: {query_id} Not Found for Trial ID: {trial_id}, Version ID: {version_id} not found for deletion",
+                        message=f"Criteria Type: {criteria_type}, Criteria ID: {criteria_id}, Query ID: {query_id} Not Found for Trial ID: {trial_id} not found for deletion",
                         data=None
                     )
             if operation == "add":
@@ -162,7 +158,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
 
                 query_criteria_result = await db.execute(select(KitsaIESplit).where(and_(
                     KitsaIESplit.trial_id      == trial_id,
-                    KitsaIESplit.version_id    == version_id,
                     KitsaIESplit.criteria_id   == criteria_id,
                     KitsaIESplit.criteria_type == criteria_type,
                 )))
@@ -170,14 +165,13 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 if query_criteria_text is None:
                     return StandardResponse(
                             status=ResponseStatus.ERROR,
-                            message=f"Trial ID: {trial_id}, Version ID: {version_id}, Criteria Type: {criteria_type}, Criteria ID: {criteria_id} Not Found in KitsaIESplit",
+                            message=f"Trial ID: {trial_id}, Criteria Type: {criteria_type}, Criteria ID: {criteria_id} Not Found in KitsaIESplit",
                             data=None
                         )
 
                 criteria_text = query_criteria_text.criteria_text
                 ie_split = IEQueryMapping(
                         trial_id        = trial_id,
-                        version_id      = version_id,
                         criteria_type   = criteria_type,
                         criteria_id     = criteria_id,
                         criteria_text   = criteria_text,
@@ -202,7 +196,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                         .where(
                             and_(
                                 IEQueryMapping.trial_id == trial_id,
-                                IEQueryMapping.version_id == version_id,
                                 IEQueryMapping.criteria_type == criteria_type,
                                 IEQueryMapping.criteria_id == criteria_id,
                                 IEQueryMapping.query_id == query_id
@@ -231,7 +224,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                                                             IEQueryMapping.query_heading
                                                             ).where(and_(
                                                         IEQueryMapping.trial_id        == trial_id,
-                                                        IEQueryMapping.version_id      == version_id,
                                                         IEQueryMapping.criteria_id     == criteria_id,
                                                         IEQueryMapping.criteria_type   == criteria_type
                                                     ))
@@ -279,7 +271,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                     .where(
                         and_(
                             KitsaIESplit.trial_id == trial_id,
-                            KitsaIESplit.version_id == version_id,
                             KitsaIESplit.criteria_type == criteria_type,
                             KitsaIESplit.criteria_id == criteria_id
                         )
@@ -308,35 +299,34 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = CriteriaQueryMapEditRequest(
-            user_id=1,
-            trial_id=1,
-            version_id=1,
+            user_id=43,
+            trial_id=10,
             criteria=[
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_id": 1,
+                #     "query_id": 158,
+                #     "operation": "delete"
+                # },
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_id": 20,
+                #     "query_id": 5,
+                #     "query_heading": "This is updated heading",
+                #     "query_text": "This is updated text",
+                #     "operation": "update_text"
+                # },
+                # {
+                #     "criteria_type": "exclusion",
+                #     "criteria_id": 20,
+                #     "query_heading": "There are no exclusion criteria for subjects with known or suspected thyroid abnormalities.",
+                #     "query_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
+                #     "operation": "add"
+                # },
                 {
                     "criteria_type": "exclusion",
-                    "criteria_id": 1,
-                    "query_id": 158,
-                    "operation": "delete"
-                },
-                {
-                    "criteria_type": "inclusion",
-                    "criteria_id": 1,
-                    "query_id": 1,
-                    "query_heading": "This is updated heading",
-                    "query_text": "This is updated text",
-                    "operation": "update_text"
-                },
-                {
-                    "criteria_type": "exclusion",
-                    "criteria_id": 1,
-                    "query_heading": "There are no exclusion criteria for subjects with known or suspected thyroid abnormalities.",
-                    "query_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
-                    "operation": "add"
-                },
-                {
-                    "criteria_type": "exclusion",
-                    "criteria_id": 1,
-                    "query_mapping_relation": "160 OR 157 OR 71",
+                    "criteria_id": 20,
+                    "query_mapping_relation": "4 OR 5",
                     "operation": "update_query_relation"
                 }                
             ]

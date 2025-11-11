@@ -16,7 +16,6 @@ class IECQMDetailRequest(BaseModel):
     """Standard Request Model"""
     user_id: int = Field(..., description='Enter User ID')
     trial_id: int = Field(..., description='Enter Trial ID')
-    version_id: int = Field(..., description='Enter version id')
     criteria_id_list: Dict[str, List[int]] = Field(..., description='Enter inclusion and exclusion criteria id list')
 
     model_config = {
@@ -24,7 +23,6 @@ class IECQMDetailRequest(BaseModel):
             "example": {
                 "user_id": 1,
                 "trial_id": 1,
-                "version_id": 0,
                 "criteria_id_list": {
                     "inclusion": [42],
                     "exclusion": [8]
@@ -48,13 +46,11 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
             )
         
         trial_id         = request.trial_id
-        version_id       = request.version_id
         criteria_id_list = request.criteria_id_list
 
         # Base filters
         query_filters = [
             KitsaIESplit.trial_id     == trial_id,
-            KitsaIESplit.version_id   == version_id,
         ]
         
         # Add criteria ID filters if 
@@ -79,7 +75,6 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
                                 ).outerjoin(IEQueryMapping,
                                             and_(
                                                 KitsaIESplit.trial_id       == IEQueryMapping.trial_id,
-                                                KitsaIESplit.version_id     == IEQueryMapping.version_id,
                                                 KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
                                                 KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
                                             )
@@ -148,11 +143,10 @@ if __name__ == "__main__":
 
     request = IECQMDetailRequest(
             user_id=33,
-            trial_id=1,
-            version_id=1,
+            trial_id=10,
             criteria_id_list={
-                "inclusion": [1],
-                "exclusion": [1]
+                "inclusion": [9],
+                # "exclusion": [19]
             }
         )
 

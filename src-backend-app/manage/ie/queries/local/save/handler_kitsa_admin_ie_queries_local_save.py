@@ -13,7 +13,6 @@ class IEInterimLocalCodeRequestForm(BaseModel):
     user_id: int                  = Field(..., description="User ID making the request - Added by system")
     org_id : int                  = Field(..., description="Organization ID ")
     trial_id: int                 = Field(..., description="The NCT ID of the trial.")
-    version_id: int               = Field(..., description="The version ID of the trial.")
     query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
     query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
@@ -33,7 +32,6 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         
         org_id          = form.org_id
         trial_id        = form.trial_id
-        version_id      = form.version_id
         query_title     = form.query_title
         query           = form.query
         query_display   = form.query_display
@@ -44,8 +42,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         if query is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
 
-        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id,
-                                                    IEInterimGlobalCode.version_id==version_id))
+        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id))
         item = item.scalars().first()   
         if item:
             await db.delete(item)
@@ -53,7 +50,6 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
 
         new_ie_interim_local_code = IEInterimLocalCode(org_id=org_id,
                                                         trial_id=trial_id,
-                                                        version_id=version_id,
                                                         query_title=query_title,
                                                         query=query,
                                                         query_display=query_display)
@@ -106,6 +102,6 @@ if __name__ == "__main__":
         "left_brackets": [1, 3],
         "right_brackets": [2, 4]
     }
-    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=4, version_id=1,org_id=1, query_title="Sample Query", query=sample_query)
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=10,org_id=1, query_title="Sample Query", query=sample_query)
     result = test_handler(handler, form, stage = 'dev')
     print(result)
