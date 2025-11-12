@@ -11,7 +11,7 @@ from prescreening.handler_prescreening_update   import handler as update_prescre
 from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
 from prescreening.smartmatch.handler_smartmatch_request             import handler as request_smartmatch, RequestSmartmatchForm
-from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
+# from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
 from prescreening.smartmatch.handler_smartmatch_details_update              import handler as update_smartmatch_details_handler, UpdateSmartMatchDetailsForm
 from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
 from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
@@ -329,154 +329,154 @@ async def request_smartmatch(
     return await request_smartmatch(form, db)
 
 
-@prescreening_router.get('/{prescreening_id}/smartmatch/list', summary='Get matched volunteers for a prescreening')
-async def get_prescreening_volunteers(
-    db: DBSession,
-    user_context: CurrentUserContext,
-    request: Request,
-    prescreening_id: int = Path(..., description="PK"),
-    job_id: Optional[int] = Query(None, description="Specific job ID (defaults to last completed job)"),
-    minimum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Minimum smart match score"),
-    maximum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Maximum smart match score"),
-    minimum_age: Optional[int] = Query(None, ge=0, description="Minimum age filter"),
-    maximum_age: Optional[int] = Query(None, le=120, description="Maximum age filter"),
-    gender: Optional[List[str]] = Query(default=None, description="Gender filter (male, female, other)"),
-    race: Optional[List[str]] = Query(default=None, description="Race filter"),
-    ethnicity: Optional[List[str]] = Query(default=None, description="Ethnicity filter"),
-    last_seen_days: Optional[int] = Query(None, ge=0, description="Filter by volunteers seen within last N days"),
-    closest_facility: Optional[float] = Query(None, ge=0, description="Maximum distance to closest facility"),
-    volunteer_list_names: Optional[List[str]] = Query(default=["all"], description="Volunteer list names filter"),
-    tags: Optional[List[str]] = Query(default=None, description="Tags filter"),
-    notes: Optional[str] = Query(None, description="Notes search text"),
-    sm_status: Optional[List[str]] = Query(default=None, description="Smart match status filter"),
-    volunteer_id: Optional[str] = Query(None, description="Volunteer ID search"),
-    volunteer_name: Optional[str] = Query(None, description="Volunteer name search"),
-    get_next_volunteer_id: Optional[str] = Query(None, description="Get next volunteer after this ID"),
-    page: Optional[int] = Query(None, ge=0, description="Page number (0-based indexing)"),
-    limit: Optional[int] = Query(None, gt=0, le=100, description="Max number of results per page"),
-):
-    """
-    Get all volunteers matched to a specific prescreening with comprehensive filtering options.
+# @prescreening_router.get('/{prescreening_id}/smartmatch/list', summary='Get matched volunteers for a prescreening')
+# async def get_prescreening_volunteers(
+#     db: DBSession,
+#     user_context: CurrentUserContext,
+#     request: Request,
+#     prescreening_id: int = Path(..., description="PK"),
+#     job_id: Optional[int] = Query(None, description="Specific job ID (defaults to last completed job)"),
+#     minimum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Minimum smart match score"),
+#     maximum_smart_match_score: Optional[int] = Query(None, ge=0, le=100, description="Maximum smart match score"),
+#     minimum_age: Optional[int] = Query(None, ge=0, description="Minimum age filter"),
+#     maximum_age: Optional[int] = Query(None, le=120, description="Maximum age filter"),
+#     gender: Optional[List[str]] = Query(default=None, description="Gender filter (male, female, other)"),
+#     race: Optional[List[str]] = Query(default=None, description="Race filter"),
+#     ethnicity: Optional[List[str]] = Query(default=None, description="Ethnicity filter"),
+#     last_seen_days: Optional[int] = Query(None, ge=0, description="Filter by volunteers seen within last N days"),
+#     closest_facility: Optional[float] = Query(None, ge=0, description="Maximum distance to closest facility"),
+#     volunteer_list_names: Optional[List[str]] = Query(default=["all"], description="Volunteer list names filter"),
+#     tags: Optional[List[str]] = Query(default=None, description="Tags filter"),
+#     notes: Optional[str] = Query(None, description="Notes search text"),
+#     sm_status: Optional[List[str]] = Query(default=None, description="Smart match status filter"),
+#     volunteer_id: Optional[str] = Query(None, description="Volunteer ID search"),
+#     volunteer_name: Optional[str] = Query(None, description="Volunteer name search"),
+#     get_next_volunteer_id: Optional[str] = Query(None, description="Get next volunteer after this ID"),
+#     page: Optional[int] = Query(None, ge=0, description="Page number (0-based indexing)"),
+#     limit: Optional[int] = Query(None, gt=0, le=100, description="Max number of results per page"),
+# ):
+#     """
+#     Get all volunteers matched to a specific prescreening with comprehensive filtering options.
     
-    **Path Parameters:**
-    - **prescreening_id**: PK
+#     **Path Parameters:**
+#     - **prescreening_id**: PK
     
-    **Job Selection:**
-    - If `job_id` is not provided, uses the last successfully completed smart match job
-    - Returns job details including version, patients identified, and total patients
+#     **Job Selection:**
+#     - If `job_id` is not provided, uses the last successfully completed smart match job
+#     - Returns job details including version, patients identified, and total patients
 
-    **Returns:**
+#     **Returns:**
 
-    **Standard Response:**
-    ```json
-        {
-            "status": "success",
-            "message": "Prescreening volunteers retrieved successfully",
-            "data": {
-                "job_details": {
-                    "job_id": 1,
-                    "version_id": 2,
-                    "patients_identified": "45",
-                    "total_patients": "100"
-                },
-                "volunteers": [
-                    {
-                        "org_id": 1,
-                        "volunteer_id": 123,
-                        "job_id": 1,
-                        "version_id": 2,
-                        "smart_match_score": 85,
-                        "current_stage_id": "smart_match",
-                        "current_stage_status_id": "smart_match_success",
-                        "age": 45,
-                        "gender": "male",
-                        "key_trial": "NCT05966480",
-                        "display_name": "John Doe",
-                        "display_race": "White",
-                        "display_ethnicity": "Not Hispanic or Latino",
-                        "last_seen_datetime": "15 Jan 2025",
-                        "closest_facility": 5.2,
-                        "notes": "High priority candidate",
-                        "volunteer_list_names": ["diabetes-study", "high-priority"],
-                        "tags": ["urgent", "follow-up"]
-                    }
-                ],
-                "total_count": 45,
-                "pagination": {
-                    "total_count": 45,
-                    "page": 0,
-                    "limit": 25,
-                    "total_pages": 2
-                }
-            }
-        }
-    ```
+#     **Standard Response:**
+#     ```json
+#         {
+#             "status": "success",
+#             "message": "Prescreening volunteers retrieved successfully",
+#             "data": {
+#                 "job_details": {
+#                     "job_id": 1,
+#                     "version_id": 2,
+#                     "patients_identified": "45",
+#                     "total_patients": "100"
+#                 },
+#                 "volunteers": [
+#                     {
+#                         "org_id": 1,
+#                         "volunteer_id": 123,
+#                         "job_id": 1,
+#                         "version_id": 2,
+#                         "smart_match_score": 85,
+#                         "current_stage_id": "smart_match",
+#                         "current_stage_status_id": "smart_match_success",
+#                         "age": 45,
+#                         "gender": "male",
+#                         "key_trial": "NCT05966480",
+#                         "display_name": "John Doe",
+#                         "display_race": "White",
+#                         "display_ethnicity": "Not Hispanic or Latino",
+#                         "last_seen_datetime": "15 Jan 2025",
+#                         "closest_facility": 5.2,
+#                         "notes": "High priority candidate",
+#                         "volunteer_list_names": ["diabetes-study", "high-priority"],
+#                         "tags": ["urgent", "follow-up"]
+#                     }
+#                 ],
+#                 "total_count": 45,
+#                 "pagination": {
+#                     "total_count": 45,
+#                     "page": 0,
+#                     "limit": 25,
+#                     "total_pages": 2
+#                 }
+#             }
+#         }
+#     ```
     
-    **Next Volunteer Response (when get_next_volunteer_id is provided):**
-    ```json
-        {
-            "status": "success",
-            "message": "Next volunteer retrieved successfully",
-            "data": {
-                "org_id": 1,
-                "volunteer_id": 124,
-                "prescreening_id": 123,
-                "job_id": 1,
-                "version_id": 2
-            }
-        }
-    ```
-    """
+#     **Next Volunteer Response (when get_next_volunteer_id is provided):**
+#     ```json
+#         {
+#             "status": "success",
+#             "message": "Next volunteer retrieved successfully",
+#             "data": {
+#                 "org_id": 1,
+#                 "volunteer_id": 124,
+#                 "prescreening_id": 123,
+#                 "job_id": 1,
+#                 "version_id": 2
+#             }
+#         }
+#     ```
+#     """
     
-    # Handle array notation from query params
-    query_params = dict(request.query_params)
+#     # Handle array notation from query params
+#     query_params = dict(request.query_params)
     
-    # Process arrays with [] notation
-    if 'gender[]' in query_params and not gender:
-        gender = request.query_params.getlist('gender[]')
+#     # Process arrays with [] notation
+#     if 'gender[]' in query_params and not gender:
+#         gender = request.query_params.getlist('gender[]')
     
-    if 'race[]' in query_params and not race:
-        race = request.query_params.getlist('race[]')
+#     if 'race[]' in query_params and not race:
+#         race = request.query_params.getlist('race[]')
     
-    if 'ethnicity[]' in query_params and not ethnicity:
-        ethnicity = request.query_params.getlist('ethnicity[]')
+#     if 'ethnicity[]' in query_params and not ethnicity:
+#         ethnicity = request.query_params.getlist('ethnicity[]')
     
-    if 'volunteer_list_names[]' in query_params and not volunteer_list_names:
-        volunteer_list_names = request.query_params.getlist('volunteer_list_names[]')
+#     if 'volunteer_list_names[]' in query_params and not volunteer_list_names:
+#         volunteer_list_names = request.query_params.getlist('volunteer_list_names[]')
     
-    if 'tags[]' in query_params and not tags:
-        tags = request.query_params.getlist('tags[]')
+#     if 'tags[]' in query_params and not tags:
+#         tags = request.query_params.getlist('tags[]')
     
-    if 'sm_status[]' in query_params and not sm_status:
-        sm_status = request.query_params.getlist('sm_status[]')
+#     if 'sm_status[]' in query_params and not sm_status:
+#         sm_status = request.query_params.getlist('sm_status[]')
     
-    # Create the form object
-    form = GetPreScreeningVolunteersForm(
-        user_id=user_context["user_id"],
-        org_id=user_context['active_org_id'],
-        prescreening_id=prescreening_id,
-        job_id=job_id,
-        minimum_smart_match_score=minimum_smart_match_score,
-        maximum_smart_match_score=maximum_smart_match_score,
-        minimum_age=minimum_age,
-        maximum_age=maximum_age,
-        gender=gender,
-        race=race,
-        ethnicity=ethnicity,
-        last_seen_days=last_seen_days,
-        closest_facility=closest_facility,
-        volunteer_list_names=volunteer_list_names,
-        tags=tags,
-        notes=notes,
-        sm_status=sm_status,
-        volunteer_id=volunteer_id,
-        volunteer_name=volunteer_name,
-        get_next_volunteer_id=get_next_volunteer_id,
-        page=page,
-        limit=limit,
-    )
+#     # Create the form object
+#     form = GetPreScreeningVolunteersForm(
+#         user_id=user_context["user_id"],
+#         org_id=user_context['active_org_id'],
+#         prescreening_id=prescreening_id,
+#         job_id=job_id,
+#         minimum_smart_match_score=minimum_smart_match_score,
+#         maximum_smart_match_score=maximum_smart_match_score,
+#         minimum_age=minimum_age,
+#         maximum_age=maximum_age,
+#         gender=gender,
+#         race=race,
+#         ethnicity=ethnicity,
+#         last_seen_days=last_seen_days,
+#         closest_facility=closest_facility,
+#         volunteer_list_names=volunteer_list_names,
+#         tags=tags,
+#         notes=notes,
+#         sm_status=sm_status,
+#         volunteer_id=volunteer_id,
+#         volunteer_name=volunteer_name,
+#         get_next_volunteer_id=get_next_volunteer_id,
+#         page=page,
+#         limit=limit,
+#     )
     
-    return await get_prescreening_volunteers_handler(form, db)
+#     return await get_prescreening_volunteers_handler(form, db)
 
 
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/update', summary='Update volunteer trial details (notes and tags)')
