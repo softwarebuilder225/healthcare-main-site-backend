@@ -281,80 +281,83 @@ def upgrade() -> None:
     """)
  
     # --------------------------------------------
-    # Indexes for Knowledge Base Tables
+    # Indexes for Knowledge Base Tables (NEW REFACTORED STRUCTURE)
     # --------------------------------------------
 
-    # knowledge_base table indexes
+    # kb_research_agent table indexes (shared public content)
+    create_indexes_for_unique_constraints(list_uq_idx, 'kb_research_agent', 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_source_id_hash', 'kb_research_agent', ['source_id_hash'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_source_url', 'kb_research_agent', ['source_url'], 'protocol')
+    
+    # GIN index for additional_metadata JSONB in kb_research_agent
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_protocol_kb_research_agent_additional_metadata_gin 
+        ON protocol.kb_research_agent USING GIN (additional_metadata)
+    """)
+
+    # kb_research_agent_embeddings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kb_research_agent_embeddings', 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_embeddings_kb_id', 'kb_research_agent_embeddings', ['kb_research_agent_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_embeddings_type', 'kb_research_agent_embeddings', ['embedding_type'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_embeddings_chunk_index', 'kb_research_agent_embeddings', ['chunk_index'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_embeddings_token_length', 'kb_research_agent_embeddings', ['content_token_length'], 'protocol')
+    
+    # HNSW vector index for fast similarity search (1536 dimensions from text-embedding-3-large)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_protocol_kb_research_agent_embeddings_hnsw
+        ON protocol.kb_research_agent_embeddings
+        USING hnsw (embedding vector_cosine_ops)
+    """)
+
+    # kb_private_data_sources table indexes (org-specific private content)
+    create_indexes_for_unique_constraints(list_uq_idx, 'kb_private_data_sources', 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_data_sources_org_id', 'kb_private_data_sources', ['org_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_data_sources_source_id_hash', 'kb_private_data_sources', ['source_id_hash'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_data_sources_file_type', 'kb_private_data_sources', ['file_type'], 'protocol')
+    
+    # GIN index for additional_metadata JSONB in kb_private_data_sources
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_protocol_kb_private_data_sources_additional_metadata_gin 
+        ON protocol.kb_private_data_sources USING GIN (additional_metadata)
+    """)
+
+    # kb_private_data_sources_embeddings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'kb_private_data_sources_embeddings', 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_embeddings_kb_id', 'kb_private_data_sources_embeddings', ['kb_private_data_sources_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_embeddings_type', 'kb_private_data_sources_embeddings', ['embedding_type'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_embeddings_chunk_index', 'kb_private_data_sources_embeddings', ['chunk_index'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_private_embeddings_token_length', 'kb_private_data_sources_embeddings', ['content_token_length'], 'protocol')
+    
+    # HNSW vector index for fast similarity search (1536 dimensions from text-embedding-3-large)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_protocol_kb_private_embeddings_hnsw
+        ON protocol.kb_private_data_sources_embeddings
+        USING hnsw (embedding vector_cosine_ops)
+    """)
+
+    # knowledge_base table indexes (protocol-level KB references - NEW structure)
     create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base', 'protocol')
     create_index_if_not_exists('idx_protocol_knowledge_base_protocol_id', 'knowledge_base', ['protocol_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_knowledge_base_scope', 'knowledge_base', ['scope'], 'protocol')
     create_index_if_not_exists('idx_protocol_knowledge_base_type', 'knowledge_base', ['type'], 'protocol')
-    create_index_if_not_exists('idx_protocol_knowledge_base_source_type', 'knowledge_base', ['source_type'], 'protocol')
+    create_index_if_not_exists('idx_protocol_knowledge_base_scope', 'knowledge_base', ['scope'], 'protocol')
+    create_index_if_not_exists('idx_protocol_knowledge_base_kb_research_agent_id', 'knowledge_base', ['kb_research_agent_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_knowledge_base_ctgov_content_id', 'knowledge_base', ['ctgov_content_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_knowledge_base_kb_private_id', 'knowledge_base', ['kb_private_data_sources_id'], 'protocol')
     create_index_if_not_exists('idx_protocol_knowledge_base_is_active', 'knowledge_base', ['is_active'], 'protocol')
     
-    # GIN indexes for JSONB and array fields in knowledge_base
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_knowledge_base_research_context_gin 
-        ON protocol.knowledge_base USING GIN (research_context)
-    """)
+    # GIN index for tags array in knowledge_base
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_protocol_knowledge_base_tags_gin 
         ON protocol.knowledge_base USING GIN (tags)
     """)
 
-    # knowledge_base_research_queries table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_research_queries', 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_research_queries_source_type', 'knowledge_base_research_queries', ['source_type'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_research_queries_results_count', 'knowledge_base_research_queries', ['results_count'], 'protocol')
+    # kb_research_agent_results table indexes (conversation tracking)
+    create_indexes_for_unique_constraints(list_uq_idx, 'kb_research_agent_results', 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_results_protocol_id', 'kb_research_agent_results', ['protocol_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_results_conversation_id', 'kb_research_agent_results', ['conversation_id'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_results_in_kb', 'kb_research_agent_results', ['in_kb'], 'protocol')
+    create_index_if_not_exists('idx_protocol_kb_research_agent_results_kb_id', 'kb_research_agent_results', ['kb_research_agent_id'], 'protocol')
     
-    # GIN index for research_metadata JSONB in knowledge_base_research_queries
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_kb_research_queries_research_metadata_gin 
-        ON protocol.knowledge_base_research_queries USING GIN (research_metadata)
-    """)
-
-    # knowledge_base_agent_results table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_agent_results', 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_results_protocol_id', 'knowledge_base_agent_results', ['protocol_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_results_conversation_id', 'knowledge_base_agent_results', ['conversation_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_results_in_kb', 'knowledge_base_agent_results', ['in_kb'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_results_summary_id', 'knowledge_base_agent_results', ['summary_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_results_date', 'knowledge_base_agent_results', ['date'], 'protocol')
-    
-    # knowledge_base_agent_summaries table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_agent_summaries', 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_agent_summaries_research_protocol_id', 'knowledge_base_agent_summaries', ['protocol_id'], 'protocol')
-    
-    # GIN index for agent_output JSONB in knowledge_base_agent_summaries
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_kb_agent_summaries_agent_output_gin 
-        ON protocol.knowledge_base_agent_summaries USING GIN (agent_output)
-    """)
-
-    # knowledge_base_content table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_content', 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_content_knowledge_base_id', 'knowledge_base_content', ['knowledge_base_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_content_embedding_id', 'knowledge_base_content', ['embedding_id'], 'protocol')
-    
-    # GIN index for structured_data JSONB in knowledge_base_content
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_kb_content_structured_data_gin 
-        ON protocol.knowledge_base_content USING GIN (structured_data)
-    """)
-
-    # knowledge_base_embeddings table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base_embeddings', 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_embeddings_knowledge_base_id', 'knowledge_base_embeddings', ['knowledge_base_id'], 'protocol')
-    create_index_if_not_exists('idx_protocol_kb_embeddings_content_token_length', 'knowledge_base_embeddings', ['content_token_length'], 'protocol')
-    
-    # Vector similarity search index for embeddings using HNSW (Hierarchical Navigable Small World)
-    # This provides faster approximate nearest neighbor search compared to IVFFlat
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_protocol_kb_embeddings_hnsw
-        ON protocol.knowledge_base_embeddings
-        USING hnsw (embeddings vector_cosine_ops)
-    """)
-
 
     # --------------------------------------------
     # Indexes for Document Generation Tables
