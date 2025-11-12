@@ -12,8 +12,8 @@ from common.sqlalchemy_models.terms_and_cond import (
 
 
 class TermsConditionsAcceptForm(BaseModel):
-	org_id: int = Field(..., description="Organization ID")
-	user_id: int = Field(..., description="User ID")
+	org_id: int = Field(..., description="Target Organization ID")
+	user_id: int = Field(..., description="User ID making the request - Added by system")
 	tc_accept: Optional[bool] = Field(None, description="Tri-state acceptance: null, true, false")
 
 
