@@ -246,7 +246,7 @@ async def add_user_tc_accept(
 
 @user_router.get("/tc/def/latest")
 async def get_latest_terms_conditions_def(
-    org_id: int = Query(None, description="Organization ID"),
+    org_id: Optional[int] = Query(None, description="Target Organization ID"),
     active_only: Optional[bool] = Query(True, description="If true, returns only the latest active version"),
     user_context: CurrentUserContext = None,
     db: DBSession = None,

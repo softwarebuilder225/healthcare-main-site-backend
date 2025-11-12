@@ -9,9 +9,9 @@ from common.sqlalchemy_models.terms_and_cond import TermsConditionsDef, TermsCon
 
 
 class GetLatestTermsConditionsDefForm(BaseModel):
-    active_only: bool = Field(default=True, description="If True, returns the latest active version only")
-    user_id: Optional[int] = Field(default=None, description="Current authenticated user ID (optional for tc_accept lookup)")
-    org_id: Optional[int] = Field(default=None, description="Current active organization ID (optional for tc_accept lookup)")
+    active_only : bool = Field(default=True, description="If True, returns the latest active version only")
+    user_id     : Optional[int] = Field(default=None, description="User ID making the request - Added by system")
+    org_id      : Optional[int] = Field(default=None, description="Target Organization ID")
 
 
 async def handler(form: GetLatestTermsConditionsDefForm, db: AsyncSession):
@@ -27,7 +27,6 @@ async def handler(form: GetLatestTermsConditionsDefForm, db: AsyncSession):
         raise HTTPException(status_code=404, detail="No terms & conditions definition found")
 
     tc_accept_value: Optional[bool] = None
-    # Attempt acceptance lookup only if both identifiers provided
     if form.user_id is not None and form.org_id is not None:
         try:
             accept_q = select(TermsConditionsUser).where(
@@ -40,8 +39,6 @@ async def handler(form: GetLatestTermsConditionsDefForm, db: AsyncSession):
             if accept_row:
                 tc_accept_value = accept_row.tc_accept
         except Exception as e:
-            print('************************', e)
-            # Silently ignore lookup errors; keep tc_accept_value as None
             tc_accept_value = None
 
     return {

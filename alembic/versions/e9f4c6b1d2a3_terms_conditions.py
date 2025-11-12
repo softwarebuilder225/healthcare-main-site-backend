@@ -1,8 +1,8 @@
 """terms_conditions
 
-Revision ID: 7ddad14c8893
+Revision ID: e9f4c6b1d2a3
 Revises: a77d4ee746cb
-Create Date: 2025-11-11 13:37:04.159402
+Create Date: 2025-11-12 12:00:00.000000
 
 """
 from typing import Sequence, Union
@@ -13,7 +13,7 @@ from common.utils.utils_alembic import create_table_safely
 
 
 # revision identifiers, used by Alembic.
-revision: str = '7ddad14c8893'
+revision: str = 'e9f4c6b1d2a3'
 down_revision: Union[str, None] = 'a77d4ee746cb'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
