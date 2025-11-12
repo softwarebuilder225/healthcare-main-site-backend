@@ -315,6 +315,37 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_ctgov_keywords_name_lower', 'keywords', 'name', 'ctgov')
 
     # --------------------------------------------
+    # Indexes for CTGov Content & Embeddings Tables
+    # --------------------------------------------
+    
+    # ctgov_content table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_content', 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_nct_id', 'ctgov_content', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_source_hash', 'ctgov_content', ['source_content_hash'], 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_content_title_lower', 'ctgov_content', 'title', 'ctgov')
+    create_lower_index_if_not_exists('idx_ctgov_content_trial_title_lower', 'ctgov_content', 'trial_title', 'ctgov')
+    
+    # GIN index for additional_metadata JSONB in ctgov_content
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_ctgov_content_additional_metadata_gin 
+        ON ctgov.ctgov_content USING GIN (additional_metadata)
+    """)
+    
+    # ctgov_content_embeddings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_content_embeddings', 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_embeddings_ctgov_id', 'ctgov_content_embeddings', ['ctgov_content_id'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_embeddings_type', 'ctgov_content_embeddings', ['embedding_type'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_embeddings_chunk_index', 'ctgov_content_embeddings', ['chunk_index'], 'ctgov')
+    create_index_if_not_exists('idx_ctgov_content_embeddings_token_length', 'ctgov_content_embeddings', ['content_token_length'], 'ctgov')
+    
+    # HNSW vector index for fast similarity search (1536 dimensions from text-embedding-3-large)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_ctgov_content_embeddings_hnsw
+        ON ctgov.ctgov_content_embeddings
+        USING hnsw (embedding vector_cosine_ops)
+    """)
+
+    # --------------------------------------------
     # NEW: Indexes for Site Filter Optimization
     # --------------------------------------------
     

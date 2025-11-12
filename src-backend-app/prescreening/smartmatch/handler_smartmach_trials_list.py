@@ -15,7 +15,6 @@ from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 from common.sqlalchemy_models.smart_match import (
     SmartMatch,
-    SmartMatchJobs,
     SmartMatchTrialVolunteerDetails,
 )
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
@@ -121,68 +120,76 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
     ##############################################################################
     # Find Last Completed Job ID
     ##############################################################################
+    # NOTE: SmartMatchJobs table has been removed. This functionality is disabled.
+    # TODO: Update to use new job tracking mechanism
     last_completed_job_id = form.job_id
     version_id = None
     
+    # if last_completed_job_id is None:
+    #     # Find the last completed job for this prescreening
+    #     # Note: trial_id in SmartMatchJobs is now a BigInteger FK to MyPreScreening.id
+    #     job_query = (
+    #         select(SmartMatchJobs.job_id, SmartMatchJobs.version_id)
+    #         .where(
+    #             SmartMatchJobs.org_id == form.org_id,
+    #             SmartMatchJobs.trial_id == form.prescreening_id,  # Use prescreening internal ID
+    #             SmartMatchJobs.status == 'SUCCESS'
+    #         )
+    #         .order_by(desc(SmartMatchJobs.job_id))
+    #         .limit(1)
+    #     )
+    #     job_result = await db.execute(job_query)
+    #     job_data = job_result.first()
+    #     
+    #     if job_data is None:
+    #         raise HTTPException(
+    #             status_code=status.HTTP_404_NOT_FOUND,
+    #             detail="No completed smart match job found for this prescreening"
+    #         )
+    #     
+    #     last_completed_job_id = job_data.job_id
+    #     version_id = job_data.version_id
+    #     
+    #     # Get full job details
+    #     job_details_query = select(SmartMatchJobs).where(
+    #         SmartMatchJobs.org_id == form.org_id,
+    #         SmartMatchJobs.trial_id == form.prescreening_id,
+    #         SmartMatchJobs.job_id == last_completed_job_id
+    #     )
+    #     job_details_result = await db.execute(job_details_query)
+    #     job_details = job_details_result.scalar_one_or_none()
+    #     
+    #     if job_details:
+    #         result['job_details'] = {
+    #             'job_id': job_details.job_id,
+    #             'version_id': job_details.version_id,
+    #             'patients_identified': job_details.patients_identified,
+    #             'total_patients': job_details.total_patients
+    #         }
+    # else:
+    #     # If job_id is provided, get the version_id
+    #     job_details_query = select(SmartMatchJobs).where(
+    #         SmartMatchJobs.org_id == form.org_id,
+    #         SmartMatchJobs.trial_id == form.prescreening_id,
+    #         SmartMatchJobs.job_id == last_completed_job_id
+    #     )
+    #     job_details_result = await db.execute(job_details_query)
+    #     job_details = job_details_result.scalar_one_or_none()
+    #     
+    #     if job_details:
+    #         version_id = job_details.version_id
+    #         result['job_details'] = {
+    #             'job_id': job_details.job_id,
+    #             'version_id': job_details.version_id,
+    #             'patients_identified': job_details.patients_identified,
+    #             'total_patients': job_details.total_patients
+    #         }
+    
     if last_completed_job_id is None:
-        # Find the last completed job for this prescreening
-        # Note: trial_id in SmartMatchJobs is now a BigInteger FK to MyPreScreening.id
-        job_query = (
-            select(SmartMatchJobs.job_id, SmartMatchJobs.version_id)
-            .where(
-                SmartMatchJobs.org_id == form.org_id,
-                SmartMatchJobs.trial_id == form.prescreening_id,  # Use prescreening internal ID
-                SmartMatchJobs.status == 'SUCCESS'
-            )
-            .order_by(desc(SmartMatchJobs.job_id))
-            .limit(1)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="job_id is required (SmartMatchJobs table has been removed)"
         )
-        job_result = await db.execute(job_query)
-        job_data = job_result.first()
-        
-        if job_data is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No completed smart match job found for this prescreening"
-            )
-        
-        last_completed_job_id = job_data.job_id
-        version_id = job_data.version_id
-        
-        # Get full job details
-        job_details_query = select(SmartMatchJobs).where(
-            SmartMatchJobs.org_id == form.org_id,
-            SmartMatchJobs.trial_id == form.prescreening_id,
-            SmartMatchJobs.job_id == last_completed_job_id
-        )
-        job_details_result = await db.execute(job_details_query)
-        job_details = job_details_result.scalar_one_or_none()
-        
-        if job_details:
-            result['job_details'] = {
-                'job_id': job_details.job_id,
-                'version_id': job_details.version_id,
-                'patients_identified': job_details.patients_identified,
-                'total_patients': job_details.total_patients
-            }
-    else:
-        # If job_id is provided, get the version_id
-        job_details_query = select(SmartMatchJobs).where(
-            SmartMatchJobs.org_id == form.org_id,
-            SmartMatchJobs.trial_id == form.prescreening_id,
-            SmartMatchJobs.job_id == last_completed_job_id
-        )
-        job_details_result = await db.execute(job_details_query)
-        job_details = job_details_result.scalar_one_or_none()
-        
-        if job_details:
-            version_id = job_details.version_id
-            result['job_details'] = {
-                'job_id': job_details.job_id,
-                'version_id': job_details.version_id,
-                'patients_identified': job_details.patients_identified,
-                'total_patients': job_details.total_patients
-            }
     
     ##############################################################################
     # Build Smart Match Query
