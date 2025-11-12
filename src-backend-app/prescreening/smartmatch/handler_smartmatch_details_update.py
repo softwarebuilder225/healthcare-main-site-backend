@@ -45,8 +45,6 @@ class UpdateSmartMatchDetailsForm(BaseModel):
     """Request parameters for updating smart match details"""
     trial_id:       Optional[int] = Field(..., description="PreScreening ID (trial_id)")
     volunteer_id:   Optional[int] = Field(..., description="Volunteer ID")
-    version_id:     int = Field(..., description="Version ID")
-    job_id:         int = Field(..., description="Job ID")
 
     smart_match_details: Optional[SmartMatchDetailsUpdateData] = Field(None, description="Details to update")
     
@@ -86,8 +84,6 @@ class UpdateSmartMatchDetailsForm(BaseModel):
                 "org_id": 1,
                 "trial_id": 1,
                 "volunteer_id": 1,
-                "version_id": 1,
-                "job_id": 1,
                 "smart_match_details": {
                     "inclusion": [
                         {
@@ -126,7 +122,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         and_(
             SmartMatchDetails.org_id == PreScreeningEligibilitiesWeight.org_id,
             SmartMatchDetails.trial_id == PreScreeningEligibilitiesWeight.trial_id,
-            SmartMatchDetails.version_id == PreScreeningEligibilitiesWeight.version_id,
             SmartMatchDetails.criteria_type == PreScreeningEligibilitiesWeight.criteria_type,
             SmartMatchDetails.criteria_id == PreScreeningEligibilitiesWeight.criteria_id
         )
@@ -134,8 +129,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         SmartMatchDetails.org_id == form.org_id,
         SmartMatchDetails.volunteer_id == form.volunteer_id,
         SmartMatchDetails.trial_id == form.trial_id,
-        SmartMatchDetails.version_id == form.version_id,
-        SmartMatchDetails.job_id == form.job_id
     )
     
     result = await db.execute(sm_query_detail)
@@ -212,8 +205,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
                 "org_id": form.org_id,
                 "volunteer_id": form.volunteer_id,
                 "trial_id": form.trial_id,
-                "version_id": form.version_id,
-                "job_id": form.job_id
             }
             
             for rec, criteria_weight in existing_smart_match_details:
@@ -243,8 +234,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
                         SmartMatch.org_id == form.org_id,
                         SmartMatch.volunteer_id == form.volunteer_id,
                         SmartMatch.trial_id == form.trial_id,
-                        SmartMatch.version_id == form.version_id,
-                        SmartMatch.job_id == form.job_id
                     )
                     .values(
                         smart_match_score=sm_score.get('smart_match_score'),
@@ -279,8 +268,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         SmartMatch.org_id == form.org_id,
         SmartMatch.volunteer_id == form.volunteer_id,
         SmartMatch.trial_id == form.trial_id,
-        SmartMatch.version_id == form.version_id,
-        SmartMatch.job_id == form.job_id
     )
     smart_match_result = await db.execute(smart_match_query)
     smart_match = smart_match_result.scalar_one_or_none()
@@ -298,7 +285,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         and_(
             SmartMatchDetails.org_id == PreScreeningEligibilitiesWeight.org_id,
             SmartMatchDetails.trial_id == PreScreeningEligibilitiesWeight.trial_id,
-            SmartMatchDetails.version_id == PreScreeningEligibilitiesWeight.version_id,
             SmartMatchDetails.criteria_type == PreScreeningEligibilitiesWeight.criteria_type,
             SmartMatchDetails.criteria_id == PreScreeningEligibilitiesWeight.criteria_id
         )
@@ -306,7 +292,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         KitsaIESplit,
         and_(
             SmartMatchDetails.trial_id == KitsaIESplit.trial_id,
-            SmartMatchDetails.version_id == KitsaIESplit.version_id,
             SmartMatchDetails.criteria_type == KitsaIESplit.criteria_type,
             SmartMatchDetails.criteria_id == KitsaIESplit.criteria_id
         )
@@ -314,7 +299,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         IEQueryMapping,
         and_(
             SmartMatchDetails.trial_id == IEQueryMapping.trial_id,
-            SmartMatchDetails.version_id == IEQueryMapping.version_id,
             SmartMatchDetails.criteria_type == IEQueryMapping.criteria_type,
             SmartMatchDetails.criteria_id == IEQueryMapping.criteria_id
         )
@@ -322,8 +306,6 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         SmartMatchDetails.org_id == form.org_id,
         SmartMatchDetails.volunteer_id == form.volunteer_id,
         SmartMatchDetails.trial_id == form.trial_id,
-        SmartMatchDetails.version_id == form.version_id,
-        SmartMatchDetails.job_id == form.job_id
     ).order_by(SmartMatchDetails.criteria_id)
     
     details_result = await db.execute(details_with_queries)
@@ -485,8 +467,6 @@ if __name__ == "__main__":
         org_id=1,
         trial_id=1,
         volunteer_id=76440,
-        version_id=1,
-        job_id=47,
         # smart_match_details=SmartMatchDetailsUpdateData(
         #     inclusion=[
         #         CriteriaUpdate(

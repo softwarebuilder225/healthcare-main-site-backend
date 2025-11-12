@@ -24,6 +24,8 @@ class UpdatePreScreeningForm(BaseModel):
     status:     Optional[str] = Field(None, description="Prescreening status (draft, in_progress, in_review, approved, finalized, archived)")
     notes:      Optional[str] = Field(None, description="Notes about the prescreening")
     tags:       Optional[List[str]] = Field(None, description="Tags for categorizing/filtering prescreenings")
+
+    is_admin:   Optional[bool] = Field(False, description="Flag to indicate whether if the request is for admin or not.")
     
     @field_validator('status')
     @classmethod
@@ -60,10 +62,15 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
         )
     
     # Get existing prescreening
-    query = select(MyPreScreening).where(
-        MyPreScreening.org_id == form.org_id,
-        MyPreScreening.id == form.prescreening_id
-    )
+    if form.is_admin:
+        query = select(MyPreScreening).where(
+            MyPreScreening.id == form.prescreening_id
+        )
+    else:
+        query = select(MyPreScreening).where(
+            MyPreScreening.org_id == form.org_id,
+            MyPreScreening.id == form.prescreening_id
+        )
     
     result = await db.execute(query)
     prescreening = result.scalar_one_or_none()
@@ -108,7 +115,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     response_data = {
         "id": prescreening.id,
         "pre_screening_uq_id": prescreening.pre_screening_uq_id,
-        "trial_id": prescreening.trial_id,
+        "trial_identifier": prescreening.trial_identifier,
         "protocol_version_name": prescreening.protocol_version_name,
         "status": prescreening.status.value if prescreening.status else None,
         "notes": prescreening.notes,
@@ -153,7 +160,7 @@ if __name__ == "__main__":
     request = UpdatePreScreeningForm(
         user_id=47,
         org_id=881,
-        trial_id="NCT06934226",
+        prescreening_id=123,
         status="in_progress",
         notes="Test Note",
         tags=["Demo Tag"]
