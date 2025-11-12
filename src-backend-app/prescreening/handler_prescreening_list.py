@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 class GetPrescreeningsForm(BaseModel):
     """Request parameters for filtering prescreenings"""
     user_id:    int = Field(..., description="User ID making the request")
-    org_id:     int = Field(..., description="Organization ID to filter prescreenings")
+    org_id:     Optional[int]       = Field(None, description="Organization ID to filter prescreenings")
 
     status:     Optional[List[str]] = Field(None, description="Status filter (draft, in_progress, in_review, approved, finalized, archived)")
     tags:       Optional[List[str]] = Field(None, description="Tags filter")
@@ -31,6 +31,8 @@ class GetPrescreeningsForm(BaseModel):
 
     page:   int = Field(0, ge=0, description="Page number (0-based indexing)")
     limit:  int = Field(25, gt=0, le=100, description="Results per page")
+
+    is_admin:   Optional[bool] = Field(False, description="Flag to indicate whether if the request is for admin or not.")
 
     model_config = {
         "json_schema_extra": {
@@ -58,7 +60,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
             MyPreScreening.id,
             MyPreScreening.pre_screening_uq_id,
             MyPreScreening.org_id,
-            MyPreScreening.trial_id,
+            MyPreScreening.trial_identifier,
             MyPreScreening.protocol_version_name,
             MyPreScreening.status,
             MyPreScreening.notes,
@@ -71,8 +73,10 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
             PreScreeningTrialInfo,
             MyPreScreening.id == PreScreeningTrialInfo.trial_id
         )
-        .where(MyPreScreening.org_id == form.org_id)
     )
+
+    if form.org_id:
+        query = query.where(MyPreScreening.org_id == form.org_id)
 
     if form.status:
         # Validate status values
@@ -98,7 +102,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
         query = query.where(
             or_(
                 PreScreeningTrialInfo.trial_title.ilike(f'%{form.trial_name}%'),
-                MyPreScreening.trial_id.ilike(f'%{form.trial_name}%')
+                MyPreScreening.trial_identifier.ilike(f'%{form.trial_name}%')
             )
         )
 
@@ -120,7 +124,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
         trial_dict = {
             "id": item.id,
             "pre_screening_uq_id": item.pre_screening_uq_id,
-            "trial_id": item.trial_id,
+            "trial_identifier": item.trial_identifier,
             "protocol_version_name": item.protocol_version_name,
             "status": item.status,
             "trial_title": item.trial_title,
@@ -154,8 +158,14 @@ async def handler(form: GetPrescreeningsForm, db: DBSession):
     Returns prescreenings for the specified organization with various filtering options.
     """
     try:
-        return await get_trials(form, db)
-            
+        if not form.is_admin and not form.org_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="org_id is required."
+            )
+        else:
+            return await get_trials(form, db)
+
     except SQLAlchemyError as dbe:
         logger.error(f"Database error retrieving prescreenings: {str(dbe)}")
         raise HTTPException(
@@ -179,8 +189,8 @@ if __name__ == "__main__":
         user_id=47,
         org_id=881,
         status=["draft"],
-        tags=["crp"],  # Uncomment when tags field is added
-        notes="diabetes",  # Uncomment when notes field is added
+        tags=["crp"],
+        notes="diabetes",
         page=0,
         limit=10
     )

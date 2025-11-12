@@ -67,7 +67,7 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
         "id": prescreening.id,
         "pre_screening_uq_id": prescreening.pre_screening_uq_id,
         "org_id": prescreening.org_id,
-        "trial_id": prescreening.trial_id,
+        "trial_identifier": prescreening.trial_identifier,
         "protocol_version_name": prescreening.protocol_version_name,
         "status": prescreening.status.value if prescreening.status else None,
         "tags": prescreening.tags,

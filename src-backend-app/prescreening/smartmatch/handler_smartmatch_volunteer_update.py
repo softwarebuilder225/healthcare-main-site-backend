@@ -22,7 +22,6 @@ class UpdateVolunteerTrialDetailsForm(BaseModel):
     volunteer_id:   Optional[int] = Field(None, description="Volunteer ID")
     trial_id:       Optional[int] = Field(None, description="NCT ID of the trial")
 
-    version_id:     int                 = Field(..., description="Version ID of the trial")
     notes:          Optional[str]       = Field(None, description="Notes about the volunteer for this trial")
     tags:           Optional[List[str]] = Field(None, description="Tags for categorizing the volunteer-trial relationship")
 
@@ -36,7 +35,6 @@ class UpdateVolunteerTrialDetailsForm(BaseModel):
                 "org_id": 881,
                 "volunteer_id": 1,
                 "trial_id": 123,
-                "version_id": 1,
                 "notes": "Sample notes, this patient is a sample patient",
                 "tags": ["sample tag", "no medicine", "no treatment"]
             }
@@ -73,7 +71,6 @@ async def update_volunteer_trial_details(form: UpdateVolunteerTrialDetailsForm, 
     details_query = select(SmartMatchTrialVolunteerDetails).where(
         SmartMatchTrialVolunteerDetails.org_id == form.org_id,
         SmartMatchTrialVolunteerDetails.trial_id == form.trial_id,
-        SmartMatchTrialVolunteerDetails.version_id == form.version_id,
         SmartMatchTrialVolunteerDetails.volunteer_id == form.volunteer_id
     )
     
@@ -85,7 +82,6 @@ async def update_volunteer_trial_details(form: UpdateVolunteerTrialDetailsForm, 
         details = SmartMatchTrialVolunteerDetails(
             org_id=form.org_id,
             trial_id=form.trial_id,
-            version_id=form.version_id,
             volunteer_id=form.volunteer_id
         )
         db.add(details)
@@ -125,7 +121,6 @@ async def update_volunteer_trial_details(form: UpdateVolunteerTrialDetailsForm, 
         "volunteer_id": details.volunteer_id,
         "trial_id": details.trial_id,
         "prescreening_id": form.trial_id,
-        "version_id": details.version_id,
         "notes": details.notes,
         "tags": details.tags,
         "is_new_record": is_new,
@@ -173,7 +168,6 @@ if __name__ == "__main__":
         org_id=1,
         volunteer_id=76426,
         trial_id=1,
-        version_id=1,
         notes="Updated Sample notes, this patient is a sample patient",
         # tags=["sample tag", "sample tag 2", "no medicine", "no treatment"]
     )
