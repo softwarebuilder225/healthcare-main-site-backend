@@ -1,6 +1,7 @@
 import logging
-from fastapi import APIRouter, Depends, Request, Query, UploadFile, File
-from typing import Annotated, Optional, List
+from fastapi import APIRouter, Request, Query, UploadFile, File
+from fastapi.responses import JSONResponse
+from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, extract_session_info_from_request
@@ -18,6 +19,9 @@ from user.data_deletion.handler_user_data_deletion  import handler as data_delet
 from user.organizations.handler_get_active_org      import handler as get_active_org_handler
 from user.organizations.handler_set_active_org      import handler as set_active_org_handler, SetActiveOrgForm
 from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler, GetUserOrgsForm
+from user.tc_accept.handler_add_user_tc_accept      import handler as handler_add_user_tc_accept, TermsConditionsAcceptForm
+from user.tc_accept.handler_get_latest_tems_conds_def import handler as handler_get_latest_terms_conditions_def, GetLatestTermsConditionsDefForm
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -221,3 +225,38 @@ async def request_data_deletion(deletion_data: UserDataDeletionForm, user_contex
     """Request user data deletion - requires authentication"""
     user_id = user_context["user_id"]
     return await data_deletion_handler(deletion_data, user_id, db)
+
+# --------------------------------------
+# Terms & Conditions - Definition and Acceptance
+# --------------------------------------
+
+@user_router.post("/tc/accept")
+async def add_user_tc_accept(
+    form: TermsConditionsAcceptForm,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """Record acceptance for the latest Terms & Conditions definition.
+    The latest is determined by created_at descending.
+    """
+    form.user_id = user_context.get("user_id")
+
+    return await handler_add_user_tc_accept(form, db)
+
+
+@user_router.get("/tc/def/latest")
+async def get_latest_terms_conditions_def(
+    org_id: int = Query(None, description="Organization ID"),
+    active_only: Optional[bool] = Query(True, description="If true, returns only the latest active version"),
+    user_context: CurrentUserContext = None,
+    db: DBSession = None,
+):
+    user_id = user_context["user_id"] if isinstance(user_context, dict) else None
+
+    form = GetLatestTermsConditionsDefForm(
+        active_only=active_only,
+        user_id=user_id,
+        org_id=org_id,
+    )
+
+    return await handler_get_latest_terms_conditions_def(form, db)
