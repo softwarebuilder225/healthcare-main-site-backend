@@ -586,18 +586,14 @@ def downgrade() -> None:
     """Downgrade schema."""
     schema = 'smart_match'
 
-    # drop pre-screening tables first
+    # drop pre-screening  and IE child tables first
     op.drop_table('my_pre_screening_trial_info', schema=schema)
-    op.drop_table('my_pre_screening', schema=schema)
     op.drop_table('my_pre_screening_eligibilities_weight', schema=schema)
-    
-    # drop IE tables in reverse order of creation
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
     op.drop_table('kitsa_ie_interim_global_code', schema=schema)
     op.drop_table('kitsa_ie_query_registry', schema=schema)
     op.drop_table('kitsa_ie_query_mapping', schema=schema)
     op.drop_table('kitsa_ie_split', schema=schema)
-    op.drop_table('kitsa_ie_source', schema=schema)
     op.drop_table('kitsa_ie_query_registry_embeddings', schema=schema)
 
     # drop smart_match tables in reverse order of creation to avoid FK constraint issues
@@ -610,3 +606,7 @@ def downgrade() -> None:
     op.drop_table('kitsa_smart_match_relevant_info', schema=schema)
     op.drop_table('kitsa_smart_match_details', schema=schema)
     op.drop_table('kitsa_smart_match', schema=schema)
+
+    # drop main pre-screening and IE Parent tables last
+    op.drop_table('my_pre_screening', schema=schema)
+    op.drop_table('kitsa_ie_source', schema=schema)
