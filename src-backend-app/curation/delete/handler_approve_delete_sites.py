@@ -66,7 +66,16 @@ async def handler(form: ApproveDeleteSitesForm, db: DBSession):
                     })
                     continue
                 
-                # Step 3: Set existing SiteCurationVisibility records to is_current = False
+                # Step 3: Delete the KitsaSite record FIRST (before updating curation records)
+                # This ensures if deletion fails, we don't have inconsistent curation state
+                try:
+                    await db.delete(site)
+                    await db.flush()  # Ensure the delete is executed
+                except Exception as delete_error:
+                    logger.error(f"Failed to delete KitsaSite record {site.id}: {delete_error}")
+                    raise delete_error
+                
+                # Step 4: Set existing SiteCurationVisibility records to is_current = False
                 update_visibility_stmt = (
                     update(SiteCurationVisibility)
                     .where(
@@ -79,7 +88,7 @@ async def handler(form: ApproveDeleteSitesForm, db: DBSession):
                 )
                 await db.execute(update_visibility_stmt)
                 
-                # Step 4: Update the pending record to be current and approved
+                # Step 5: Update the pending record to be current and approved
                 update_pending_stmt = (
                     update(SiteCurationVisibility)
                     .where(SiteCurationVisibility.id == pending_record.id)
@@ -90,16 +99,13 @@ async def handler(form: ApproveDeleteSitesForm, db: DBSession):
                 )
                 await db.execute(update_pending_stmt)
                 
-                # Step 5: Update SiteCurationMaster action_type to DELETED
+                # Step 6: Update SiteCurationMaster action_type to DELETED
                 update_master_stmt = (
                     update(SiteCurationMaster)
                     .where(SiteCurationMaster.kitsa_id == kitsa_id)
                     .values(action_type=CurationStatus.DELETED)
                 )
                 await db.execute(update_master_stmt)
-                
-                # Step 6: Delete the KitsaSite record
-                db.delete(site)
                 
                 successful_approvals.append({
                     "kitsa_id": kitsa_id,
@@ -116,19 +122,34 @@ async def handler(form: ApproveDeleteSitesForm, db: DBSession):
                 })
                 logger.error(f"Error approving deletion for {kitsa_id}: {str(e)}")
         
-        # Commit all successful changes
-        if successful_approvals:
-            await db.commit()
+        # Only commit if ALL sites were processed successfully
+        # This ensures atomicity - either all succeed or all fail
+        if failed_approvals:
+            await db.rollback()
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Failed to approve deletions. {len(failed_approvals)} sites failed, rolling back all changes.",
+                data={
+                    "successful_approvals": [],  # Nothing committed
+                    "failed_approvals": failed_approvals,
+                    "total_requested": len(form.kitsa_ids),
+                    "total_successful": 0,
+                    "total_failed": len(failed_approvals)
+                }
+            )
+        
+        # All sites processed successfully, commit all changes
+        await db.commit()
         
         return StandardResponse(
-            status=ResponseStatus.SUCCESS if successful_approvals else ResponseStatus.ERROR,
-            message=f"Approved {len(successful_approvals)} site deletions, {len(failed_approvals)} failed",
+            status=ResponseStatus.SUCCESS,
+            message=f"Successfully approved {len(successful_approvals)} site deletions",
             data={
                 "successful_approvals": successful_approvals,
-                "failed_approvals": failed_approvals,
+                "failed_approvals": [],
                 "total_requested": len(form.kitsa_ids),
                 "total_successful": len(successful_approvals),
-                "total_failed": len(failed_approvals)
+                "total_failed": 0
             }
         )
         

@@ -455,7 +455,6 @@ async def get_prescreening_volunteers(
         user_id=user_context["user_id"],
         org_id=user_context['active_org_id'],
         prescreening_id=prescreening_id,
-        job_id=job_id,
         minimum_smart_match_score=minimum_smart_match_score,
         maximum_smart_match_score=maximum_smart_match_score,
         minimum_age=minimum_age,
@@ -631,16 +630,12 @@ async def smartmatch_details(
     user_context: CurrentUserContext,
     prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
     volunteer_id: int = Path(..., description="Volunteer ID"),
-    version_id: int = Query(..., description="Version ID"),
-    job_id: int = Query(..., description="Job ID"),
 ):
     form_data = UpdateSmartMatchDetailsForm(
         org_id=user_context['active_org_id'],
         user_id=user_context['user_id'],
         trial_id=prescreening_id,
         volunteer_id=volunteer_id,
-        version_id=version_id,
-        job_id=job_id,
         smart_match_details=None
     )
     
@@ -661,3 +656,4 @@ async def smartmatch_details(
     form.volunteer_id = volunteer_id
     
     return await update_smartmatch_details_handler(form, db)
+

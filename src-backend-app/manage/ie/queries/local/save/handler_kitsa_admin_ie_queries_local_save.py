@@ -1,48 +1,74 @@
-from typing                             import Any, Dict
+import logging 
+from typing                                      import Optional,Any, Dict
+from sqlalchemy                                  import select
+from pydantic                                    import BaseModel, Field
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IEInterimLocalCode
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
-from util_postgres                      import process_event_rds, publish_error_message, publish_success_message, get_db_session, Event
-from sqlalchemy_models.ie               import IEInterimLocalCode
+logger = logging.getLogger(__name__)
 
+class IEInterimLocalCodeRequestForm(BaseModel):
+    user_id: int                  = Field(..., description="User ID making the request - Added by system")
+    org_id : int                  = Field(..., description="Organization ID ")
+    trial_id: int                 = Field(..., description="The NCT ID of the trial.")
+    query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
+    query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
+    query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
 
-@process_event_rds("nct_id", "version_id", "query_title", "query")
-def handler(event: Dict[str, Any], context: Any, e: Event, pg_conn: Any) -> Dict[str, Any]:
-    with get_db_session() as session:
-        try:
-            org_id          = e.event_body.get("org_id", e.active_org_id)
-            nct_id          = e.event_body.get("nct_id")
-            version_id      = e.event_body.get("version_id")
-            query_title     = e.event_body.get("query_title")
-            query           = e.event_body.get("query")
-            query_display   = e.event_body.get("query_display")
+async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
+    try:
+        admin_user_id = form.user_id
 
-            if query_title is None:
-                return publish_error_message("Query Title is required")
-            
-            if query is None:
-                return publish_error_message("Query is required")
-            
-            session.query(IEInterimLocalCode).filter(IEInterimLocalCode.org_id==org_id,
-                                                     IEInterimLocalCode.nct_id==nct_id,
-                                                     IEInterimLocalCode.version_id==version_id).delete()
+        # Check if admin has appropriate permissions using standardized function
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+    
+        if not is_kitsa_admin_superadmin:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
+            )   
+        
+        org_id          = form.org_id
+        trial_id        = form.trial_id
+        query_title     = form.query_title
+        query           = form.query
+        query_display   = form.query_display
 
-            new_ie_interim_local_code = IEInterimLocalCode(org_id=org_id,
-                                                           nct_id=nct_id,
-                                                           version_id=version_id,
-                                                           query_title=query_title,
-                                                           query=query,
-                                                           query_display=query_display)
-            session.add(new_ie_interim_local_code)
-            session.commit()
+        if query_title is None:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Query title is required",data=None)
+        
+        if query is None:
+            return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
 
-            return publish_success_message("Query Added Successfully")
-        except Exception as e:
-            return_msg = publish_error_message(e)
-            return return_msg
-   
+        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id))
+        item = item.scalars().first()   
+        if item:
+            await db.delete(item)
+            await db.commit()
+
+        new_ie_interim_local_code = IEInterimLocalCode(org_id=org_id,
+                                                        trial_id=trial_id,
+                                                        query_title=query_title,
+                                                        query=query,
+                                                        query_display=query_display)
+        db.add(new_ie_interim_local_code)
+        await db.commit()
+
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="IE Interim Local Code query saved successfully",
+        )
+    except Exception as e:
+        logger.error(f"Error in saving IE Interim Local Code: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred while saving IE Interim Local Code."
+        )
 
 if __name__ == "__main__":
-    import os
-    os.environ["STAGE"] = "dev"
+    from common.utils.utils_test import test_handler
     sample_query = {
         "conditions": [
             {
@@ -76,15 +102,6 @@ if __name__ == "__main__":
         "left_brackets": [1, 3],
         "right_brackets": [2, 4]
     }
-
-    event = {
-        "context" : { "sub": "kitsa_backend_operations", },
-        "body": {
-            "_rds_conn_": "local",
-            "org_id" : "kitsa",
-            "nct_id" : "NCT06383390",
-            "version_id" : 1,
-            "query_title" : "Sample Query",
-            "query" : sample_query
-        }}
-    print(handler(event,""))
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=10,org_id=1, query_title="Sample Query", query=sample_query)
+    result = test_handler(handler, form, stage = 'dev')
+    print(result)
