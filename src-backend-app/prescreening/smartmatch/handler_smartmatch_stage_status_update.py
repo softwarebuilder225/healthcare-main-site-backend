@@ -22,8 +22,6 @@ class UpdateSmartMatchStageForm(BaseModel):
     """Request parameters for updating smart match stage"""
     trial_id:       int = Field(..., description="PreScreening ID")
     volunteer_id:   int = Field(..., description="Volunteer ID")
-    version_id:     int = Field(..., description="Version ID")
-    job_id:         int = Field(..., description="Job ID")
 
     stage_id:       Optional[str] = Field("smart_match", description="Stage ID to assign (e.g., 'smart_match', 'in_contact', 'prescreening')")
     stage_status_id:   Optional[str] = Field(None, description="Stage Status ID to assign (e.g., 'smart_match_in_progress')")
@@ -39,8 +37,6 @@ class UpdateSmartMatchStageForm(BaseModel):
                 "org_id": 1,
                 "trial_id": 1,
                 "volunteer_id": 1,
-                "version_id": 1,
-                "job_id": 1,
                 "stage_id": "smart_match",
                 "stage_status_id": "smart_match_in_progress",
                 "reset_stage": False
@@ -87,8 +83,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
         SmartMatch.org_id == form.org_id,
         SmartMatch.volunteer_id == form.volunteer_id,
         SmartMatch.trial_id == form.trial_id,
-        SmartMatch.version_id == form.version_id,
-        SmartMatch.job_id == form.job_id
     )
 
     result = await db.execute(smart_match_query)
@@ -115,8 +109,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
             SmartMatchStatus.org_id == form.org_id,
             SmartMatchStatus.volunteer_id == form.volunteer_id,
             SmartMatchStatus.trial_id == form.trial_id,
-            SmartMatchStatus.version_id == form.version_id,
-            SmartMatchStatus.job_id == form.job_id
         )
         await db.execute(delete_stmt)
 
@@ -159,8 +151,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                     SmartMatchStatus.org_id == form.org_id,
                     SmartMatchStatus.volunteer_id == form.volunteer_id,
                     SmartMatchStatus.trial_id == form.trial_id,
-                    SmartMatchStatus.version_id == form.version_id,
-                    SmartMatchStatus.job_id == form.job_id,
                     SmartMatchStatus.stage_id == form.stage_id,
                     SmartMatchStatus.stage_status_id == target_stage_status
                 )
@@ -174,8 +164,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                         org_id=form.org_id,
                         volunteer_id=form.volunteer_id,
                         trial_id=form.trial_id,
-                        version_id=form.version_id,
-                        job_id=form.job_id,
                         stage_id=form.stage_id,
                         stage_status_id=target_stage_status,
                         stage_order=stage_info.get("stage_order"),
@@ -197,8 +185,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
                     SmartMatchStatus.org_id == form.org_id,
                     SmartMatchStatus.volunteer_id == form.volunteer_id,
                     SmartMatchStatus.trial_id == form.trial_id,
-                    SmartMatchStatus.version_id == form.version_id,
-                    SmartMatchStatus.job_id == form.job_id,
                     SmartMatchStatus.id != (status_record.id if status_record.id else 0)
                 )
 
@@ -226,8 +212,6 @@ async def update_smartmatch_stage(form: UpdateSmartMatchStageForm, db: DBSession
         "volunteer_id": smart_match.volunteer_id,
         "prescreening_id": form.trial_id,
         "trial_id": smart_match.trial_id,
-        "version_id": smart_match.version_id,
-        "job_id": smart_match.job_id,
         "current_stage_id": smart_match.current_stage_id,
         "current_stage_status_id": smart_match.current_stage_status_id,
         "action_taken": action_taken
@@ -292,8 +276,6 @@ if __name__ == "__main__":
         org_id=1,
         trial_id=1,
         volunteer_id=76426,
-        version_id=1,
-        job_id=1,
         stage_id="smart_match",
         stage_status="smart_match_failure",
         reset_stage=False

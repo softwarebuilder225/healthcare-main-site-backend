@@ -23,6 +23,7 @@ class DeletePreScreeningForm(BaseModel):
 
     user_id:    Optional[int] = Field(None, description="User ID making the request")
     org_id:     Optional[int] = Field(None, description="Organization ID")
+    is_admin:   Optional[bool] = Field(False, description="Flag to indicate whether if the request is for admin or not.")
     
     model_config = {
         "json_schema_extra": {
@@ -47,11 +48,16 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
     for prescreening_id in form.prescreening_id_list:
         try:
             # Get existing prescreening
-            query = select(MyPreScreening).where(
-                MyPreScreening.org_id == form.org_id,
-                MyPreScreening.id == prescreening_id
-            )
-            
+            if form.is_admin:
+                query = select(MyPreScreening).where(
+                    MyPreScreening.id == prescreening_id
+                )
+            else:
+                query = select(MyPreScreening).where(
+                    MyPreScreening.org_id == form.org_id,
+                    MyPreScreening.id == prescreening_id
+                )
+
             result = await db.execute(query)
             prescreening = result.scalar_one_or_none()
             
