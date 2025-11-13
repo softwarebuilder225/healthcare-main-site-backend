@@ -1,51 +1,45 @@
 import json
-from typing                         import Any, Dict
-from sqlalchemy                     import asc, text, func, distinct, case, cast, String
-from sqlalchemy.sql                 import select
-from sqlalchemy.dialects.postgresql import JSONB, array
 import logging
-import uuid
-from typing import Optional
-from fastapi import HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
-from datetime import datetime, timezone
-from pydantic import BaseModel, Field, field_validator
 import traceback
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
-from common.sqlalchemy_models.smart_match        import IESource
-from common.sqlalchemy_models.smart_match import MyPreScreening
-from common.sqlalchemy_models.user.org        import Organization
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
-from common.utils.pagination import get_pagination_dict
-import traceback
+
+from typing     import Any, Dict, List, Optional
+from pydantic   import BaseModel, Field, field_validator
+from sqlalchemy import asc, func, cast, String, select, and_
+
+from common.db.dependencies                 import DBSession
+from common.models.api_models               import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match   import IESource
+from common.sqlalchemy_models.smart_match   import MyPreScreening
+from common.sqlalchemy_models.user.org      import Organization
+from common.utils.pagination                import get_pagination_dict
+
+
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
 class KitsaAdminIEDashboardForm(BaseModel):
-    user_id: int = Field(..., description="User ID making the request - Added by system")
-    pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
-    filters: Optional[Dict[str, Any]] = Field(None, description="Filters to apply to the group list")
+    trial_id:           Optional[str]       = Field(None, description="Trial ID search")
+    version_name:       Optional[str]       = Field(None, description="Trial ID search")
+    split_yn:           Optional[bool]      = Field(False, description="Trial ID search")
+    query_mapped_yn:    Optional[bool]      = Field(False, description="Trial ID search")
+    tags:               Optional[List[str]] = Field(None, description="Tags filter")
+    notes:              Optional[str]       = Field(None, description="Notes search text")
+
+    page:       int = Field(0, ge=0, description="Page number (0-based indexing)")
+    limit:      int = Field(25, gt=0, le=100, description="Results per page")
+
     model_config = {
         "json_schema_extra": {
             "example": {
-                "user_id": 1,
-                "pagination": {
-                    "page": 0,
-                    "limit": 20,
-                    "sort_by": "name",
-                    "sort_dir": "asc"
-                },
-                "filters": {
-                    "trial_id": "NCT01234567",
-                    'version_name': 'v1.0',
-                    'split_yn': True,
-                    'query_mapped_yn': False,
-                    'notes': 'important note',
-                    'tags': ['tag1', 'tag2']
-                }
+                "page": 0,
+                "limit": 20,
+                "trial_id": "NCT01234567",
+                'version_name': 'v1.0',
+                'split_yn': True,
+                'query_mapped_yn': False,
+                'notes': 'important note',
+                'tags': ['tag1', 'tag2']
             }
         }
     }
@@ -71,13 +65,15 @@ class IEDashboardItem(BaseModel):
             return [json.loads(x) if isinstance(x, str) else x for x in v]
         return v
 
+
 class IEDashboardResponse(BaseModel):
     total: int
     data: list[IEDashboardItem]
     pagination: Dict[str, Any]
     filters: Optional[Dict[str, Any]] = None
 
-def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
+
+def _build_filtered_query(filters: Dict[str, Any] = {}):
     """Build the base filtered query for groups"""
     
     base_query = select(IESource)
@@ -104,26 +100,18 @@ def _build_filtered_query(filters: Optional[Dict[str, Any]] = None):
     
 async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, Any]:
     try:
-        admin_user_id = form.user_id
+        page = form.page
+        limit = form.limit
 
-        # Check if admin has appropriate permissions using standardized function
-        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
-    
-        if not is_kitsa_admin_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
-            )
+        filters = {
+            "trial_id": form.trial_id,
+            'version_name': form.version_name,
+            'split_yn': form.split_yn,
+            'query_mapped_yn': form.query_mapped_yn,
+            'notes': form.notes,
+            'tags': form.tags,
+        }
 
-        # Get pagination parameters
-        page = form.pagination.page
-        limit = form.pagination.limit
-        sort_by = form.pagination.sort_by
-        sort_dir = form.pagination.sort_dir
-        
-        # Get filters
-        filters = form.filters or {}
-        
         filtered_source_query = _build_filtered_query(filters)
 
         # Create subquery with required columns for later join and pagination
@@ -131,6 +119,7 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
 
 
         # SQLAlchemy query with JSON aggregation using the filtered subquery
+        # FIX: Aggregate MyPreScreening fields instead of including them in GROUP BY
         query = select(
             filtered_sources.c.trial_id,
             filtered_sources.c.version_id,
@@ -140,10 +129,16 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
             filtered_sources.c.query_registered_yn,
             filtered_sources.c.interim_yn,
             filtered_sources.c.source,
-            MyPreScreening.trial_identifier.label('trial_display_name'),   
-            MyPreScreening.notes,
-            MyPreScreening.tags,
-            # Replace the array_agg section in the query with:
+            # Aggregate MyPreScreening fields to avoid duplicates when multiple prescreenings reference same IESource
+            func.max(MyPreScreening.trial_identifier).label('trial_display_name'),
+            func.string_agg(func.distinct(MyPreScreening.notes), ' | ').filter(MyPreScreening.notes.is_not(None)).label('notes'),
+            # Collect non-empty tag arrays (filter out NULL and empty arrays to avoid accumulation error)
+            func.array_agg(MyPreScreening.tags).filter(
+                and_(
+                    MyPreScreening.tags.is_not(None),
+                    func.array_length(MyPreScreening.tags, 1).is_not(None)
+                )
+            ).label('tags'),
             func.array_agg(
                 func.distinct(
                     cast(
@@ -175,6 +170,7 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
                 for tag in tags:
                     query = query.filter(MyPreScreening.tags.any(tag))
 
+        # FIX: Only group by IESource fields, not MyPreScreening fields
         query = query.group_by(
             filtered_sources.c.trial_id,
             filtered_sources.c.version_id,
@@ -183,10 +179,7 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
             filtered_sources.c.query_mapped_yn,
             filtered_sources.c.query_registered_yn,
             filtered_sources.c.interim_yn,
-            filtered_sources.c.source,
-            MyPreScreening.trial_identifier,
-            MyPreScreening.notes,
-            MyPreScreening.tags
+            filtered_sources.c.source
         )
         
         # Apply ordering and pagination
@@ -203,6 +196,15 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
         # Convert SQLAlchemy Row objects to dictionaries
         data = []
         for row in results:
+            # Flatten and deduplicate tags (since we collected arrays of arrays from SQL)
+            tags = []
+            if row.tags and row.tags != [None]:  # Check for None and [None] cases
+                tags_set = set()
+                for tag_array in row.tags:
+                    if tag_array:  # Skip None or empty arrays
+                        tags_set.update(tag_array)
+                tags = sorted(list(tags_set))  # Sort for consistent output
+            
             row_dict = IEDashboardItem(
                 trial_id=row.trial_id,
                 version_id=row.version_id,
@@ -213,7 +215,7 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
                 interim_yn=row.interim_yn,
                 source=row.source,
                 notes=row.notes,
-                tags=row.tags,
+                tags=tags,  # Use processed tags
                 trial_display_name=row.trial_display_name,
                 org_ids=row.org_ids
             )
@@ -243,27 +245,22 @@ async def handler(form: KitsaAdminIEDashboardForm , db:DBSession) -> Dict[str, A
         )
 
 
-
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     import os 
     os.environ['TYPE'] = "website"
     data = {
             "user_id": 43,
-            "pagination": {
-                "page": 0,
-                "limit": 10,
-                # "sort_by": "nct_id",
-                # "sort_dir": "asc"
-            },
-            "filters": {
-            # "trial_id": "NCT05814627",
+            "page": 0,
+            "limit": 10,
+            # "sort_by": "nct_id",
+            # "sort_dir": "asc"
+            # "trial_id": "NCT06028230",
             # "version_name" : "1",
             # "split_yn" : False,
             # "query_mapped_yn" : True, 
             # "notes" : "joSp",
             # "tags" : None,
-            }
     }
     event = KitsaAdminIEDashboardForm(**data)
     result = test_handler(handler, event)
