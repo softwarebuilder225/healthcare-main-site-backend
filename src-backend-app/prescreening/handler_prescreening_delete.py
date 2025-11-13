@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 class DeletePreScreeningForm(BaseModel):
     """Request parameters for deleting/archiving prescreenings"""
-    prescreening_id_list:   List[int] = Field(..., min_length=1, description="List of trial IDs to delete/archive")
-    permanently_delete:     bool = Field(False, description="If True, permanently delete; if False, archive (set status to 'archived')")
+    prescreening_id_list:   List[int]       = Field(..., min_length=1, description="List of trial IDs to delete/archive")
+    permanently_delete:     Optional[bool]  = Field(False, description="If True, permanently delete; if False, archive (set status to 'archived')")
 
     user_id:    Optional[int] = Field(None, description="User ID making the request")
     org_id:     Optional[int] = Field(None, description="Organization ID")

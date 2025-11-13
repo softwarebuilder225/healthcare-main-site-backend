@@ -12,7 +12,7 @@ from prescreening.handler_prescreening_delete   import handler as delete_prescre
 
 from prescreening.smartmatch.handler_smartmatch_request             import handler as request_smartmatch, RequestSmartmatchForm
 from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
-from prescreening.smartmatch.handler_smartmatch_details_update              import handler as update_smartmatch_details_handler, UpdateSmartMatchDetailsForm
+from prescreening.smartmatch.handler_smartmatch_details_update      import handler as update_smartmatch_details_handler, UpdateSmartMatchDetailsForm
 from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
 from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
 
@@ -230,7 +230,7 @@ async def update_prescreening(
     return await update_prescreening_handler(form, db)
 
 
-@prescreening_router.delete('/delete', summary='Delete or archive multiple prescreenings')
+@prescreening_router.post('/delete', summary='Delete or archive multiple prescreenings')
 async def delete_prescreenings(
     db: DBSession,
     user_context: CurrentUserContext,

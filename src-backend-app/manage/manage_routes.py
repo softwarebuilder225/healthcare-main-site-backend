@@ -75,6 +75,8 @@ from prescreening.handler_prescreening_list     import handler as list_prescreen
 from prescreening.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
+# Manage IE
+from manage.ie.dashboard.handler_kitsa_admin_ie_dashboard           import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
 
 
 # Create router with prefix and tag
@@ -1450,7 +1452,7 @@ async def update_prescreening(
     return await update_prescreening_handler(form, db)
 
 
-@manage_router.delete('/prescreening/delete', summary='Delete or archive multiple prescreenings')
+@manage_router.post('/prescreening/delete', summary='Delete or archive multiple prescreenings')
 async def delete_prescreenings(
     db: DBSession,
     user_context: KitsaAdminContext,
@@ -1511,3 +1513,41 @@ async def delete_prescreenings(
     form.is_admin = True
 
     return await delete_prescreening_handler(form, db)
+
+
+# Manage IE routes
+@manage_router.get('/ie/list', summary='List and filter IE with pagination')
+async def list_prescreenings(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    request: Request,
+    trial_id: Optional[str] = Query(None, description="Trial ID"),
+    version_name: Optional[str] = Query(None, description="Version Name"),
+    split_yn: Optional[bool] = Query(False, description="Split yes or not"),
+    query_mapped_yn: Optional[bool] = Query(False, description="Query mapped yes or not"),
+    tags: Optional[List[str]] = Query(default=None, description="Tags filter"),
+    notes: Optional[str] = Query(None, description="Notes search text (partial match)"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
+):  
+    # Handle array notation from query params (status[], tags[])
+    query_params = dict(request.query_params)
+
+    # Process tags with array notation
+    if 'tags[]' in query_params and not tags:
+        tags_values = request.query_params.getlist('tags[]')
+        tags = tags_values if tags_values else None
+    
+    # Create the form object with the request parameters
+    form = KitsaAdminIEDashboardForm(
+        trial_id=trial_id,
+        version_name=version_name,
+        split_yn=split_yn,
+        query_mapped_yn=query_mapped_yn,
+        tags=tags,
+        notes=notes,
+        page=page,
+        limit=limit,
+    )
+    
+    return await handler_ie_dashboard(form, db)
