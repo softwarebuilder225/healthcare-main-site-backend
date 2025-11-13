@@ -1,7 +1,6 @@
 
 from split_ie import split_ie
-from util_postgres import publish_error_message, publish_success_message
-import re
+from common.models.api_models import StandardResponse, ResponseStatus
 
 
 def make_sentences(input_text, delimiter):
@@ -13,8 +12,11 @@ def make_sentences(input_text, delimiter):
         return { "status": "SUCCESS" }, split_sentences
   
     except Exception as e:
-        return_msg = publish_error_message(e)
-        return return_msg, []
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"Failed to split sentences: {str(e)}",
+            data=None
+        )
 
 def make_split_criteria_list_dic(nct_id, version_id, inclusion_criteria_sentences, exclusion_criteria_sentences):
         common_keys = {
@@ -73,10 +75,16 @@ def split_criteria_run(nct_id, version_id, source_criteria, delimiter):
         exclusion_criteria_sentences = [(row, 1) for row in exclusion_criteria_sentences]
 
         split_criteria_list = make_split_criteria_list_dic(nct_id, version_id, inclusion_criteria_sentences, exclusion_criteria_sentences)
-
-        return_msg = publish_success_message("Smart Match Criteria Ran Successfully")
-        return return_msg, split_criteria_list
+        
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message="Smart Match Criteria Ran Successfully",
+            data=split_criteria_list
+        )
 
     except Exception as e:
-        return_msg = publish_error_message(e)
-        return return_msg, {}
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"Failed to split sentences: {str(e)}",
+            data=None
+        )

@@ -1,14 +1,12 @@
 import re
 import json
-from typing import Dict, Optional, List
-import anthropic
-import os
-import threading
 import concurrent.futures
+from typing                                  import Dict, Optional
+from prompt_generate_queries                 import get_prompt
+from common.utils.utils_litellm              import LiteLLMClient
 
-from prompt_generate_queries   import get_prompt
-from run_anthropic               import invoke_model
 
+MODEL_NAME    = "claude-3-7-sonnet-20250219"
 
 def extract_json_string(response_text):
     cleaned_text = re.sub(r'<analysis_workbench>.*?</analysis_workbench>', '', response_text, flags=re.DOTALL)
@@ -82,13 +80,15 @@ def create_batch(criteria_dict, batch_size=10):
         print(f"Unexpected error in creating batch: {err}")
         return None
 
-def process_batch(anthropic_api_key, batch, batch_num):
+def process_batch(variable_name, api_key, batch, batch_num):
     """Process a single batch of criteria."""
     try:
         print(f"NOTE: Processing batch {batch_num} with {sum(len(batch.get(t, [])) for t in ['inclusion', 'exclusion'])} criteria")
-        
+
+        llm = LiteLLMClient(variable_name, MODEL_NAME, api_key, temperature=0, max_tokens=8192)
+
         prompt = get_prompt(json.dumps(batch))
-        claude_response = invoke_model(anthropic_api_key, prompt)
+        claude_response = llm.generate_response(prompt)
         
         json_string, error = extract_json_string(claude_response)
         
@@ -123,7 +123,8 @@ def merge_results(batch_results):
         return None
 
 
-def generate_queries(anthropic_api_key: str,
+def generate_queries(variable_name: str,
+                    api_key: str,
                     final_criteria_ids: dict,
                     batch_size=10,
                     max_workers=5) -> Optional[Dict]:
@@ -155,7 +156,7 @@ def generate_queries(anthropic_api_key: str,
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             # Submit all batch processing tasks
             future_to_batch = {
-                executor.submit(process_batch, anthropic_api_key, batch, i): i 
+                executor.submit(process_batch, variable_name, api_key, batch, i): i
                 for i, batch in enumerate(batches)
             }
             

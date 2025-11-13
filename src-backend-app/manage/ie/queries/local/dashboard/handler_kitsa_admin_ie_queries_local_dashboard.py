@@ -1,51 +1,74 @@
-from typing                             import Any, Dict
+import logging 
+from typing                                      import Optional,Any, Dict
+from sqlalchemy                                  import select
+from pydantic                                    import BaseModel, Field
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match        import IEInterimLocalCode,IEInterimGlobalCode
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
-from util_postgres                      import process_event_rds, publish_error_message, get_db_session, Event
-from sqlalchemy_models.ie               import IEInterimGlobalCode, IEInterimLocalCode
+logger = logging.getLogger(__name__)
 
+class IEInterimLocalCodeRequestForm(BaseModel):
+    user_id: int    = Field(..., description="User ID making the request - Added by system")
+    org_id: int     = Field(..., description="Organization ID making the request - Added by system")
+    trial_id: int   = Field(..., description="The NCT ID of the trial.")
+    
+class IEInterimLocalCodeResponse(BaseModel):
+    query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
+    query: Optional[Dict[str, Any]] = Field(None, description="The IE Interim Global Code query.")
 
-@process_event_rds("nct_id", "version_id")
-def handler(event: Dict[str, Any], context: Any, e: Event, pg_conn: Any) -> Dict[str, Any]:
-    with get_db_session() as session:
-        try:
-            org_id      = e.event_body.get("org_id", e.active_org_id)
-            nct_id      = e.event_body.get("nct_id")
-            version_id  = e.event_body.get("version_id")
-
-            ie_interim_local_code = session.query(IEInterimLocalCode.query_title,
-                                                  IEInterimLocalCode.query).filter_by(org_id=org_id,
-                                                                                      nct_id=nct_id,
-                                                                                      version_id=version_id).first()
+async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
+    try:
+        admin_user_id = form.user_id
+        is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
+        if not is_kitsa_admin_superadmin:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
+            )
+        
+        org_id      = form.org_id
+        trial_id    = form.trial_id
+        result      = await db.execute(select(IEInterimLocalCode.query_title, 
+                                                    IEInterimLocalCode.query).where(
+                                                    IEInterimLocalCode.trial_id==trial_id, 
+                                                    IEInterimLocalCode.org_id==org_id))
+        ie_interim_local_code = result.first()
+        output = {}
+        if ie_interim_local_code:
+            output = {
+                'query_title' : ie_interim_local_code.query_title,
+                'query'       : ie_interim_local_code.query
+            }
+        else:
+            result = await db.execute(select(IEInterimGlobalCode.query_title, 
+                                            IEInterimGlobalCode.query).where(
+                                                        IEInterimGlobalCode.trial_id==trial_id))
+            ie_interim_global_code = result.first()
             output = {}
-            if ie_interim_local_code:
+            if ie_interim_global_code:
                 output = {
-                    'query_title' : ie_interim_local_code.query_title,
-                    'query'       : ie_interim_local_code.query
-                }
-            else:
-                ie_interim_global_code = session.query(IEInterimGlobalCode.query_title,
-                                                       IEInterimGlobalCode.query).filter_by(nct_id=nct_id,
-                                                                                            version_id=version_id).first()
-                if ie_interim_global_code:
-                    output = {
-                        'query_title' : ie_interim_global_code.query_title,
-                        'query'       : ie_interim_global_code.query
+                    'query_title' : ie_interim_global_code.query_title,
+                    'query'       : ie_interim_global_code.query
                     }
-            return output
-        except Exception as e:
-            return_msg = publish_error_message(e)
-            return return_msg
-   
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            data=IEInterimLocalCodeResponse(**output).model_dump(),
+            message="IE Interim Local Code fetched successfully."
+            )
+    except Exception as e:
+        logger.error(f"Error in fetching IE Interim Local Code: {str(e)}")
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message="An error occurred while fetching IE Interim Local Code."
+        )
+
 
 if __name__ == "__main__":
-    import os
-    os.environ['STAGE'] = 'dev'
-    event = {
-        "context" : { "sub": "kitsa_backend_operations", },
-        "body": {
-            "_rds_conn_": "local",
-            "org_id" : "kitsa",
-            "nct_id" : "NCT06383390",
-            "version_id" : 1
-        }}
-    print(handler(event,""))
+    from common.utils.utils_test import test_handler
+
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=10, org_id=1)
+    result = test_handler(handler, form, stage = 'dev')
+    print(result)
+
