@@ -1,18 +1,15 @@
-from typing                         import Any, Dict
-from sqlalchemy                     import func, select,update
-import logging 
-from pydantic                       import BaseModel, Field
-from enum                           import Enum
-from typing                         import List, Optional
-from common.db.dependencies import DBSession
-from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
-from common.utils.util_general                    import get_criteria_weight_mapping
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+import logging
+from sqlalchemy                                      import func, select,update
+from pydantic                                        import BaseModel, Field
+from enum                                            import Enum
+from typing                                          import List, Optional
+from common.db.dependencies                          import DBSession
+from common.models.api_models                        import StandardResponse, ResponseStatus
+from common.utils.util_general                       import get_criteria_weight_mapping
+from common.utils.util_user_permissions              import check_kitsa_admin_superadmin
 from common.sqlalchemy_models.smart_match            import KitsaIESplit, IEQueryMapping
 
 logger = logging.getLogger(__name__)
-logging.basicConfig(level=logging.INFO)
-
 
 class CriteriaWeight(str, Enum):
     LOWEST  = "lowest"
@@ -40,17 +37,15 @@ class CriteriaItemModel(BaseModel):
 
 
 class CriteriaSplitEditRequest(BaseModel):
-    user_id    : int = Field(..., description='User ID performing the operation')
-    trial_id   : int = Field(..., description='Clinical Trial ID')
-    version_id  : int
+    user_id     : int = Field(..., description='User ID performing the operation')
+    trial_id    : int = Field(..., description='Clinical Trial ID')
     criteria    : List[CriteriaItemModel] = Field(..., min_items=1)
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": "NCT06444451",
-                "version_id": 0,
+                "trial_id": 1,
                 "criteria": [
                     {
                         "criteria_type": "inclusion",
@@ -94,7 +89,6 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
                 data=None
             )
         trial_id    = form.trial_id
-        version_id  = form.version_id
         criteria    = form.criteria         
 
         if criteria is None or len(criteria) == 0:
@@ -126,12 +120,11 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
                         message="Criteria Type and ID are required for delete operation",
                         data=None
                     )
-                print("Deleting, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id)
-                data = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type))
+                data = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type))
                 data = data.scalars().first()
                 if data:
                     await db.delete(data)
-                data = await db.execute(select(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.version_id==version_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type))
+                data = await db.execute(select(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type))
                 data = data.scalars().first()
                 if data:
                     await db.delete(data)
@@ -145,15 +138,13 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
                         data=None
                     )
 
-                max_id = await db.execute(select(func.max(KitsaIESplit.criteria_id)).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id))
+                max_id = await db.execute(select(func.max(KitsaIESplit.criteria_id)).where(KitsaIESplit.trial_id==trial_id))
                 max_id = max_id.scalar() 
                 if max_id is None:
                     max_id = 0
 
-                print("Adding, Criteria Text: ", criteria_text, " Criteria Weight: ", criteria_weight, " Criteria ID: ", max_id + 1)
                 ie_split = KitsaIESplit(
                         trial_id        = trial_id,
-                        version_id      = version_id,
                         criteria_type   = criteria_type,
                         criteria_id     = max_id + 1,
                         criteria_text   = criteria_text,
@@ -169,9 +160,8 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
                         data=None
                     )
 
-                print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Text: ", criteria_text)
-                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
-                await db.execute(update(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.version_id==version_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
+                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
+                await db.execute(update(IEQueryMapping).where(IEQueryMapping.trial_id==trial_id, IEQueryMapping.criteria_id==criteria_id, IEQueryMapping.criteria_type==criteria_type).values({'criteria_text': criteria_text}))
 
 
             if operation == "update_weight":
@@ -182,8 +172,7 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
                         data=None
                     )
 
-                print("Updating, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Criteria Weight: ", criteria_weight)
-                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.version_id==version_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_weight': get_criteria_weight_mapping(criteria_weight)}))
+                await db.execute(update(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id, KitsaIESplit.criteria_id==criteria_id, KitsaIESplit.criteria_type==criteria_type).values({'criteria_weight': get_criteria_weight_mapping(criteria_weight)}))
 
         await db.commit()
         return StandardResponse(
@@ -202,37 +191,34 @@ async def handler(form:CriteriaSplitEditRequest,db:DBSession) -> StandardRespons
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    import os
-    os.environ["STAGE"] = "dev" 
-    event = {
-            "user_id": 43,
-            "trial_id": 1,
-            "version_id": 1,
-            "criteria": [
-                {
+    request = CriteriaSplitEditRequest(
+        user_id = 43,
+        trial_id = 11,
+        criteria = [
+            {
                     "criteria_type": "exclusion",
                     "criteria_id": 1,
                     "operation": "delete"
                 },
                 # {
                 #     "criteria_type": "exclusion",
-                #     "criteria_id": 5,
+                #     "criteria_id": 1,
                 #     "criteria_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
                 #     "operation": "update_text"
                 # },
-                # {
-                #     "criteria_type": "exclusion",
-                #     "criteria_id": 5,
-                #     "criteria_weight": "lowest",
-                #     "operation": "update_weight"
-                # },
+                {
+                    "criteria_type": "exclusion",
+                    "criteria_id": 1,
+                    "criteria_weight": "lowest",
+                    "operation": "update_weight"
+                },
                 # {
                 #     "criteria_type": "exclusion",
                 #     "criteria_text": "yo",
                 #     "criteria_weight": "medium",
                 #     "operation": "add"
                 # }
-            ]
-        }
-    data = test_handler(handler, CriteriaSplitEditRequest(**event))
-    print(data)
+        ]
+    )
+    result = test_handler(handler, request, stage = 'dev')
+    print(result)
