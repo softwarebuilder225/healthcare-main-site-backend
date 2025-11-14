@@ -31,7 +31,10 @@ class TrialFinderSmartSearchForm(BaseModel):
     """Request model for trial finder smart search"""
     user_id             : Optional[int] = Field(None, description="User ID for personalized results")
     query               : Optional[str] = Field(None, description="Natural language search query")
-    all_keywords        : Optional[List[str]] = Field(default_factory=list, description="Additional keywords to search")
+    conditions          : Optional[List[str]] = Field(default_factory=list, description="Conditions to filter by")
+    interventions       : Optional[List[str]] = Field(default_factory=list, description="Interventions to filter by")
+    sponsors            : Optional[List[str]] = Field(default_factory=list, description="Sponsors to filter by")
+    all_keywords        : Optional[List[str]] = Field(default_factory=list, description="Keywords to search across nct_id, trial_identifier, and keywords fields")
     gender              : Optional[List[str]] = Field(default_factory=list, description="List of genders to filter by")
     age_range           : Optional[Dict[str, bool]] = Field(default_factory=dict, description="Age range filters")
     study_phases        : Optional[List[str]] = Field(default_factory=list, description="Study phases to filter by")
@@ -47,7 +50,10 @@ class TrialFinderSmartSearchForm(BaseModel):
             "example": {
                 "user_id": 123,
                 "query": "trials recruiting for breast cancer near me",
-                "all_keywords": [],
+                "conditions": ["breast cancer"],
+                "interventions": ["chemotherapy"],
+                "sponsors": ["Pfizer"],
+                "all_keywords": ["NCT12345678"],
                 "gender": ["female"],
                 "age_range": {"adult": True, "child": False, "older_adult": False},
                 "study_phases": ["PHASE2", "PHASE3"],
@@ -62,7 +68,7 @@ class TrialFinderSmartSearchForm(BaseModel):
     }
 
 
-def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], all_keywords: List[str]):
+def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], conditions: List[str], interventions: List[str], sponsors: List[str], all_keywords: List[str]):
     """Build filters for TrialFinderDashboard - shared logic with dashboard/statistics"""
     filters = []
     
@@ -85,12 +91,25 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], al
     if age_conditions:
         filters.append(or_(*age_conditions))
     
-    # Keywords Filtering
+    # Conditions Filtering
+    if conditions:
+        for condition in conditions:
+            filters.append(func.array_to_string(TrialFinderDashboard.conditions, ',').ilike(f'%{condition}%'))
+    
+    # Interventions Filtering
+    if interventions:
+        for intervention in interventions:
+            filters.append(func.array_to_string(TrialFinderDashboard.interventions, ',').ilike(f'%{intervention}%'))
+    
+    # Sponsors Filtering
+    if sponsors:
+        for sponsor in sponsors:
+            filters.append(func.array_to_string(TrialFinderDashboard.sponsors, ',').ilike(f'%{sponsor}%'))
+    
+    # Keywords Filtering (nct_id, trial_identifier, keywords only)
     if all_keywords:
         for keyword in all_keywords:
             keyword_filters = [
-                func.array_to_string(TrialFinderDashboard.conditions, ',').ilike(f'%{keyword}%'),
-                func.array_to_string(TrialFinderDashboard.interventions, ',').ilike(f'%{keyword}%'),
                 func.array_to_string(TrialFinderDashboard.keywords, ',').ilike(f'%{keyword}%'),
                 func.array_to_string(TrialFinderDashboard.trial_identifier, ',').ilike(f'%{keyword}%'),
                 TrialFinderDashboard.nct_id == keyword
@@ -310,7 +329,7 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         location_nct_ids = await apply_location_filter(db, categorized_terms, form)
 
         # Build all filters
-        base_filters = build_trial_finder_filters(form.gender, form.age_range, form.all_keywords)
+        base_filters = build_trial_finder_filters(form.gender, form.age_range, form.conditions, form.interventions, form.sponsors, form.all_keywords)
         categorized_filters = apply_categorized_terms_filters(categorized_terms)
         
         # Combine all base filters
@@ -346,7 +365,14 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
             TrialFinderDashboard.trial_identifier,
             TrialFinderDashboard.lead_sponsor,
             TrialFinderDashboard.conditions,
-            TrialFinderDashboard.facility_dashboard
+            TrialFinderDashboard.facility_dashboard,
+            TrialFinderDashboard.study_type,
+            TrialFinderDashboard.overall_status,
+            TrialFinderDashboard.start_date,
+            TrialFinderDashboard.gender,
+            TrialFinderDashboard.adult,
+            TrialFinderDashboard.child,
+            TrialFinderDashboard.older_adult,
         ]
         
         # Build base filter condition
@@ -441,7 +467,16 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
                 "trial_identifier": result.trial_identifier,
                 "lead_sponsor": result.lead_sponsor,
                 "conditions": result.conditions,
-                "facility_dashboard": result.facility_dashboard
+                "facility_dashboard": result.facility_dashboard,
+                "study_type": result.study_type,
+                "overall_status": result.overall_status,
+                "start_date": result.start_date,
+                "gender": result.gender,
+                "age_range": {
+                    "adult": result.adult,
+                    "child": result.child,
+                    "older_adult": result.older_adult
+                }
             }
             data.append(trial_data)
         
@@ -485,6 +520,9 @@ if __name__ == "__main__":
     request = TrialFinderSmartSearchForm(
         user_id=None,
         # query="trials recruiting for breast cancer",
+        conditions=[],
+        interventions=[],
+        sponsors=[],
         all_keywords=[],
         # gender=[],
         # age_range={"adult": True, "child": False, "older_adult": False},
