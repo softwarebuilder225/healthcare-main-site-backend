@@ -405,6 +405,7 @@ async def insert_google_maps_data(session, google_data):
                 'field_name'       : data_record['field_name'],
                 'field_label'      : data_record['field_label'],
                 'field_value'      : data_record['field_value'],
+                'field_data_type'  : data_record['field_data_type'],
                 'category'         : data_record.get('category'),
                 'subcategory'      : data_record.get('subcategory'),
                 'source_record_id' : data_record.get('source_record_id'),
@@ -622,9 +623,9 @@ if __name__ == "__main__":
 
     # Test with all question types from the schema
     request = GetLocationDataGoogleMapsForm(
-        user_id=55,
-        # profile_id='84000231-akdh-phoenix-arizona-49d4a6',
-        place_url="https://maps.app.goo.gl/MSfE3n5adnebyHMn7"
+        user_id=43,
+        profile_id='84000231-akdh-phoenix-arizona-49d4a6',
+        # place_url="https://maps.app.goo.gl/MSfE3n5adnebyHMn7"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
