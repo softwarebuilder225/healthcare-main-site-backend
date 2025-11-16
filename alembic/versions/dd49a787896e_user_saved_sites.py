@@ -1,7 +1,7 @@
 """User Saved Sites
 
 Revision ID: dd49a787896e
-Revises: 798536bef4a6
+Revises: 31ca1aaf726f
 Create Date: 2025-04-28 23:18:03.861929
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import create_table_safely
 
 # revision identifiers, used by Alembic.
 revision: str = 'dd49a787896e'
-down_revision: Union[str, None] = '798536bef4a6'
+down_revision: Union[str, None] = '31ca1aaf726f'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

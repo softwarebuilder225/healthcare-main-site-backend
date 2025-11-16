@@ -73,6 +73,89 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_org_members_role', 'organization_members', ['role'], 'users')
     create_index_if_not_exists('idx_org_members_user_active', 'organization_members', ['user_id', 'is_active'], 'users')
     
+    # Organization Contact table indexes (new table)
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_contact', 'users')
+    create_index_if_not_exists('idx_organization_contact_org_id', 'organization_contact', ['org_id'], 'users')
+    create_index_if_not_exists('idx_organization_contact_website_url', 'organization_contact', ['website_url'], 'users')
+    create_index_if_not_exists('idx_organization_contact_email', 'organization_contact', ['email'], 'users')
+    
+    
+    # Organization Media table indexes (new table)
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_media', 'users')
+    create_index_if_not_exists('idx_organization_media_org_id', 'organization_media', ['org_id'], 'users')
+    create_index_if_not_exists('idx_organization_media_is_primary', 'organization_media', ['is_primary'], 'users')
+    
+    # Composite indexes for common query patterns
+    create_index_if_not_exists('idx_organization_media_org_type', 'organization_media', ['org_id', 'media_type'], 'users')
+    create_index_if_not_exists('idx_organization_media_org_primary', 'organization_media', ['org_id', 'is_primary'], 'users')
+    
+    
+    # Organization Team Members table indexes (new table)
+    create_indexes_for_unique_constraints(list_uq_idx, 'organization_team_members', 'users')
+    create_index_if_not_exists('idx_organization_team_members_org_id', 'organization_team_members', ['org_id'], 'users')
+    create_index_if_not_exists('idx_organization_team_members_email', 'organization_team_members', ['email'], 'users')
+    create_index_if_not_exists('idx_organization_team_members_role', 'organization_team_members', ['role'], 'users')
+    create_index_if_not_exists('idx_organization_team_members_is_active', 'organization_team_members', ['is_active'], 'users')
+    
+    # Composite indexes for common query patterns
+    create_index_if_not_exists('idx_organization_team_members_org_role', 'organization_team_members', ['org_id', 'role'], 'users')
+    create_index_if_not_exists('idx_organization_team_members_org_active', 'organization_team_members', ['org_id', 'is_active'], 'users')
+    create_index_if_not_exists('idx_organization_team_members_org_email', 'organization_team_members', ['org_id', 'email'], 'users')
+    
+    # Text search indexes for names
+    create_lower_index_if_not_exists('idx_organization_team_members_first_name_lower', 'organization_team_members', 'first_name', 'users')
+    create_lower_index_if_not_exists('idx_organization_team_members_last_name_lower', 'organization_team_members', 'last_name', 'users')
+    create_lower_index_if_not_exists('idx_organization_team_members_job_title_lower', 'organization_team_members', 'job_title', 'users')
+    create_lower_index_if_not_exists('idx_organization_team_members_department_lower', 'organization_team_members', 'department', 'users')
+    
+
+    # Organization Data Tables Indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_data_question_groups', 'users')
+    create_index_if_not_exists('idx_org_data_question_groups_is_active', 'org_data_question_groups', ['is_active'], 'users')
+    create_index_if_not_exists('idx_org_data_question_groups_is_public', 'org_data_question_groups', ['is_public'], 'users')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_data_question_registry', 'users')
+    create_index_if_not_exists('idx_org_data_question_registry_group_id', 'org_data_question_registry', ['question_group_id'], 'users')
+    create_index_if_not_exists('idx_org_data_question_registry_category', 'org_data_question_registry', ['category'], 'users')
+    create_index_if_not_exists('idx_org_data_question_registry_is_active', 'org_data_question_registry', ['is_active'], 'users')
+    
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_data_answer_registry', 'users')
+    create_index_if_not_exists('idx_org_data_answer_registry_org_id', 'org_data_answer_registry', ['org_id'], 'users')
+    create_index_if_not_exists('idx_org_data_answer_registry_question_id', 'org_data_answer_registry', ['question_id'], 'users')
+    create_index_if_not_exists('idx_org_data_answer_registry_value_public', 'org_data_answer_registry', ['value_public'], 'users')
+    create_index_if_not_exists('idx_org_data_answer_registry_is_active', 'org_data_answer_registry', ['is_active'], 'users')
+    
+    # JSONB indexes for value_override field performance
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_data_answer_registry_value_override_gin 
+        ON users.org_data_answer_registry USING GIN (value_override)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_data_answer_registry_value_override_btree 
+        ON users.org_data_answer_registry USING BTREE (value_override)
+    """)
+    
+    # Functional index for extracting 'value' key from JSONB
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_data_answer_registry_value_override_value 
+        ON users.org_data_answer_registry ((value_override->>'value'))
+    """)
+    
+    # Composite functional index for org + question + extracted value
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_org_data_answer_registry_org_question_value 
+        ON users.org_data_answer_registry (org_id, question_id, (value_override->>'value'))
+    """)
+    
+    # Common query pattern: org + question + value_override existence
+    create_index_if_not_exists('idx_org_data_answer_registry_org_question', 'org_data_answer_registry', ['org_id', 'question_id'], 'users')
+    
+    # Organization Data Public Source indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'org_data_public_source', 'users')
+    create_index_if_not_exists('idx_org_data_public_source_org_id', 'org_data_public_source', ['org_id'], 'users')
+    create_index_if_not_exists('idx_org_data_public_source_field_name', 'org_data_public_source', ['field_name'], 'users')
+    create_index_if_not_exists('idx_org_data_public_source_category', 'org_data_public_source', ['category'], 'users')
+    
     create_indexes_for_unique_constraints(list_uq_idx, 'user_saved_sites'               , 'users')
     create_index_if_not_exists('idx_user_saved_sites_user_id_site_id'   , 'user_saved_sites', ['user_id', 'site_id'], 'users')
 

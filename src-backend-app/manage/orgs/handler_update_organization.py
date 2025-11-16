@@ -8,7 +8,7 @@ from sqlalchemy import and_, update
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 from common.utils.utils_photos import (
@@ -93,23 +93,31 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 detail="You don't have permission to update user profiles. Kitsa admin or higher role required."
             )
         
-        
+        # Separate organization fields from contact fields
         update_data = {
             field: getattr(org_data, field) 
             for field in ['name', 
                           'description', 
-                          'website', 
                           'logo_url', 
                           'address1', 
                           'address2', 
                           'city', 
                           'state', 
                           'postal_code', 
-                          'country', 
-                          'phone', 
-                          'email']
+                          'country']
             if getattr(org_data, field) is not None
         }
+        
+        # Handle contact fields separately
+        contact_update_data = {
+            field: getattr(org_data, field)
+            for field in ['website', 'phone', 'email']
+            if getattr(org_data, field) is not None
+        }
+        
+        # Map 'website' to 'website_url' for OrganizationContact
+        if 'website' in contact_update_data:
+            contact_update_data['website_url'] = contact_update_data.pop('website')
 
         # Process profile photo if provided
         if org_data.profile_photo is not None:
@@ -155,7 +163,7 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 )
         
         # If there's nothing to update, return early
-        if not update_data:
+        if not update_data and not contact_update_data:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="No changes to update",
@@ -166,15 +174,49 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 }
             )
         
-        # Update organization
-        update_stmt = update(Organization).where(Organization.org_uq_id == org_uq_id).values(**update_data)
-        await db.execute(update_stmt)
+        # Update organization main fields
+        if update_data:
+            update_stmt = update(Organization).where(Organization.org_uq_id == org_uq_id).values(**update_data)
+            await db.execute(update_stmt)
+        
+        # Update or create organization contact
+        if contact_update_data:
+            # Check if contact record exists
+            contact_query = select(OrganizationContact).where(OrganizationContact.org_id == org.id)
+            contact_result = await db.execute(contact_query)
+            contact = contact_result.scalars().first()
+            
+            if contact:
+                # Update existing contact
+                contact_stmt = update(OrganizationContact).where(
+                    OrganizationContact.org_id == org.id
+                ).values(**contact_update_data)
+                await db.execute(contact_stmt)
+            else:
+                # Create new contact record
+                new_contact = OrganizationContact(
+                    org_id=org.id,
+                    **contact_update_data
+                )
+                db.add(new_contact)
+        
         await db.commit()
         
-        # Fetch updated organization to return in response
-        updated_org_query = select(Organization).where(Organization.org_uq_id == org_uq_id)
+        # Fetch updated organization with contact to return in response
+        updated_org_query = select(Organization, OrganizationContact).outerjoin(
+            OrganizationContact,
+            Organization.id == OrganizationContact.org_id
+        ).where(Organization.org_uq_id == org_uq_id)
         updated_org_result = await db.execute(updated_org_query)
-        updated_org = updated_org_result.scalars().first()
+        result_row = updated_org_result.first()
+        
+        if not result_row:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Organization with ID {org_uq_id} not found after update"
+            )
+        
+        updated_org, updated_contact = result_row
         
         # Return success response
         return StandardResponse(
@@ -186,7 +228,7 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 "name": updated_org.name,
                 "org_type": updated_org.org_type.value,
                 "description": updated_org.description,
-                "website": updated_org.website,
+                "website": updated_contact.website_url if updated_contact else None,
                 "logo_url": (
                     settings.s3_key_to_datastore_url(updated_org.profile_photo_thumbnail_url)
                     if updated_org.profile_photo_thumbnail_url else updated_org.logo_url
@@ -200,8 +242,8 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                     "country": updated_org.country
                 },
                 "contact": {
-                    "phone": updated_org.phone,
-                    "email": updated_org.email
+                    "phone": updated_contact.phone if updated_contact else None,
+                    "email": updated_contact.email if updated_contact else None
                 }
             }
         )
@@ -229,7 +271,7 @@ if __name__ == "__main__":
 
     request = UpdateOrgForm(
         user_id=5,
-        org_uq_id='aa4a43ac-8faa-4c29-b0ce-ad4bd493f243',
+        org_uq_id='d1cae0f3-ffd3-4776-a40f-418e27e6ea98',
         name='Organization Name',
         description='Updated description of the organization',
         website='https://updated-example.org',
