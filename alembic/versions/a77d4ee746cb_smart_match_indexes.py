@@ -40,7 +40,7 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_interim_global_code'      , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_trial_volunteer_details'  , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'my_pre_screening'                           , 'smart_match')
-    create_indexes_for_unique_constraints(list_uq_idx, 'pre_screening_trial_info'                   , 'smart_match')
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_pre_screening_trial_info'                , 'smart_match')
 
 
 

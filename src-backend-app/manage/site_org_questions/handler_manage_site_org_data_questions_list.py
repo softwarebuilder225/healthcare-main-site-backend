@@ -1,5 +1,5 @@
 import logging
-from typing import List, Optional
+from typing import List, Optional, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func, desc, asc, and_
 from sqlalchemy.orm import joinedload
@@ -8,6 +8,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.sites.site_data import SiteDataQuestionGroups, SiteDataQuestionRegistry
+from common.sqlalchemy_models.user.org_data import OrgDataQuestionGroups, OrgDataQuestionRegistry
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 class ListQuestionGroupsForm(BaseModel):
     """Form for listing question groups"""
     
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
     name: Optional[str] = Field(None, description="Filter by name (partial match)")
     label: Optional[str] = Field(None, description="Filter by label (partial match)")
     is_active: Optional[bool] = Field(None, description="Filter by active status")
@@ -28,6 +30,7 @@ class ListQuestionGroupsForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "type": "site",
                 "name": "capabilities",
                 "label": "Experience",
                 "is_active": True,
@@ -45,8 +48,9 @@ class ListQuestionGroupsForm(BaseModel):
 class ListQuestionsForm(BaseModel):
     """Form for listing questions"""
     
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
     question_group_id: Optional[int] = Field(None, description="Filter by question group ID")
-    name: Optional[str] = Field(None, description="Filter by name (partial match)")
+    id: Optional[str] = Field(None, description="Filter by id (partial match)")
     label: Optional[str] = Field(None, description="Filter by label (partial match)")
     category: Optional[str] = Field(None, description="Filter by category (partial match)")
     subcategory: Optional[str] = Field(None, description="Filter by subcategory (partial match)")
@@ -59,8 +63,9 @@ class ListQuestionsForm(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
+                "type": "site",
                 "question_group_id": 1,
-                "name": "facility",
+                "id": "facility",
                 "label": "Type",
                 "category": "Infrastructure",
                 "subcategory": "Facility",
@@ -98,10 +103,9 @@ class QuestionGroupListItem(BaseModel):
 class QuestionListItem(BaseModel):
     """Response model for question list item"""
     
-    id: int = Field(..., description="Question ID")
+    id: str = Field(..., description="Question ID (name)")
     question_group_id: int = Field(..., description="Question group ID")
     question_group_name: str = Field(..., description="Question group name")
-    name: str = Field(..., description="Question name")
     label: str = Field(..., description="Question label")
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
@@ -120,31 +124,45 @@ class QuestionListItem(BaseModel):
 async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSession) -> StandardResponse:
     """List question groups with filtering and pagination"""
     try:
+        # Determine which models to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+            QuestionModel = SiteDataQuestionRegistry
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+            QuestionModel = OrgDataQuestionRegistry
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Build base query with question count
         query = select(
-            SiteDataQuestionGroups,
-            func.count(SiteDataQuestionRegistry.id).label('question_count')
+            GroupModel,
+            func.count(QuestionModel.id).label('question_count')
         ).outerjoin(
-            SiteDataQuestionRegistry,
-            SiteDataQuestionGroups.id == SiteDataQuestionRegistry.question_group_id
-        ).group_by(SiteDataQuestionGroups.id)
+            QuestionModel,
+            GroupModel.id == QuestionModel.question_group_id
+        ).group_by(GroupModel.id)
         
-        count_query = select(func.count(SiteDataQuestionGroups.id))
+        count_query = select(func.count(GroupModel.id))
         
         # Build filters
         filters = []
         
         if form.name:
-            filters.append(SiteDataQuestionGroups.name.ilike(f"%{form.name}%"))
+            filters.append(GroupModel.name.ilike(f"%{form.name}%"))
         
         if form.label:
-            filters.append(SiteDataQuestionGroups.label.ilike(f"%{form.label}%"))
+            filters.append(GroupModel.label.ilike(f"%{form.label}%"))
             
         if form.is_active is not None:
-            filters.append(SiteDataQuestionGroups.is_active == form.is_active)
+            filters.append(GroupModel.is_active == form.is_active)
             
         if form.is_public is not None:
-            filters.append(SiteDataQuestionGroups.is_public == form.is_public)
+            filters.append(GroupModel.is_public == form.is_public)
         
         # Apply filters
         if filters:
@@ -160,7 +178,7 @@ async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSessi
         
         # Apply sorting - handle None sort_by
         sort_by = form.pagination.sort_by or "order"  # Default to "order" if None
-        sort_column = getattr(SiteDataQuestionGroups, sort_by, SiteDataQuestionGroups.order)
+        sort_column = getattr(GroupModel, sort_by, GroupModel.order)
         if form.pagination.sort_dir and form.pagination.sort_dir.lower() == "desc":
             query = query.order_by(desc(sort_column))
         else:
@@ -176,7 +194,7 @@ async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSessi
         # Prepare response items
         items = []
         for group_row in groups_data:
-            group = group_row[0]  # SiteDataQuestionGroups object
+            group = group_row[0]  # GroupModel object
             question_count = group_row[1]  # question count
             
             item = QuestionGroupListItem(
@@ -199,7 +217,7 @@ async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSessi
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Question groups retrieved successfully",
+            message=f"{form.type.capitalize()} question groups retrieved successfully",
             data={
                 "items": items,
                 "pagination": pagination_info
@@ -217,49 +235,63 @@ async def list_question_groups_handler(form: ListQuestionGroupsForm, db: DBSessi
 async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> StandardResponse:
     """List questions with filtering and pagination"""
     try:
+        # Determine which models to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+            QuestionModel = SiteDataQuestionRegistry
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+            QuestionModel = OrgDataQuestionRegistry
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Build base query with join to get group name
         query = select(
-            SiteDataQuestionRegistry,
-            SiteDataQuestionGroups.name.label('group_name')
+            QuestionModel,
+            GroupModel.name.label('group_name')
         ).join(
-            SiteDataQuestionGroups,
-            SiteDataQuestionRegistry.question_group_id == SiteDataQuestionGroups.id
+            GroupModel,
+            QuestionModel.question_group_id == GroupModel.id
         )
         
-        count_query = select(func.count(SiteDataQuestionRegistry.id)).join(
-            SiteDataQuestionGroups,
-            SiteDataQuestionRegistry.question_group_id == SiteDataQuestionGroups.id
+        count_query = select(func.count(QuestionModel.id)).join(
+            GroupModel,
+            QuestionModel.question_group_id == GroupModel.id
         )
         
         # Build filters
         filters = []
         
         if form.question_group_id:
-            filters.append(SiteDataQuestionRegistry.question_group_id == form.question_group_id)
+            filters.append(QuestionModel.question_group_id == form.question_group_id)
         
-        if form.name:
-            filters.append(SiteDataQuestionRegistry.name.ilike(f"%{form.name}%"))
+        if form.id:
+            filters.append(QuestionModel.id.ilike(f"%{form.id}%"))
         
         if form.label:
-            filters.append(SiteDataQuestionRegistry.label.ilike(f"%{form.label}%"))
+            filters.append(QuestionModel.label.ilike(f"%{form.label}%"))
             
         if form.category:
-            filters.append(SiteDataQuestionRegistry.category.ilike(f"%{form.category}%"))
+            filters.append(QuestionModel.category.ilike(f"%{form.category}%"))
             
         if form.subcategory:
-            filters.append(SiteDataQuestionRegistry.subcategory.ilike(f"%{form.subcategory}%"))
+            filters.append(QuestionModel.subcategory.ilike(f"%{form.subcategory}%"))
             
         if form.form_field_type:
-            filters.append(SiteDataQuestionRegistry.form_field_type == form.form_field_type)
+            filters.append(QuestionModel.form_field_type == form.form_field_type)
             
         if form.answer_data_type:
-            filters.append(SiteDataQuestionRegistry.answer_data_type == form.answer_data_type)
+            filters.append(QuestionModel.answer_data_type == form.answer_data_type)
             
         if form.is_required is not None:
-            filters.append(SiteDataQuestionRegistry.is_required == form.is_required)
+            filters.append(QuestionModel.is_required == form.is_required)
             
         if form.is_active is not None:
-            filters.append(SiteDataQuestionRegistry.is_active == form.is_active)
+            filters.append(QuestionModel.is_active == form.is_active)
         
         # Apply filters
         if filters:
@@ -275,7 +307,7 @@ async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> Stan
         
         # Apply sorting - handle None sort_by
         sort_by = form.pagination.sort_by or "question_group_id"  # Default to "question_group_id" if None
-        sort_column = getattr(SiteDataQuestionRegistry, sort_by, SiteDataQuestionRegistry.id)
+        sort_column = getattr(QuestionModel, sort_by, QuestionModel.id)
         if form.pagination.sort_dir and form.pagination.sort_dir.lower() == "desc":
             query = query.order_by(desc(sort_column))
         else:
@@ -291,14 +323,13 @@ async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> Stan
         # Prepare response items
         items = []
         for question_row in questions_data:
-            question = question_row[0]  # SiteDataQuestionRegistry object
+            question = question_row[0]  # QuestionModel object
             group_name = question_row[1]  # group name
             
             item = QuestionListItem(
                 id=question.id,
                 question_group_id=question.question_group_id,
                 question_group_name=group_name,
-                name=question.name,
                 label=question.label,
                 order=question.order,
                 category=question.category,
@@ -319,7 +350,7 @@ async def list_questions_handler(form: ListQuestionsForm, db: DBSession) -> Stan
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Questions retrieved successfully",
+            message=f"{form.type.capitalize()} questions retrieved successfully",
             data={
                 "items": items,
                 "pagination": pagination_info
@@ -340,6 +371,7 @@ if __name__ == "__main__":
     
     # # Test question groups list
     # groups_form = ListQuestionGroupsForm(
+    #     type="site",
     #     is_active=True,
     #     pagination=PaginationRequest(
     #         page=0,
@@ -355,6 +387,7 @@ if __name__ == "__main__":
     
     # Test questions list
     questions_form = ListQuestionsForm(
+        type="site",
         is_active=True,
         pagination=PaginationRequest(
             page=0,
