@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site_data import SiteDataQuestionGroups, SiteDataQuestionRegistry
+from common.sqlalchemy_models.user.org_data import OrgDataQuestionGroups, OrgDataQuestionRegistry
 from common.sqlalchemy_models.sites.enums import QuestionFormFieldType, QuestionDataType
 
 # Set up logging
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 class UpdateQuestionGroupForm(BaseModel):
     """Form for updating a question group"""
     
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
     question_group_id: Optional[int] = Field(None, description="Question group ID to update (set by API)")
     name: Optional[str] = Field(None, min_length=1, max_length=100, description="Unique name for the question group")
     label: Optional[str] = Field(None, min_length=1, max_length=512, description="Display label for the question group")
@@ -30,6 +32,7 @@ class UpdateQuestionGroupForm(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
+                "type": "site",
                 "question_group_id": 1,
                 "name": "capabilities_experience_updated",
                 "label": "Capabilities and Experience (Updated)",
@@ -43,9 +46,9 @@ class UpdateQuestionGroupForm(BaseModel):
 class UpdateQuestionForm(BaseModel):
     """Form for updating a question"""
     
-    question_id: Optional[int] = Field(None, description="Question ID to update (set by API)")
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
+    question_id: Optional[str] = Field(None, description="Question ID to update (set by API)")
     question_group_id: Optional[int] = Field(None, description="ID of the question group this question belongs to")
-    name: Optional[str] = Field(None, min_length=1, max_length=100, description="Unique name for the question")
     label: Optional[str] = Field(None, min_length=1, max_length=200, description="Display label for the question")
     order: Optional[int] = Field(None, ge=0, description="Order within the group")
     category: Optional[str] = Field(None, min_length=1, max_length=100, description="Question category")
@@ -63,9 +66,9 @@ class UpdateQuestionForm(BaseModel):
         "use_enum_values": True,
         "json_schema_extra": {
             "example": {
-                "question_id": 1,
+                "type": "site",
+                "question_id": "facility_type",
                 "question_group_id": 1,
-                "name": "facility_type_updated",
                 "label": "Type of facility (Updated)",
                 "order": 2,
                 "category": "Infrastructure",
@@ -100,9 +103,8 @@ class UpdatedQuestionGroupResponse(BaseModel):
 class UpdatedQuestionResponse(BaseModel):
     """Response model for updated question"""
     
-    id: int = Field(..., description="Question ID")
+    id: str = Field(..., description="Question ID (name)")
     question_group_id: int = Field(..., description="Question group ID")
-    name: str = Field(..., description="Question name")
     label: str = Field(..., description="Question label")
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
@@ -124,9 +126,21 @@ class UpdatedQuestionResponse(BaseModel):
 async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSession) -> StandardResponse:
     """Update a question group"""
     try:
+        # Determine which model to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Check if question group exists
-        group_query = select(SiteDataQuestionGroups).where(
-            SiteDataQuestionGroups.id == form.question_group_id
+        group_query = select(GroupModel).where(
+            GroupModel.id == form.question_group_id
         )
         group_result = await db.execute(group_query)
         group = group_result.scalar_one_or_none()
@@ -134,15 +148,15 @@ async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSes
         if not group:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Question group with ID {form.question_group_id} not found",
+                message=f"Question group with ID {form.question_group_id} not found for type '{form.type}'",
                 data=None
             )
         
         # Check if name is being updated and if it conflicts with existing names
         if form.name and form.name != group.name:
-            existing_name_query = select(SiteDataQuestionGroups).where(
-                SiteDataQuestionGroups.name == form.name,
-                SiteDataQuestionGroups.id != form.question_group_id
+            existing_name_query = select(GroupModel).where(
+                GroupModel.name == form.name,
+                GroupModel.id != form.question_group_id
             )
             existing_name_result = await db.execute(existing_name_query)
             existing_name = existing_name_result.scalar_one_or_none()
@@ -150,7 +164,7 @@ async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSes
             if existing_name:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Question group with name '{form.name}' already exists",
+                    message=f"Question group with name '{form.name}' already exists for type '{form.type}'",
                     data=None
                 )
         
@@ -175,8 +189,8 @@ async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSes
             )
         
         # Update the question group
-        update_stmt = update(SiteDataQuestionGroups).where(
-            SiteDataQuestionGroups.id == form.question_group_id
+        update_stmt = update(GroupModel).where(
+            GroupModel.id == form.question_group_id
         ).values(**update_data)
         
         await db.execute(update_stmt)
@@ -195,11 +209,11 @@ async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSes
             is_public=updated_group.is_public
         )
         
-        logger.info(f"Question group updated successfully: ID {updated_group.id}")
+        logger.info(f"{form.type.capitalize()} question group updated successfully: ID {updated_group.id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Question group updated successfully",
+            message=f"{form.type.capitalize()} question group updated successfully",
             data=response.model_dump()
         )
         
@@ -223,9 +237,23 @@ async def update_question_group_handler(form: UpdateQuestionGroupForm, db: DBSes
 async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> StandardResponse:
     """Update a question"""
     try:
+        # Determine which models to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+            QuestionModel = SiteDataQuestionRegistry
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+            QuestionModel = OrgDataQuestionRegistry
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Check if question exists
-        question_query = select(SiteDataQuestionRegistry).where(
-            SiteDataQuestionRegistry.id == form.question_id
+        question_query = select(QuestionModel).where(
+            QuestionModel.id == form.question_id
         )
         question_result = await db.execute(question_query)
         question = question_result.scalar_one_or_none()
@@ -233,14 +261,14 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
         if not question:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Question with ID {form.question_id} not found",
+                message=f"Question with ID {form.question_id} not found for type '{form.type}'",
                 data=None
             )
         
         # Check if question group exists (if being updated)
         if form.question_group_id and form.question_group_id != question.question_group_id:
-            group_query = select(SiteDataQuestionGroups).where(
-                SiteDataQuestionGroups.id == form.question_group_id
+            group_query = select(GroupModel).where(
+                GroupModel.id == form.question_group_id
             )
             group_result = await db.execute(group_query)
             group = group_result.scalar_one_or_none()
@@ -248,32 +276,14 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
             if not group:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Question group with ID {form.question_group_id} not found",
+                    message=f"Question group with ID {form.question_group_id} not found for type '{form.type}'",
                     data=None
                 )
         
-        # Check if name is being updated and if it conflicts with existing names
-        if form.name and form.name != question.name:
-            existing_name_query = select(SiteDataQuestionRegistry).where(
-                SiteDataQuestionRegistry.name == form.name,
-                SiteDataQuestionRegistry.id != form.question_id
-            )
-            existing_name_result = await db.execute(existing_name_query)
-            existing_name = existing_name_result.scalar_one_or_none()
-            
-            if existing_name:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Question with name '{form.name}' already exists",
-                    data=None
-                )
-        
-        # Prepare update data
+        # Prepare update data (note: id cannot be updated as it's the primary key)
         update_data = {}
         if form.question_group_id is not None:
             update_data['question_group_id'] = form.question_group_id
-        if form.name is not None:
-            update_data['name'] = form.name
         if form.label is not None:
             update_data['label'] = form.label
         if form.order is not None:
@@ -305,8 +315,8 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
             )
         
         # Update the question
-        update_stmt = update(SiteDataQuestionRegistry).where(
-            SiteDataQuestionRegistry.id == form.question_id
+        update_stmt = update(QuestionModel).where(
+            QuestionModel.id == form.question_id
         ).values(**update_data)
         
         await db.execute(update_stmt)
@@ -319,7 +329,6 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
         response = UpdatedQuestionResponse(
             id=updated_question.id,
             question_group_id=updated_question.question_group_id,
-            name=updated_question.name,
             label=updated_question.label,
             order=updated_question.order,
             category=updated_question.category,
@@ -333,11 +342,11 @@ async def update_question_handler(form: UpdateQuestionForm, db: DBSession) -> St
             is_active=updated_question.is_active
         )
         
-        logger.info(f"Question updated successfully: ID {updated_question.id}")
+        logger.info(f"{form.type.capitalize()} question updated successfully: ID {updated_question.id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Question updated successfully",
+            message=f"{form.type.capitalize()} question updated successfully",
             data=response.model_dump()
         )
         
@@ -364,6 +373,7 @@ if __name__ == "__main__":
     
     # Test question group update
     group_form = UpdateQuestionGroupForm(
+        type="site",
         question_group_id=1,
         label="Updated Test Group Label",
         order=5,
@@ -376,7 +386,8 @@ if __name__ == "__main__":
     
     # Test question update
     question_form = UpdateQuestionForm(
-        question_id=60,
+        type="site",
+        question_id="facility_type",
         label="Updated Test Question Label",
         order=3,
         is_required=True,

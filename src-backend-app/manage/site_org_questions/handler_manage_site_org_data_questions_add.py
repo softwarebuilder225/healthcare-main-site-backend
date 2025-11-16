@@ -1,12 +1,13 @@
 import logging
-from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from typing import Optional, Dict, Any, Literal
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, func
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site_data import SiteDataQuestionGroups, SiteDataQuestionRegistry
+from common.sqlalchemy_models.user.org_data import OrgDataQuestionGroups, OrgDataQuestionRegistry
 from common.sqlalchemy_models.sites.enums import QuestionFormFieldType, QuestionDataType
 
 # Set up logging
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 class AddQuestionGroupForm(BaseModel):
     """Form for creating a new question group"""
     
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
     name: str = Field(..., min_length=1, max_length=100, description="Unique name for the question group")
     label: str = Field(..., min_length=1, max_length=512, description="Display label for the question group")
     order: int = Field(0, ge=0, description="Order in which this group appears")
@@ -29,6 +31,7 @@ class AddQuestionGroupForm(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
+                "type": "site",
                 "name": "capabilities_experience",
                 "label": "Capabilities and Experience",
                 "order": 1,
@@ -69,8 +72,9 @@ class QuestionGroupResponse(BaseModel):
 class AddQuestionForm(BaseModel):
     """Form for creating a new question"""
     
+    type: Literal['site', 'org'] = Field(..., description="Type of data: 'site' or 'org'")
     question_group_id: int = Field(..., description="ID of the question group this question belongs to")
-    name: str = Field(..., min_length=1, max_length=100, description="Unique name for the question")
+    id: str = Field(..., min_length=1, max_length=100, description="Unique ID (name) for the question")
     label: str = Field(..., min_length=1, max_length=200, description="Display label for the question")
     order: int = Field(0, ge=0, description="Order within the group")
     category: str = Field(..., min_length=1, max_length=100, description="Question category")
@@ -88,8 +92,9 @@ class AddQuestionForm(BaseModel):
         "use_enum_values": True,
         "json_schema_extra": {
             "example": {
+                "type": "site",
                 "question_group_id": 1,
-                "name": "facility_type",
+                "id": "facility_type",
                 "label": "Type of facility",
                 "order": 1,
                 "category": "Infrastructure",
@@ -108,9 +113,8 @@ class AddQuestionForm(BaseModel):
 class QuestionResponse(BaseModel):
     """Response model for a question"""
     
-    id: int = Field(..., description="Question ID")
+    id: str = Field(..., description="Question ID (name)")
     question_group_id: int = Field(..., description="Question group ID")
-    name: str = Field(..., description="Question name")
     label: str = Field(..., description="Question label")
     order: int = Field(..., description="Question order")
     category: str = Field(..., description="Question category")
@@ -127,9 +131,8 @@ class QuestionResponse(BaseModel):
         "from_attributes": True,
         "json_schema_extra": {
             "example": {
-                "id": 1,
+                "id": "facility_type",
                 "question_group_id": 1,
-                "name": "facility_type",
                 "label": "Type of facility",
                 "order": 1,
                 "category": "Infrastructure",
@@ -152,9 +155,21 @@ class QuestionResponse(BaseModel):
 async def add_question_group_handler(form: AddQuestionGroupForm, db: DBSession) -> StandardResponse:
     """Add a new question group"""
     try:
+        # Determine which model to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Check if question group with same name already exists
-        existing_group_query = select(SiteDataQuestionGroups).where(
-            SiteDataQuestionGroups.name == form.name
+        existing_group_query = select(GroupModel).where(
+            GroupModel.name == form.name
         )
         existing_group_result = await db.execute(existing_group_query)
         existing_group = existing_group_result.scalar_one_or_none()
@@ -162,12 +177,12 @@ async def add_question_group_handler(form: AddQuestionGroupForm, db: DBSession) 
         if existing_group:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Question group with name '{form.name}' already exists",
+                message=f"Question group with name '{form.name}' already exists for type '{form.type}'",
                 data=None
             )
         
         # Create new question group
-        new_group = SiteDataQuestionGroups(
+        new_group = GroupModel(
             name=form.name,
             label=form.label,
             order=form.order,
@@ -187,11 +202,11 @@ async def add_question_group_handler(form: AddQuestionGroupForm, db: DBSession) 
             is_public=new_group.is_public
         )
         
-        logger.info(f"Question group created successfully: ID {new_group.id}, name '{new_group.name}'")
+        logger.info(f"{form.type.capitalize()} question group created successfully: ID {new_group.id}, name '{new_group.name}'")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Question group created successfully",
+            message=f"{form.type.capitalize()} question group created successfully",
             data=response.model_dump()
         )
         
@@ -215,9 +230,23 @@ async def add_question_group_handler(form: AddQuestionGroupForm, db: DBSession) 
 async def add_question_handler(form: AddQuestionForm, db: DBSession) -> StandardResponse:
     """Add a new question"""
     try:
+        # Determine which models to use based on type
+        if form.type == 'site':
+            GroupModel = SiteDataQuestionGroups
+            QuestionModel = SiteDataQuestionRegistry
+        elif form.type == 'org':
+            GroupModel = OrgDataQuestionGroups
+            QuestionModel = OrgDataQuestionRegistry
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Invalid type '{form.type}'. Must be 'site' or 'org'",
+                data=None
+            )
+        
         # Check if question group exists
-        group_query = select(SiteDataQuestionGroups).where(
-            SiteDataQuestionGroups.id == form.question_group_id
+        group_query = select(GroupModel).where(
+            GroupModel.id == form.question_group_id
         )
         group_result = await db.execute(group_query)
         group = group_result.scalar_one_or_none()
@@ -225,13 +254,13 @@ async def add_question_handler(form: AddQuestionForm, db: DBSession) -> Standard
         if not group:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Question group with ID {form.question_group_id} not found",
+                message=f"Question group with ID {form.question_group_id} not found for type '{form.type}'",
                 data=None
             )
         
-        # Check if question with same name already exists
-        existing_question_query = select(SiteDataQuestionRegistry).where(
-            SiteDataQuestionRegistry.name == form.name
+        # Check if question with same id already exists
+        existing_question_query = select(QuestionModel).where(
+            QuestionModel.id == form.id
         )
         existing_question_result = await db.execute(existing_question_query)
         existing_question = existing_question_result.scalar_one_or_none()
@@ -239,14 +268,14 @@ async def add_question_handler(form: AddQuestionForm, db: DBSession) -> Standard
         if existing_question:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Question with name '{form.name}' already exists",
+                message=f"Question with id '{form.id}' already exists for type '{form.type}'",
                 data=None
             )
         
         # Create new question
-        new_question = SiteDataQuestionRegistry(
+        new_question = QuestionModel(
             question_group_id=form.question_group_id,
-            name=form.name,
+            id=form.id,
             label=form.label,
             order=form.order,
             category=form.category,
@@ -266,7 +295,6 @@ async def add_question_handler(form: AddQuestionForm, db: DBSession) -> Standard
         response = QuestionResponse(
             id=new_question.id,
             question_group_id=new_question.question_group_id,
-            name=new_question.name,
             label=new_question.label,
             order=new_question.order,
             category=new_question.category,
@@ -280,11 +308,11 @@ async def add_question_handler(form: AddQuestionForm, db: DBSession) -> Standard
             is_active=new_question.is_active
         )
         
-        logger.info(f"Question created successfully: ID {new_question.id}, name '{new_question.name}'")
+        logger.info(f"{form.type.capitalize()} question created successfully: ID {new_question.id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="Question created successfully",
+            message=f"{form.type.capitalize()} question created successfully",
             data=response.model_dump()
         )
         
@@ -311,6 +339,7 @@ if __name__ == "__main__":
     
     # Test question group creation
     group_form = AddQuestionGroupForm(
+        type="site",
         name="test_group",
         label="Test Group",
         order=1,
@@ -324,8 +353,9 @@ if __name__ == "__main__":
     
     # Test question creation
     question_form = AddQuestionForm(
+        type="site",
         question_group_id=1,
-        name="test_question4",
+        id="test_question4",
         label="Test Question",
         order=1,
         category="Test Category",
