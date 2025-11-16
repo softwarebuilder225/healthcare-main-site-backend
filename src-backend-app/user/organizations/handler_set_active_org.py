@@ -10,7 +10,7 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.auth.jwt_utils import create_token_pair, set_auth_cookies
 from common.utils.config_settings import get_settings
@@ -128,16 +128,21 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             set_auth_cookies(response, new_access_token, refresh_token, access_expires, refresh_expires)
             return response
 
-        # Check if organization exists
-        org_query = select(Organization).where(Organization.id == org_id)
+        # Check if organization exists and load contact info
+        org_query = select(Organization, OrganizationContact).outerjoin(
+            OrganizationContact,
+            Organization.id == OrganizationContact.org_id
+        ).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
-        org = org_result.scalars().first()
+        result_row = org_result.first()
         
-        if not org:
+        if not result_row:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Organization with ID {org_id} not found"
             )
+        
+        org, org_contact = result_row
         
         # Check if user is a member of the organization
         membership_query = select(OrganizationMember).where(
@@ -230,7 +235,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     "name": org.name,
                     "org_type": org.org_type.value,
                     "description": org.description,
-                    "website": org.website,
+                    "website": org_contact.website_url if org_contact else None,
                     "logo_url": (
                         settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
                         if getattr(org, 'profile_photo_thumbnail_url', None) else org.logo_url
@@ -244,8 +249,8 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                         "country": org.country
                     },
                     "contact": {
-                        "phone": org.phone,
-                        "email": org.email
+                        "phone": org_contact.phone if org_contact else None,
+                        "email": org_contact.email if org_contact else None
                     },
                     "role": role_value,
                     # Return new token so frontend can update it immediately

@@ -6,7 +6,7 @@ from sqlalchemy import and_, update
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationRoleType, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
 
@@ -37,7 +37,6 @@ async def handler(user_id: int, db: DBSession):
             Organization.org_type,
             Organization.org_uq_id,
             Organization.description,
-            Organization.website,
             Organization.logo_url,
             Organization.profile_photo_original_url,
             Organization.profile_photo_thumbnail_url,
@@ -48,9 +47,13 @@ async def handler(user_id: int, db: DBSession):
             Organization.state,
             Organization.postal_code,
             Organization.country,
-            Organization.phone,
-            Organization.email,
+            OrganizationContact.website_url,
+            OrganizationContact.phone,
+            OrganizationContact.email,
             OrganizationMember.role,
+        ).outerjoin(
+            OrganizationContact,
+            Organization.id == OrganizationContact.org_id
         ).join(
             OrganizationMember,
             and_(
@@ -95,7 +98,7 @@ async def handler(user_id: int, db: DBSession):
                     "org_type": active_org.org_type.value,
                     "org_uq_id": active_org.org_uq_id,
                     "description": active_org.description,
-                    "website": active_org.website,
+                    "website": active_org.website_url,  # from OrganizationContact
                     "logo_url": (
                         settings.s3_key_to_datastore_url(active_org.profile_photo_thumbnail_url)
                         if active_org.profile_photo_thumbnail_url else None
@@ -109,8 +112,8 @@ async def handler(user_id: int, db: DBSession):
                         "country": active_org.country
                     },
                     "contact": {
-                        "phone": active_org.phone,
-                        "email": active_org.email
+                        "phone": active_org.phone,  # from OrganizationContact
+                        "email": active_org.email   # from OrganizationContact
                     },
                     "role": active_org.role.value
                 }
@@ -134,6 +137,6 @@ async def handler(user_id: int, db: DBSession):
     
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    user_id = 10
+    user_id = 1
     result = test_handler(handler, user_id, stage='dev')
     print(result)
