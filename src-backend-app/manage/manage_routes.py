@@ -739,7 +739,7 @@ async def delete_organization(
 # -----------------------------------------
 @manage_router.get("/get_org_users", summary="Get Organization Users")
 async def get_organization_users(
-    user_context: KitsaAdminContext,  # Kitsa admin only
+    user_context: OptionalUserContext,
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by specific organization ID. Use 0 for users with no organization."),
     org_uq_id: Optional[str] = Query(None, description="Filter by specific organization unique string ID."),
