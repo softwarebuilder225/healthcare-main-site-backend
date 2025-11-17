@@ -475,6 +475,7 @@ def upgrade() -> None:
         sa.Column('title', sa.String(512), nullable=False),
         sa.Column('url', sa.Text(), nullable=False),
         sa.Column('snippet', sa.Text(), nullable=True),
+        sa.Column('date', sa.String(50), nullable=True),
         sa.Column('in_kb', sa.Boolean(), server_default='false', nullable=False),
         sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('protocol.kb_research_agent.id', ondelete='SET NULL'), nullable=True),
         sa.Column('search_query', sa.Text(), nullable=True),

@@ -9,7 +9,7 @@ from sqlalchemy import and_
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 from common.utils.utils_photos import (
     validate_image_file, process_image, upload_photo_to_s3,
@@ -19,6 +19,24 @@ from common.utils.config_settings import get_settings
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+def generate_profile_id(org_name: str, org_type: str) -> str:
+    """Generate a SEO-friendly profile ID from org name and type"""
+    # Clean and format the strings
+    clean_name = ''.join(char.lower() for char in org_name if char.isalnum() or char.isspace())
+    
+    # Replace spaces with hyphens and create profile ID
+    profile_parts = []
+    if clean_name.strip():
+        profile_parts.append('-'.join(clean_name.strip().split()))
+    
+    profile_id = '-'.join(profile_parts)
+    
+    # Add timestamp suffix to ensure uniqueness
+    unique_part = uuid.uuid4().hex[:6]
+    return f"{profile_id}-{unique_part}"
+
 
 # Define request model
 class CreateOrgForm(BaseModel):
@@ -122,6 +140,9 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
                 detail="Cannot create Kitsa organization. Kitsa organizations are system-managed."
             )
         
+        # Generate profile_id
+        profile_id = generate_profile_id(org_data.name, org_type.value)
+        
         # Process profile photo if provided
         profile_photo_urls = {}
         if org_data.profile_photo:
@@ -175,10 +196,10 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         print("Creating new organization...")
         new_org = Organization(
             org_uq_id   =org_uq_id,
+            profile_id  =profile_id,
             org_type    =org_type,
             name        =org_data.name,
             description =org_data.description,
-            website     =org_data.website,
             logo_url    =org_data.logo_url,
             address1    =org_data.address1,
             address2    =org_data.address2,
@@ -186,8 +207,6 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             state       =org_data.state,
             postal_code =org_data.postal_code,
             country     =org_data.country,
-            phone       =org_data.phone,
-            email       =org_data.email,
             # Add profile photo URLs if they exist
             profile_photo_original_url=profile_photo_urls.get("original"),
             profile_photo_thumbnail_url=profile_photo_urls.get("thumbnail"),
@@ -195,6 +214,18 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         )
         
         db.add(new_org)
+        await db.flush()  # Flush to get the org ID
+        
+        # Create organization contact if any contact info is provided
+        if org_data.website or org_data.phone or org_data.email:
+            org_contact = OrganizationContact(
+                org_id=new_org.id,
+                website_url=org_data.website,
+                phone=org_data.phone,
+                email=org_data.email
+            )
+            db.add(org_contact)
+        
         await db.commit()
 
         # Return the created organization
