@@ -6,7 +6,7 @@ from sqlalchemy import and_
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.sites.site import KitsaSite, OrganizationSiteAssociation, KitsaSiteNameLocation, SiteMedia, KitsaSiteContact
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
@@ -23,16 +23,21 @@ async def handler(org_id: int, db: DBSession):
     try:
         settings = get_settings()
         
-        # Get organization
-        org_query = select(Organization).where(Organization.id == org_id)
+        # Get organization with contact info
+        org_query = select(Organization, OrganizationContact).outerjoin(
+            OrganizationContact,
+            Organization.id == OrganizationContact.org_id
+        ).where(Organization.id == org_id)
         org_result = await db.execute(org_query)
-        org = org_result.scalars().first()
+        result_row = org_result.first()
         
-        if not org:
+        if not result_row:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Organization with ID {org_id} not found"
             )
+        
+        org, org_contact = result_row
         
         # Get associated sites via OrganizationSiteAssociation
         sites_query = select(
@@ -201,9 +206,9 @@ async def handler(org_id: int, db: DBSession):
             "name": org.name,
             "org_type": org.org_type.value,
             "description": org.description,
-            "website": org.website,
-            "phone": org.phone,
-            "email": org.email,
+            "website": org_contact.website_url if org_contact else None,
+            "phone": org_contact.phone if org_contact else None,
+            "email": org_contact.email if org_contact else None,
             "logo_url": (
                 settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
                 if org.profile_photo_thumbnail_url else None

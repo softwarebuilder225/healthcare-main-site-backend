@@ -98,17 +98,17 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id_ie_source'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('pre_screening_uq_id', name='uq_my_pre_screening_uq_id'),
+            sa.UniqueConstraint('org_id', 'trial_id_ie_source', name='uq_my_pre_screening_org_trial_ie_source'),
         ],
         schema=schema,
     )
 
     create_table_safely(
-        'pre_screening_eligibilities_weight',
+        'my_pre_screening_eligibilities_weight',
         [
             sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_text', sa.Text(), nullable=True),
@@ -122,13 +122,13 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'criteria_type', 'criteria_id', name='uq_pre_screening_eligibilities_weight'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'criteria_type', 'criteria_id', name='uq_my_pre_screening_eligibilities_weight'),
         ],
         schema=schema,
     )
 
     create_table_safely(
-        'pre_screening_trial_info',
+        'my_pre_screening_trial_info',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
@@ -145,7 +145,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', name='uq_pre_screening_trial_info'),
+            sa.UniqueConstraint('trial_id', name='uq_my_pre_screening_trial_info'),
         ],
         schema=schema,
     )
@@ -158,8 +158,6 @@ def upgrade() -> None:
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
             sa.Column('closest_facility', sa.String(255), nullable=True),
             sa.Column('smart_match_score', sa.Integer(), nullable=True),
             sa.Column('run_basic_smart_match', sa.Boolean(), nullable=True),
@@ -189,7 +187,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
 
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'version_id', 'job_id', name='uq_kitsa_smart_match'),
+            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', name='uq_kitsa_smart_match'),
         ],
         schema=schema,
     )
@@ -201,8 +199,6 @@ def upgrade() -> None:
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_text', Text, nullable=True),
@@ -224,46 +220,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'version_id', 'job_id', 'criteria_type', 'criteria_id', name='uq_kitsa_smart_match_details'),
-        ],
-        schema=schema,
-    )
-
-    create_table_safely(
-        'kitsa_smart_match_jobs',
-        [
-            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('org_id', sa.Integer(), nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
-            sa.Column('volunteer_list_names', sa.ARRAY(sa.String), server_default='{}', nullable=True),
-            sa.Column('status', sa.String(100), nullable=True),
-            sa.Column('patients_identified', sa.String(100), nullable=True),
-            sa.Column('total_patients', sa.String(100), nullable=True),
-            sa.Column('status_smart_match_ocr', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_basic', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_interim', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_ehr_embed', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_ehr_relevant_info', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_llm_ex', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_llm_in', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_post', JSONB, server_default='{}', nullable=True),
-            sa.Column('status_smart_match_final', JSONB, server_default='{}', nullable=True),
-            sa.Column('resource_config', JSONB, server_default='{}', nullable=True),
-            sa.Column('job_owner_info', JSONB, server_default='{}', nullable=True),
-            sa.Column('created_user_id', sa.String(100), nullable=True),
-            sa.Column('created_timestamp', sa.DateTime(), server_default=sa.text('now()'), nullable=True),
-            sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-            sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
-        ],
-        [
-            sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'job_id', name='uq_kitsa_smart_match_jobs'),
+            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'criteria_type', 'criteria_id', name='uq_kitsa_smart_match_details'),
         ],
         schema=schema,
     )
@@ -275,7 +232,6 @@ def upgrade() -> None:
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('query_id', sa.Integer(), nullable=False),
@@ -295,7 +251,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'version_id',
+            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id',
                                 'criteria_type', 'criteria_id', 'query_id', 'relevant_info_type', 'relevant_info_display_id', 'relevant_chunk_id',
                                 name='uq_kitsa_smart_match_relevant_info'),
         ],
@@ -309,8 +265,6 @@ def upgrade() -> None:
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
             sa.Column('stage_id', sa.String(100), nullable=False),
             sa.Column('stage_status_id', sa.String(100), nullable=False),
             sa.Column('stage_order', sa.Integer(), nullable=True),
@@ -332,7 +286,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'version_id', 'job_id', 'stage_id', 'stage_status_id', name='uq_kitsa_smart_match_status'),
+            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'stage_id', 'stage_status_id', name='uq_kitsa_smart_match_status'),
         ],
         schema=schema,
     )
@@ -343,7 +297,6 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('kitsa_facility_id', sa.String(100), nullable=False),
             sa.Column('eligible', sa.Boolean(), nullable=True),
@@ -358,7 +311,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'volunteer_id', 'kitsa_facility_id', name='uq_kitsa_smart_match_facility'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'volunteer_id', 'kitsa_facility_id', name='uq_kitsa_smart_match_facility'),
         ],
         schema=schema,
     )
@@ -369,8 +322,6 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('job_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('group_id', sa.Integer(), nullable=False),
             sa.Column('subgroup_id', sa.Integer(), nullable=False),
@@ -394,7 +345,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'job_id', 'volunteer_id',
+            sa.UniqueConstraint('org_id', 'trial_id', 'volunteer_id',
                                 'group_id', 'subgroup_id', 'embedding_model_name', 'llm_model_name',
                                 'criteria_type', 'criteria_id', 'query_id', 'criterion_text', name='uq_kitsa_smart_match_llm_results'),
         ],
@@ -407,7 +358,6 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('execution_type', sa.String(100), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
@@ -427,7 +377,7 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'execution_type', 'criteria_id', 'criteria_type', name='uq_kitsa_smart_match_interim_local_code'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'execution_type', 'criteria_id', 'criteria_type', name='uq_kitsa_smart_match_interim_local_code'),
         ],
         schema=schema,
     )
@@ -437,7 +387,6 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('execution_type', sa.String(100), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
@@ -455,7 +404,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'version_id', 'execution_type', 'criteria_id', 'criteria_type', name='uq_kitsa_smart_match_interim_global_code'),
+            sa.UniqueConstraint('trial_id', 'execution_type', 'criteria_id', 'criteria_type', name='uq_kitsa_smart_match_interim_global_code'),
         ],
         schema=schema,
     )
@@ -466,7 +415,6 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('volunteer_id', sa.Integer(), nullable=False),
             sa.Column('notes', Text, nullable=True),
             sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
@@ -483,7 +431,7 @@ def upgrade() -> None:
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', 'volunteer_id', name='uq_kitsa_smart_match_trial_volunteer_details'),
+            sa.UniqueConstraint('org_id', 'trial_id', 'volunteer_id', name='uq_kitsa_smart_match_trial_volunteer_details'),
         ],
         schema=schema,
     )
@@ -494,7 +442,6 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_text', Text, nullable=True),
@@ -512,7 +459,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'version_id', 'criteria_type', 'criteria_id', name='uq_smart_match_ie_split'),
+            sa.UniqueConstraint('trial_id', 'criteria_type', 'criteria_id', name='uq_smart_match_ie_split'),
         ],
         schema=schema,
     )
@@ -528,7 +475,6 @@ def upgrade() -> None:
             sa.Column('query_heading', sa.String(500), nullable=False),
             sa.Column('query_text', Text, nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
             sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
@@ -537,7 +483,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'trial_id', 'version_id', name='uq_smart_match_ie_query_mapping'),
+            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'trial_id', name='uq_smart_match_ie_query_mapping'),
         ],
         schema=schema,
     )
@@ -569,7 +515,6 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('query_title', sa.String(500), nullable=True),
             sa.Column('query', JSONB, server_default='{}', nullable=True),
             sa.Column('query_display', Text, nullable=True),
@@ -584,7 +529,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'version_id', name='uq_smart_match_ie_interim_global_code'),
+            sa.UniqueConstraint('trial_id', name='uq_smart_match_ie_interim_global_code'),
         ],
         schema=schema,
     )
@@ -595,7 +540,6 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('org_id', sa.Integer(), nullable=False),
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
             sa.Column('query_title', sa.String(500), nullable=True),
             sa.Column('query', JSONB, server_default='{}', nullable=True),
             sa.Column('query_display', Text, nullable=True),
@@ -611,7 +555,7 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'trial_id', 'version_id', name='uq_smart_match_ie_interim_local_code'),
+            sa.UniqueConstraint('org_id', 'trial_id', name='uq_smart_match_ie_interim_local_code'),
         ],
         schema=schema,
     )
@@ -638,70 +582,18 @@ def upgrade() -> None:
         schema=schema,
     )
 
-    create_table_safely(
-        'pre_screening_studies',
-        [
-            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('version_id', sa.Integer(), nullable=False),
-            sa.Column('trial_display_name', sa.String(255), nullable=True),
-            sa.Column('study_first_submitted_date', sa.Date(), nullable=True),
-            sa.Column('start_date', sa.Date(), nullable=True),
-            sa.Column('completion_date_type', sa.String(50), nullable=True),
-            sa.Column('completion_date', sa.Date(), nullable=True),
-            sa.Column('target_duration', sa.String(100), nullable=True),
-            sa.Column('study_type', sa.String(100), nullable=True),
-            sa.Column('acronym', sa.String(50), nullable=True),
-            sa.Column('brief_title', sa.String(512), nullable=True),
-            sa.Column('official_title', sa.String(1000), nullable=True),
-            sa.Column('overall_status', sa.String(100), nullable=True),
-            sa.Column('phase', sa.String(50), nullable=True),
-            sa.Column('enrollment', sa.Integer(), nullable=True),
-            sa.Column('enrollment_type', sa.String(50), nullable=True),
-            sa.Column('source', sa.String(255), nullable=True),
-            sa.Column('limitations_and_caveats', sa.String(1000), nullable=True),
-            sa.Column('number_of_arms', sa.Integer(), nullable=True),
-            sa.Column('number_of_groups', sa.Integer(), nullable=True),
-            sa.Column('why_stopped', sa.String(500), nullable=True),
-            sa.Column('has_expanded_access', sa.Boolean(), nullable=True),
-            sa.Column('is_fda_regulated_drug', sa.Boolean(), nullable=True),
-            sa.Column('is_fda_regulated_device', sa.Boolean(), nullable=True),
-            sa.Column('is_unapproved_device', sa.Boolean(), nullable=True),
-            sa.Column('source_class', sa.String(100), nullable=True),
-            sa.Column('trial_status', sa.String(100), nullable=True),
-            sa.Column('status', sa.String(100), nullable=True),
-            sa.Column('notes', sa.String(2000), nullable=True),
-            sa.Column('tags', sa.ARRAY(sa.String), server_default='{}', nullable=True),
-            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-            sa.Column('created_by', sa.BigInteger(), nullable=True),
-            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-            sa.Column('updated_by', sa.BigInteger(), nullable=True)
-        ],
-        [
-            sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'version_id', name='uq_pre_screening_studies'),
-        ],
-        schema=schema,
-    )
-
 def downgrade() -> None:
     """Downgrade schema."""
     schema = 'smart_match'
 
-    # drop pre-screening tables first
-    op.drop_table('pre_screening_trial_info', schema=schema)
-    op.drop_table('my_pre_screening', schema=schema)
-    op.drop_table('pre_screening_eligibilities_weight', schema=schema)
-    op.drop_table('pre_screening_studies', schema=schema)
-    
-    # drop IE tables in reverse order of creation
+    # drop pre-screening  and IE child tables first
+    op.drop_table('my_pre_screening_trial_info', schema=schema)
+    op.drop_table('my_pre_screening_eligibilities_weight', schema=schema)
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
     op.drop_table('kitsa_ie_interim_global_code', schema=schema)
     op.drop_table('kitsa_ie_query_registry', schema=schema)
     op.drop_table('kitsa_ie_query_mapping', schema=schema)
     op.drop_table('kitsa_ie_split', schema=schema)
-    op.drop_table('kitsa_ie_source', schema=schema)
     op.drop_table('kitsa_ie_query_registry_embeddings', schema=schema)
 
     # drop smart_match tables in reverse order of creation to avoid FK constraint issues
@@ -712,6 +604,9 @@ def downgrade() -> None:
     op.drop_table('kitsa_smart_match_facility', schema=schema)
     op.drop_table('kitsa_smart_match_status', schema=schema)
     op.drop_table('kitsa_smart_match_relevant_info', schema=schema)
-    op.drop_table('kitsa_smart_match_jobs', schema=schema)
     op.drop_table('kitsa_smart_match_details', schema=schema)
     op.drop_table('kitsa_smart_match', schema=schema)
+
+    # drop main pre-screening and IE Parent tables last
+    op.drop_table('my_pre_screening', schema=schema)
+    op.drop_table('kitsa_ie_source', schema=schema)

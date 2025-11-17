@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.utils.pagination import get_pagination_dict
 from common.utils.config_settings import get_settings
@@ -50,8 +50,11 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
     """
     Get organizations with optional filters.
     """
-    # Build the base query
-    query = select(Organization)
+    # Build the base query - select both Organization and OrganizationContact
+    query = select(Organization, OrganizationContact).outerjoin(
+        OrganizationContact,
+        Organization.id == OrganizationContact.org_id
+    )
     user_id = form.user_id
     settings = get_settings()
     
@@ -63,7 +66,7 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
         query = query.where(Organization.name.ilike(f"%{form.name}%"))
 
     if form.website:
-        query = query.where(Organization.website.ilike(f"%{form.website}%"))
+        query = query.where(OrganizationContact.website_url.ilike(f"%{form.website}%"))
     
     if form.org_type:
         # Handle both string and enum
@@ -78,21 +81,25 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
     
     # Execute queries
     result = await db.execute(query)
-    organizations = result.scalars().all()
+    org_rows = result.all()
     
     count_result = await db.execute(count_query)
     total_count = count_result.scalar()
     
     # Format the response
     orgs_data = []
-    for org in organizations:
+    for org, org_contact in org_rows:
+        # Manually set the contact relationship to avoid lazy loading
+        if org_contact:
+            org.contact = org_contact
+            
         org_dict = {
             "id": org.id,
             "org_uq_id": org.org_uq_id,
             "name": org.name,
             "org_type": org.org_type.value,
             "description": org.description,
-            "website": org.website,
+            "website": org_contact.website_url if org_contact else None,
             "logo_url": (
                 settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
                 if org.profile_photo_thumbnail_url else None
@@ -106,8 +113,8 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
                 "country": org.country
             },
             "contact": {
-                "phone": org.phone,
-                "email": org.email
+                "phone": org_contact.phone if org_contact else None,
+                "email": org_contact.email if org_contact else None
             }
         }
                

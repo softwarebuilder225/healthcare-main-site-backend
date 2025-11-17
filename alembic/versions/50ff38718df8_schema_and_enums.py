@@ -29,6 +29,13 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('organizationroletype', ['superadmin', 'admin', 'member', 'viewer'], schema='users')
 
+    create_enum_if_not_exists('mediatype', ['photo', 'document', 'video', 'logo', 'other'], schema='users')
+
+    create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json'], schema='users')
+
+    create_enum_if_not_exists('questiondatatype', ['array', 'boolean', 'date', 'datetime', 'time',  'float', 'integer', 'json', 'string'], schema='users')
+
     # -----------------
     # Site ENUMS
     # -----------------
@@ -136,6 +143,9 @@ def downgrade() -> None:
     op.execute('DROP TYPE IF EXISTS sites.organizationtype')
 
     # User enums
+    op.execute('DROP TYPE IF EXISTS users.questiondatatype')
+    op.execute('DROP TYPE IF EXISTS users.questionformfieldtype')
+    op.execute('DROP TYPE IF EXISTS users.mediatype')
     op.execute('DROP TYPE IF EXISTS users.organizationroletype')
     op.execute('DROP TYPE IF EXISTS users.orgtype')
 

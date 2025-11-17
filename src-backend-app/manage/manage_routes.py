@@ -30,10 +30,10 @@ from manage.claim_register_requests.request_workflow.handler_manage_request_appr
 from manage.claim_register_requests.request_workflow.handler_manage_request_reject      import handler as reject_request_handler, SiteOwnershipRejectForm
 
 # Site Questions Handlers
-from manage.site_questions.handler_manage_site_data_questions_add                       import add_question_group_handler, add_question_handler, AddQuestionGroupForm, AddQuestionForm
-from manage.site_questions.handler_manage_site_data_questions_delete                    import delete_question_group_handler, delete_question_handler, DeleteQuestionGroupForm, DeleteQuestionForm
-from manage.site_questions.handler_manage_site_data_questions_list                      import list_question_groups_handler, list_questions_handler, ListQuestionGroupsForm, ListQuestionsForm
-from manage.site_questions.handler_manage_site_data_questions_update                    import update_question_group_handler, update_question_handler, UpdateQuestionGroupForm, UpdateQuestionForm
+from manage.site_org_questions.handler_manage_site_org_data_questions_add               import add_question_group_handler, add_question_handler, AddQuestionGroupForm, AddQuestionForm
+from manage.site_org_questions.handler_manage_site_org_data_questions_delete            import delete_question_group_handler, delete_question_handler, DeleteQuestionGroupForm, DeleteQuestionForm
+from manage.site_org_questions.handler_manage_site_org_data_questions_list              import list_question_groups_handler, list_questions_handler, ListQuestionGroupsForm, ListQuestionsForm
+from manage.site_org_questions.handler_manage_site_org_data_questions_update            import update_question_group_handler, update_question_handler, UpdateQuestionGroupForm, UpdateQuestionForm
 
 # Kitsa Admin Organization Management Handlers
 from manage.orgs.handler_get_organizations                                              import handler as get_orgs_handler, GetOrganizationsForm
