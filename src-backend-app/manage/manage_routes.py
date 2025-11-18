@@ -1650,8 +1650,7 @@ async def create_ie_source(
     """
     
     form.user_id = user_context['user_id']
-    form.version_id = None  # Ensure version_id is None for creation
-    
+
     return await handler_criteria_create(form, db)
 
 
