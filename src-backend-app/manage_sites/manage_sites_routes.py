@@ -9,6 +9,7 @@ from manage_sites.update_trials.handler_manage_sites_update_trials_add          
 from manage_sites.update_trials.handler_manage_sites_update_trials_delete       import handler as handler_trial_deletion, DeleteSiteTrialForm
 from manage_sites.update_trials.handler_manage_sites_update_trials_list         import handler as handler_list_trials, ListTrialsForm
 from manage_sites.update_info.handler_update_site_data_contact                  import handler as handler_update_site_contact, UpdateSiteContactForm
+from manage_sites.update_info.handler_update_site_profile_id                    import handler as handler_update_site_profile_id, UpdateSiteProfileForm
 from manage_sites.update_qa.handler_update_site_data_qa_def                     import handler as handler_get_qa_definitions, QuestionDefinitionsRequest
 from manage_sites.update_qa.handler_update_site_data_update_qa                  import handler as handler_update_site_qa, UpdateSiteQAForm
 
@@ -177,6 +178,47 @@ async def list_trials_from_site(
         }
     )
     return await handler_list_trials(form, db)
+
+
+@manage_sites_router.put("/profile/{site_id}", summary="Update site profile_id")
+async def update_site_profile(
+    site_id: int,
+    profile_data: UpdateSiteProfileForm,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Update profile_id (URL slug) for a site managed by the active organization.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    - OR must be a Kitsa admin/superadmin
+    
+    **Parameters:**
+    - **site_id**: ID of the site to update profile_id for
+    - **profile_data**: New profile_id value
+    
+    **Profile ID:**
+    - **profile_id**: URL-friendly identifier/slug (required, must be unique)
+    
+    **Returns:**
+    Confirmation with old and new profile_id values
+    
+    **Notes:**
+    - profile_id must be unique across all sites
+    - Duplicate profile_id will be rejected with an error
+    - Organization must have access to the site to update profile_id
+    """
+    # Extract user context data
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    # Set system fields
+    profile_data.user_id = user_id
+    profile_data.site_id = site_id
+    profile_data.active_org_id = active_org_id
+    
+    return await handler_update_site_profile_id(profile_data, db)
 
 
 @manage_sites_router.put("/contact/{site_id}", summary="Update site contact information")

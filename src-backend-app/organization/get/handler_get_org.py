@@ -203,6 +203,7 @@ async def handler(org_id: int, db: DBSession):
         org_data = {
             "id": org.id,
             "org_uq_id": org.org_uq_id,
+            "profile_id": org.profile_id,
             "name": org.name,
             "org_type": org.org_type.value,
             "description": org.description,
