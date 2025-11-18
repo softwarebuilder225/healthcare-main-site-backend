@@ -300,7 +300,7 @@ async def handler(photo_data: SitePhotoUploadForm, db: DBSession):
                         prev_upload_key = prev_photo["upload_key"]
                         # Use config settings for cleanup prefix
                         cleanup_site_prefix = get_site_profile_prefix(site.kitsa_id)
-                        prev_prefix = f"{cleanup_site_prefix}{site.kitsa_id}/{prev_photo_id}/{prev_upload_key}/"
+                        prev_prefix = f"{cleanup_site_prefix}{prev_photo_id}/{prev_upload_key}/"
                         prev_objects = list_profile_objects(prev_prefix)
                         if prev_objects:
                             logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")

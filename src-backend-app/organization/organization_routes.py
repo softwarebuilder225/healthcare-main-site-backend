@@ -1,5 +1,5 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query, Form, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Form, UploadFile, File, Request
 from typing import Annotated, List, Optional
 
 from common.db.dependencies import DBSession
@@ -8,29 +8,30 @@ from common.auth.dependencies import (
 )
 
 # Import handlers
-from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
-from organization.get.handler_get_org                    import handler as get_org_handler
+from organization.get.handler_get_org import handler as get_org_handler
 
-from organization.users.handler_get_user                import handler as get_user_handler           , GetUserForm
-from organization.users.handler_update_user             import handler as update_user_handler , UpdateUserForm
-from organization.users.handler_get_org_users           import handler as get_users_handler         , GetOrgUsersForm
-from organization.users.handler_manage_org_users        import (
-                                                               handler_add_user            as add_user_handler     , AddUserToOrgForm,
-                                                               handler_update_user_role    as update_role_handler  , UpdateUserRoleForm,
-                                                               handler_remove_user         as remove_user_handler  , RemoveUserFromOrgForm
-                                                            )
+# Import UPDATE handlers - Contact, Location, Q&A, Profile
+from organization.update.info.handler_update_org_data_contact       import handler as update_org_contact_handler, UpdateOrgContactForm
+from organization.update.info.handler_update_org_profile_id         import handler as update_org_profile_id_handler, UpdateOrgProfileForm
+from organization.update.location.handler_update_org_data_location  import handler as update_org_location_handler, UpdateOrgLocationForm
+from organization.update.qa.handler_update_org_data_update_qa       import handler as update_org_qa_handler, UpdateOrgQAForm
 
-logger = logging.getLogger(__name__)
+# Import PHOTO handlers - Upload, List, Delete
+from organization.update.photos.handler_update_org_data_photos_upload   import handler as upload_org_photo_handler, OrgPhotoUploadForm, parse_org_photo_upload_form
+from organization.update.photos.handler_update_org_data_photo_list      import handler as list_org_photos_handler, OrgPhotosListRequest
+from organization.update.photos.handler_update_org_data_photos_delete   import handler as delete_org_photo_handler, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
+
+# Import USER management handlers
+from organization.users.handler_get_user            import handler as get_user_handler, GetUserForm
+from organization.users.handler_update_user         import handler as update_user_handler, UpdateUserForm
+from organization.users.handler_get_org_users       import handler as get_users_handler, GetOrgUsersForm
+from organization.users.handler_manage_org_users    import handler_add_user as add_user_handler, AddUserToOrgForm, handler_update_user_role as update_role_handler, UpdateUserRoleForm, handler_remove_user as remove_user_handler, RemoveUserFromOrgForm
 
 # Create router
 org_router = APIRouter()
 
-# OLD type aliases - REMOVED
-# UserID = Annotated[int, Depends(get_current_user_id)]
-# ActiveOrgId = Annotated[Optional[int], Depends(get_optional_user_active_org_id)]
-
 # -----------------------------------------
-# Organization Management
+# Organization Information
 # -----------------------------------------
 @org_router.get("/get_org_info/{org_id}")
 async def get_organization_info(
@@ -50,25 +51,17 @@ async def get_organization_info(
     
     return await get_org_handler(org_id, db)
 
-@org_router.put("/update_org")
-async def update_organization(
+
+# -----------------------------------------
+# Organization Profile ID
+# -----------------------------------------
+@org_router.put("/update_profile")
+async def update_organization_profile(
     user_context: OrgAdminContext,  # Requires org admin permissions
-    db: DBSession,
-    name: Optional[str] = Form(None),
-    description: Optional[str] = Form(None),
-    website: Optional[str] = Form(None),
-    logo_url: Optional[str] = Form(None),
-    address1: Optional[str] = Form(None),
-    address2: Optional[str] = Form(None),
-    city: Optional[str] = Form(None),
-    state: Optional[str] = Form(None),
-    postal_code: Optional[str] = Form(None),
-    country: Optional[str] = Form(None),
-    phone: Optional[str] = Form(None),
-    email: Optional[str] = Form(None),
-    profile_photo: UploadFile | None = File(None),
+    profile_data: UpdateOrgProfileForm,
+    db: DBSession
 ):
-    """Update the current active organization - accepts multipart form-data with optional profile photo."""
+    """Update organization profile_id (URL slug) - requires Admin or higher"""
     user_id = user_context["user_id"]
     active_org_id = user_context["active_org_id"]
     
@@ -77,25 +70,167 @@ async def update_organization(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No active organization found. Please set an active organization first."
         )
+    
+    profile_data.user_id = user_id
+    profile_data.org_id = active_org_id
+    return await update_org_profile_id_handler(profile_data, db)
 
-    form = UpdateOrgForm(
-        user_id=user_id,
+
+# -----------------------------------------
+# Organization Contact Information
+# -----------------------------------------
+@org_router.put("/update_contact")
+async def update_organization_contact(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    contact_data: UpdateOrgContactForm,
+    db: DBSession
+):
+    """Update organization contact information - requires Admin or higher"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    contact_data.user_id = user_id
+    contact_data.org_id = active_org_id
+    return await update_org_contact_handler(contact_data, db)
+
+
+# -----------------------------------------
+# Organization Location Management
+# -----------------------------------------
+@org_router.put("/update_location")
+async def update_organization_location(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    location_data: UpdateOrgLocationForm,
+    db: DBSession
+):
+    """Update organization location and coordinates - requires Admin or higher"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    location_data.user_id = user_id
+    location_data.org_id = active_org_id
+    return await update_org_location_handler(location_data, db)
+
+
+# -----------------------------------------
+# Organization Q&A Management
+# -----------------------------------------
+@org_router.put("/update_qa")
+async def update_organization_qa(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    qa_data: UpdateOrgQAForm,
+    db: DBSession
+):
+    """Update organization Q&A information - requires Admin or higher"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    qa_data.user_id = user_id
+    qa_data.org_id = active_org_id
+    return await update_org_qa_handler(qa_data, db)
+
+
+# -----------------------------------------
+# Organization Photo Management
+# -----------------------------------------
+@org_router.post("/upload_photos")
+async def upload_organization_photos(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    request: Request,
+    db: DBSession
+):
+    """Upload multiple photos for the organization - requires Admin or higher"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    # Parse the multipart form data
+    photo_data = await parse_org_photo_upload_form(request)
+    photo_data.org_id = active_org_id
+    
+    return await upload_org_photo_handler(photo_data, db)
+
+
+@org_router.get("/list_photos")
+async def list_organization_photos(
+    user_context: OrgMemberContext,  # Requires org membership
+    db: DBSession
+):
+    """List all photos for the organization - requires membership"""
+    active_org_id = user_context["active_org_id"]
+
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    list_request = OrgPhotosListRequest(org_id=active_org_id)
+    return await list_org_photos_handler(list_request, db)
+
+
+@org_router.delete("/delete_photo/{photo_id}")
+async def delete_organization_photo(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    photo_id: int,
+    db: DBSession
+):
+    """Delete a specific organization photo - requires Admin or higher"""
+    active_org_id = user_context["active_org_id"]
+
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    delete_request = OrgPhotoDeleteRequest(
         org_id=active_org_id,
-        name=name,
-        description=description,
-        website=website,
-        logo_url=logo_url,
-        address1=address1,
-        address2=address2,
-        city=city,
-        state=state,
-        postal_code=postal_code,
-        country=country,
-        phone=phone,
-        email=email,
-        profile_photo=profile_photo,
+        photo_id=photo_id
     )
-    return await update_org_handler(form, db)
+    return await delete_org_photo_handler(delete_request, db)
+
+
+@org_router.delete("/delete_all_photos")
+async def delete_all_organization_photos(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    db: DBSession
+):
+    """Delete all organization photos - requires Admin or higher"""
+    active_org_id = user_context["active_org_id"]
+
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    delete_all_request = OrgPhotosDeleteAllRequest(org_id=active_org_id)
+    return await delete_all_org_photos_handler(delete_all_request, db)
+
 
 # -----------------------------------------
 # Organization User Management
@@ -255,3 +390,4 @@ async def admin_update_user(
     user_data.user_id = user_id
     user_data.org_id = active_org_id
     return await update_user_handler(user_data, db)
+
