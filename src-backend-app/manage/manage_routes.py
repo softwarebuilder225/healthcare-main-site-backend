@@ -4,8 +4,8 @@ from typing import Dict, Any, List, Optional, Annotated
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import (
-    CurrentUserId, CurrentUserContext, OptionalUserContext,
-    KitsaAdminContext, KitsaViewerContext, AuthenticatedUserContext
+    CurrentUserContext, OptionalUserContext,
+    KitsaAdminContext, KitsaViewerContext
 )
 from common.models.api_models   import StandardResponse, ResponseStatus
 
@@ -75,6 +75,12 @@ from prescreening.handler_prescreening_list     import handler as list_prescreen
 from prescreening.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
+# Manage IE
+from manage.ie.handler_ka_ie_list               import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
+from manage.ie.handler_ka_ie_create             import handler as handler_criteria_create, CreateIESourceForm
+from manage.ie.handler_ka_ie_update             import handler as handler_criteria_update, UpdateIESourceForm
+from manage.ie.handler_ka_ie_details            import handler as handler_criteria_details, GetIESourceDetailsForm
+from manage.ie.handler_ka_ie_delete             import handler as handler_criteria_delete, DeleteIESourceForm
 
 
 # Create router with prefix and tag
@@ -1450,7 +1456,7 @@ async def update_prescreening(
     return await update_prescreening_handler(form, db)
 
 
-@manage_router.delete('/prescreening/delete', summary='Delete or archive multiple prescreenings')
+@manage_router.post('/prescreening/delete', summary='Delete or archive multiple prescreenings')
 async def delete_prescreenings(
     db: DBSession,
     user_context: KitsaAdminContext,
@@ -1511,3 +1517,432 @@ async def delete_prescreenings(
     form.is_admin = True
 
     return await delete_prescreening_handler(form, db)
+
+
+# Manage IE routes
+@manage_router.get('/criteria/list', summary='List and filter IE with pagination')
+async def list_prescreenings(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    request: Request,
+    trial_id: Optional[str] = Query(None, description="Trial ID"),
+    version_name: Optional[str] = Query(None, description="Version Name"),
+    split_yn: Optional[bool] = Query(False, description="Split yes or not"),
+    query_mapped_yn: Optional[bool] = Query(False, description="Query mapped yes or not"),
+    tags: Optional[List[str]] = Query(default=None, description="Tags filter"),
+    notes: Optional[str] = Query(None, description="Notes search text (partial match)"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
+):  
+    # Handle array notation from query params (status[], tags[])
+    query_params = dict(request.query_params)
+
+    # Process tags with array notation
+    if 'tags[]' in query_params and not tags:
+        tags_values = request.query_params.getlist('tags[]')
+        tags = tags_values if tags_values else None
+    
+    # Create the form object with the request parameters
+    form = KitsaAdminIEDashboardForm(
+        trial_id=trial_id,
+        version_name=version_name,
+        split_yn=split_yn,
+        query_mapped_yn=query_mapped_yn,
+        tags=tags,
+        notes=notes,
+        page=page,
+        limit=limit,
+    )
+    
+    return await handler_ie_dashboard(form, db)
+
+
+@manage_router.post('/criteria/create', summary='Create a new IESource version')
+async def create_ie_source(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    form: CreateIESourceForm,
+):
+    """
+    Create a new IESource (Inclusion/Exclusion criteria source) version.
+    
+    This endpoint creates a new version of eligibility criteria for a trial.
+    The version_id will be auto-incremented based on existing versions for the trial_id.
+    
+    **Key Points:**
+    - Uses trial_id (NCT ID) and version_id as natural key
+    - Leave version_id as null to create a new version
+    - Stores eligibility criteria and basic demographic criteria
+    - Does NOT create prescreening records (use prescreening endpoints for that)
+    
+    **Request Body:**
+    ```json
+    {
+        "trial_id": "NCT00001159",
+        "version_id": null,
+        "version_name": "Protocol v1.2",
+        "trial_display_name": "Drug X Diabetes Study",
+        "trial_title": "Phase III Study of Drug X in Type 2 Diabetes",
+        "conditions": ["Type 2 Diabetes", "Hyperglycemia"],
+        "sponsors": [
+            {
+                "name": "Pharma Corporation",
+                "agency_class": "industry",
+                "lead_or_collaborator": "lead"
+            }
+        ],
+        "eligibility_criteria": "Inclusion Criteria:\\n- Age 18-65\\n- Diagnosed with Type 2 Diabetes\\n\\nExclusion Criteria:\\n- Pregnant or nursing",
+        "basic_criteria": [
+            {
+                "criteria_id": 1,
+                "criteria_type": "minimum_age",
+                "criteria_text": "18"
+            },
+            {
+                "criteria_id": 2,
+                "criteria_type": "maximum_age",
+                "criteria_text": "65"
+            },
+            {
+                "criteria_id": 3,
+                "criteria_type": "gender",
+                "criteria_text": "All"
+            }
+        ],
+        "tags": ["diabetes", "phase-3"],
+        "notes": "New IE source for Q1 2025"
+    }
+    ```
+    
+    **Response:**
+    ```json
+    {
+        "status": "success",
+        "message": "IESource created successfully for trial NCT00001159 version 1",
+        "data": {
+            "ie_source": {
+                "id": 456,
+                "trial_id": "NCT00001159",
+                "version_id": 1,
+                "version_name": "Protocol v1.2",
+                "gender": "ALL",
+                "minimum_age": "18",
+                "maximum_age": "65",
+                "tags": ["diabetes", "phase-3"],
+                "notes": "New IE source for Q1 2025"
+            },
+            "trial_info": {
+                "trial_title": "Phase III Study of Drug X in Type 2 Diabetes",
+                "trial_display_name": "Drug X Diabetes Study",
+                "conditions": ["Type 2 Diabetes", "Hyperglycemia"],
+                "sponsors": [...]
+            },
+            "operation": "created",
+            "version_id": 1
+        }
+    }
+    ```
+    
+    **Notes:**
+    - trial_info (title, conditions, sponsors) is returned for reference but NOT stored in IESource
+    - These should be stored separately in prescreening tables if needed
+    - version_id will be auto-incremented (1, 2, 3, ...) per trial_id
+    """
+    
+    form.user_id = user_context['user_id']
+
+    return await handler_criteria_create(form, db)
+
+
+@manage_router.patch('/criteria/{trial_id}/{version_id}/update', summary='Update an existing IESource version')
+async def update_ie_source(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    form: UpdateIESourceForm,
+    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
+    version_id: int = Path(..., description="Version ID"),
+):
+    """
+    Update an existing IESource (Inclusion/Exclusion criteria source) version.
+    
+    This endpoint updates eligibility criteria for a specific trial_id and version_id.
+    
+    **Key Points:**
+    - Uses trial_id (NCT ID) and version_id as natural key
+    - version_id MUST be provided in request body
+    - Updates the existing IESource record
+    - Does NOT create prescreening records
+    
+    **Request Body:**
+    ```json
+    {
+        "trial_id": "NCT00001159",
+        "version_id": 1,
+        "version_name": "Protocol v1.3 - Updated",
+        "trial_title": "Phase III Study of Drug X in Type 2 Diabetes - Updated",
+        "conditions": ["Type 2 Diabetes", "Hyperglycemia", "Obesity"],
+        "sponsors": [
+            {
+                "name": "Pharma Corporation",
+                "agency_class": "industry",
+                "lead_or_collaborator": "lead"
+            }
+        ],
+        "eligibility_criteria": "Updated eligibility criteria text",
+        "basic_criteria": [
+            {
+                "criteria_id": 1,
+                "criteria_type": "minimum_age",
+                "criteria_text": "21"
+            },
+            {
+                "criteria_id": 2,
+                "criteria_type": "maximum_age",
+                "criteria_text": "70"
+            },
+            {
+                "criteria_id": 3,
+                "criteria_type": "gender",
+                "criteria_text": "All"
+            }
+        ],
+        "tags": ["diabetes", "phase-3", "updated"],
+        "notes": "Updated IE source"
+    }
+    ```
+    
+    **Response:**
+    ```json
+    {
+        "status": "success",
+        "message": "IESource updated successfully for trial NCT00001159 version 1",
+        "data": {
+            "ie_source": {
+                "id": 456,
+                "trial_id": "NCT00001159",
+                "version_id": 1,
+                "version_name": "Protocol v1.3 - Updated",
+                "gender": "ALL",
+                "minimum_age": "21",
+                "maximum_age": "70",
+                "tags": ["diabetes", "phase-3", "updated"],
+                "notes": "Updated IE source"
+            },
+            "trial_info": {...},
+            "operation": "updated",
+            "version_id": 1
+        }
+    }
+    ```
+    
+    **Error Responses:**
+    - 404: IESource not found for the given trial_id and version_id
+    """
+    form.trial_id = trial_id
+    form.version_id = version_id
+    form.user_id = user_context['user_id']
+
+    if form.version_id is None:
+        from fastapi import HTTPException
+        raise HTTPException(
+            status_code=400,
+            detail="version_id is required for updates. Use POST /create to create a new version."
+        )
+    
+    return await handler_criteria_update(form, db)
+
+
+@manage_router.get('/criteria/{trial_id}/{version_id}/details', summary='Get IESource details by trial_id and version_id')
+async def get_ie_source_details(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
+    version_id: int = Path(..., description="Version ID"),
+):
+    """
+    Get complete IESource (Inclusion/Exclusion criteria source) details.
+    
+    Retrieves eligibility criteria and all associated information for a specific
+    trial_id and version_id combination.
+    
+    **Path Parameters:**
+    - **trial_id**: NCT ID (e.g., "NCT00001159")
+    - **version_id**: Version number (e.g., 1, 2, 3)
+    
+    **Example Request:**
+    ```
+    GET /kitsa-admin/criteria/NCT00001159/1/details
+    ```
+    
+    **Response:**
+    ```json
+    {
+        "status": "success",
+        "message": "IESource details retrieved successfully for trial NCT00001159 version 1",
+        "data": {
+            "id": 456,
+            "trial_id": "NCT00001159",
+            "version_id": 1,
+            "version_name": "Protocol v1.2",
+            "eligibility_criteria": "Inclusion Criteria:\\n- Age 18-65\\n...",
+            "basic_criteria": [
+                {
+                    "criteria_id": 1,
+                    "criteria_type": "minimum_age",
+                    "criteria_text": "18"
+                },
+                {
+                    "criteria_id": 2,
+                    "criteria_type": "maximum_age",
+                    "criteria_text": "65"
+                },
+                {
+                    "criteria_id": 3,
+                    "criteria_type": "gender",
+                    "criteria_text": "ALL"
+                }
+            ],
+            "tags": ["diabetes", "phase-3"],
+            "notes": "IE source notes",
+            "source": null,
+            "split_yn": false,
+            "query_mapped_yn": false,
+            "query_registered_yn": false,
+            "query_dnf_yn": false,
+            "criteria_final_yn": false,
+            "interim_yn": false,
+            "status": {},
+            "gender": "ALL",
+            "minimum_age": "18",
+            "maximum_age": "65",
+            "healthy_volunteers": null,
+            "population": null,
+            "gender_description": null,
+            "gender_based": null,
+            "adult": null,
+            "child": null,
+            "older_adult": null
+        }
+    }
+    ```
+    
+    **Use Cases:**
+    - Viewing eligibility criteria before creating a prescreening
+    - Checking version information
+    - Reviewing basic demographic criteria
+    - Verifying IE processing status (split_yn, query_mapped_yn, etc.)
+    
+    **Error Responses:**
+    - 404: IESource not found for the given trial_id and version_id
+    """
+    
+    form = GetIESourceDetailsForm(
+        user_id=user_context["user_id"],
+        trial_id=trial_id,
+        version_id=version_id
+    )
+    
+    return await handler_criteria_details(form, db)
+
+
+@manage_router.delete('/criteria/{trial_id}/{version_id}/delete', summary='Delete IESource by trial_id and version_id')
+async def delete_ie_source(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
+    version_id: int = Path(..., description="Version ID"),
+    force: Optional[bool] = Query(False, description="Safe mode indicator"),
+):
+    """
+    Delete an IESource (Inclusion/Exclusion criteria source) by trial_id and version_id.
+    
+    **⚠️ CASCADE WARNING:**
+    
+    If MyPreScreening records reference this IESource (via trial_id_ie_source FK), 
+    deleting the IESource will CASCADE DELETE all those prescreenings and ALL their related data:
+    - MyPreScreening records (potentially across multiple organizations)
+    - PreScreeningTrialInfo
+    - SmartMatch records
+    - SmartMatchDetails
+    - SmartMatchStatus
+    - SmartMatchFacility
+    - LlmResults
+    - InterimLocalCode
+    - InterimGlobalCode
+    - TrialVolunteerDetails
+    - IESplit records
+    - IEQueryMapping records
+    - IEInterimGlobalCode
+    - IEInterimLocalCode
+    
+    **Safety Mechanism:**
+    
+    This endpoint provides two modes:
+    
+    1. **Safe Mode (force=false, default):**
+       - Checks if any MyPreScreening records reference this IESource
+       - If references exist, returns 409 Conflict error
+       - Prevents accidental data loss
+       - Recommended for normal use
+    
+    2. **Force Mode (force=true):**
+       - Allows deletion even if prescreenings reference this IESource
+       - Cascade deletes ALL dependent records
+       - **DESTRUCTIVE** - use with extreme caution!
+       - Only use when you're certain you want to delete everything
+    
+    
+    **Example Response (Safe Mode - Prevented):**
+    ```json
+    {
+        "status": "error",
+        "detail": "Cannot delete IESource: 3 prescreening(s) reference this IESource. Deleting will cascade delete all prescreenings and their related data (smart match, etc.). Set force=true to explicitly allow cascade deletion."
+    }
+    ```
+    
+    **Example Response (Safe Mode - Success):**
+    ```json
+    {
+        "status": "success",
+        "message": "Successfully deleted IESource for trial NCT00001159 version 1",
+        "data": {
+            "deleted_ie_source": {
+                "trial_id": "NCT00001159",
+                "version_id": 1,
+                "id": 456
+            },
+            "cascade_info": {
+                "prescreenings_deleted": 0,
+                "cascade_occurred": false
+            }
+        }
+    }
+    ```
+    
+    **Example Response (Force Mode - Cascade Delete):**
+    ```json
+    {
+        "status": "success",
+        "message": "Successfully deleted IESource for trial NCT00001159 version 1 (cascade deleted 3 prescreening(s))",
+        "data": {
+            "deleted_ie_source": {
+                "trial_id": "NCT00001159",
+                "version_id": 1,
+                "id": 456
+            },
+            "cascade_info": {
+                "prescreenings_deleted": 3,
+                "cascade_occurred": true
+            }
+        }
+    }
+    ```
+    """
+    form = DeleteIESourceForm(
+        user_id = user_context['user_id'],
+        trial_id=trial_id,
+        version_id=version_id,
+        force=force
+    )
+    
+    return await handler_criteria_delete(form, db)

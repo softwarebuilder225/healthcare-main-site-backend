@@ -535,13 +535,20 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             }
 
         elif module == 'my_prescreenings_dashboard':
-            tags_query = select(
-                func.unnest(MyPreScreening.tags).label('tag')
-            ).where(
-                MyPreScreening.org_id == form.active_org_id,
-                MyPreScreening.tags.isnot(None)
-            ).distinct()
-            
+            if kitsa_admin:
+                tags_query = select(
+                    func.unnest(MyPreScreening.tags).label('tag')
+                ).where(
+                    MyPreScreening.tags.isnot(None)
+                ).distinct()
+            else:
+                tags_query = select(
+                    func.unnest(MyPreScreening.tags).label('tag')
+                ).where(
+                    MyPreScreening.org_id == form.active_org_id,
+                    MyPreScreening.tags.isnot(None)
+                ).distinct()
+
             tags_result = await db.execute(tags_query)
             tags = [row[0] for row in tags_result.all() if row[0]]  # Filter out None/empty values
 
