@@ -10,6 +10,7 @@ from common.auth.dependencies import (
 # Import handlers
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
 from organization.update.location.handler_location_orgs import handler as update_location_handler   , NoApproveLocationOrgsForm
+from organization.update.photos.handler_upload_org_photo import handler as upload_org_photo_handler , OrgPhotoUploadForm
 from organization.get.handler_get_org                    import handler as get_org_handler
 
 from organization.users.handler_get_user                import handler as get_user_handler           , GetUserForm
@@ -119,6 +120,26 @@ async def update_organization_locations(
     
     location_data.user_id = user_id
     return await update_location_handler(location_data, db)
+
+@org_router.post("/upload_org_photos")
+async def upload_organization_photos(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    photo_data: OrgPhotoUploadForm,
+    db: DBSession
+):
+    """Upload multiple photos for the current active organization - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+
+    photo_data.org_id = active_org_id
+    return await upload_org_photo_handler(photo_data, db)
+
 
 # -----------------------------------------
 # Organization User Management
