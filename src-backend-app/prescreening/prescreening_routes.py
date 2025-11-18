@@ -5,10 +5,10 @@ from typing import Dict, Any, List, Optional
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 
-from prescreening.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
-from prescreening.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
-from prescreening.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
-from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
+from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
+from prescreening.dashboard.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
+from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
+from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
 from prescreening.smartmatch.handler_smartmatch_request             import handler as request_smartmatch, RequestSmartmatchForm
 from prescreening.smartmatch.handler_smartmach_trials_list          import handler as get_prescreening_volunteers_handler, GetPreScreeningVolunteersForm
