@@ -69,6 +69,8 @@ def upgrade() -> None:
         sa.Column('state'       , sa.String(100)                , nullable=True),
         sa.Column('postal_code' , sa.String(20)                 , nullable=True),
         sa.Column('country'     , sa.String(100)                , nullable=True),
+        sa.Column('latitude'    , sa.Numeric(10, 6)             , nullable=True),
+        sa.Column('longitude'   , sa.Numeric(10, 6)             , nullable=True),
         
         sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
