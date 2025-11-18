@@ -71,16 +71,16 @@ from manage.apps.org_app_access.handler_org_app_access_update import handler as 
 
 # Manage prescreenings
 # --------------------------
-from prescreening.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
-from prescreening.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
-from prescreening.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
+from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
+from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
+from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
 # Manage IE
-from manage.ie.handler_ka_ie_list               import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
-from manage.ie.handler_ka_ie_create             import handler as handler_criteria_create, CreateIESourceForm
-from manage.ie.handler_ka_ie_update             import handler as handler_criteria_update, UpdateIESourceForm
-from manage.ie.handler_ka_ie_details            import handler as handler_criteria_details, GetIESourceDetailsForm
-from manage.ie.handler_ka_ie_delete             import handler as handler_criteria_delete, DeleteIESourceForm
+from manage.ie.dashboard.handler_ie_list               import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
+from manage.ie.dashboard.handler_ie_create             import handler as handler_criteria_create, CreateIESourceForm
+from manage.ie.dashboard.handler_ie_update             import handler as handler_criteria_update, UpdateIESourceForm
+from manage.ie.dashboard.handler_ie_details            import handler as handler_criteria_details, GetIESourceDetailsForm
+from manage.ie.dashboard.handler_ie_delete             import handler as handler_criteria_delete, DeleteIESourceForm
 
 
 # Create router with prefix and tag
