@@ -9,6 +9,7 @@ from common.auth.dependencies import (
 
 # Import handlers
 from organization.update.handler_update_organization    import handler as update_org_handler        , UpdateOrgForm
+from organization.update.location.handler_location_orgs import handler as update_location_handler   , NoApproveLocationOrgsForm
 from organization.get.handler_get_org                    import handler as get_org_handler
 
 from organization.users.handler_get_user                import handler as get_user_handler           , GetUserForm
@@ -96,6 +97,28 @@ async def update_organization(
         profile_photo=profile_photo,
     )
     return await update_org_handler(form, db)
+
+# -----------------------------------------
+# Organization Location Management
+# -----------------------------------------
+@org_router.put("/update_org_locations")
+async def update_organization_locations(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    location_data: NoApproveLocationOrgsForm,
+    db: DBSession
+):
+    """Update organization locations and coordinates immediately without approval workflow - requires Admin or higher in the organization"""
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    if active_org_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active organization found. Please set an active organization first."
+        )
+    
+    location_data.user_id = user_id
+    return await update_location_handler(location_data, db)
 
 # -----------------------------------------
 # Organization User Management
@@ -255,3 +278,4 @@ async def admin_update_user(
     user_data.user_id = user_id
     user_data.org_id = active_org_id
     return await update_user_handler(user_data, db)
+
