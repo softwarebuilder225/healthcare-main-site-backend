@@ -1,19 +1,22 @@
 import logging
 from typing                                 import Any, Dict, Optional
 from sqlalchemy                             import desc, select
+from sqlalchemy.orm                         import selectinload
 from pydantic                               import BaseModel, Field
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.utils.util_general              import get_criteria_weight_category
-from common.sqlalchemy_models.smart_match   import IESource, KitsaIESplit
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
+
+from common.sqlalchemy_models.smart_match.ie            import IESource, KitsaIESplit
+from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 
 
 logger = logging.getLogger(__name__)
 
 class KitsaAdminIESplitDetailForm(BaseModel):
-    user_id: int    = Field(..., description="User ID making the request - Added by system")
-    trial_id: int   = Field(..., description="Trial ID of the trial")
+    user_id:    int = Field(..., description="User ID making the request - Added by system")
+    trial_id:   str = Field(..., description="Trial ID of the trial")
     version_id: int = Field(..., description="Version ID of the trial")
     
     model_config = {
@@ -25,6 +28,8 @@ class KitsaAdminIESplitDetailForm(BaseModel):
             }
         }
     }
+
+
 class IEsource_data(BaseModel):
     gender:          Optional[str]
     minimum_age:     Optional[int]
@@ -62,16 +67,23 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         trial_id      = form.trial_id
         version_id  = form.version_id
 
-        result = await db.execute(select(IESource).where(IESource.id==trial_id, IESource.version_id==version_id))
+        result = await db.execute(select(IESource).options(selectinload(IESource.ie_splits)).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
         ie_source = result.scalar_one_or_none()
-        result = await db.execute(select(KitsaIESplit).where(KitsaIESplit.trial_id==trial_id).order_by(desc(KitsaIESplit.criteria_type), KitsaIESplit.criteria_id))
-        ie_split = result.scalars()
+        
         if ie_source is None:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="IE Source Not Found",
                 data=None
             )
+
+        if ie_source is None:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Trial Not Found",
+                data=None
+            )
+
         ie_source_data = IEsource_data(
             gender=ie_source.gender,
             minimum_age=ie_source.minimum_age,
@@ -85,7 +97,7 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
             criteria_type=rec.criteria_type,
             criteria_text=rec.criteria_text,
             criteria_weight=get_criteria_weight_category(rec.criteria_weight)
-        ) for rec in ie_split]
+        ) for rec in ie_source.ie_splits]
 
         output_data = KitsaAdminIESplitDetailResponse(
             ie_source=ie_source_data,
