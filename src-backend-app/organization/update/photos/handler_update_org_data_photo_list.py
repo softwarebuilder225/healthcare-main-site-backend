@@ -40,7 +40,7 @@ class OrgPhotoInfo(BaseModel):
 class OrgPhotosListResponse(BaseModel):
     """Organization photos list response model"""
     org_id: int
-    profile_id: str
+    org_uq_id: str
     photos: List[OrgPhotoInfo]
     total_count: int
 
@@ -102,7 +102,7 @@ async def handler(request: OrgPhotosListRequest, db: DBSession):
         # Create response
         response = OrgPhotosListResponse(
             org_id=org_id,
-            profile_id=organization.profile_id,
+            org_uq_id=organization.org_uq_id,
             photos=photo_infos,
             total_count=len(photo_infos)
         )
