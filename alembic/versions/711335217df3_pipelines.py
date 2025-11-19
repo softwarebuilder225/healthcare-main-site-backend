@@ -63,7 +63,7 @@ def upgrade() -> None:
 
     # 1. Pipeline Definition Table
     create_table_safely(
-        'pipelines_operations_pipeline_definition',
+        'pipeline_definition',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -78,14 +78,14 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.UniqueConstraint('pipeline_id', name='uq_pipelines_operations_pipeline_definition'),
+            sa.UniqueConstraint('pipeline_id', name='uq_pipeline_definition'),
         ],
         schema='pipelines'
     )
 
     # 2. Pipeline Stage Definition Table
     create_table_safely(
-        'pipelines_operations_pipeline_stage_definition',
+        'pipeline_stage_definition',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -105,15 +105,15 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipelines_operations_pipeline_definition.pipeline_id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_pipelines_operations_pipeline_stage_definition'),
+            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipeline_definition.pipeline_id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('pipeline_id', 'stage_id', name='uq_pipeline_stage_definition'),
         ],
         schema='pipelines'
     )
 
     # 3. Pipeline Recurring Run Table
     create_table_safely(
-        'pipelines_operations_pipeline_recurring_run',
+        'pipeline_recurring_run',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -145,16 +145,16 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipelines_operations_pipeline_definition.pipeline_id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipeline_definition.pipeline_id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['run_owner'], ['users.users.id'], ondelete='SET NULL'),
-            sa.UniqueConstraint('pipeline_id', 'recurring_run_name', name='uq_pipelines_operations_pipeline_recurring_run'),
+            sa.UniqueConstraint('pipeline_id', 'recurring_run_name', name='uq_pipeline_recurring_run'),
         ],
         schema='pipelines'
     )
 
     # 4. Pipeline Run Table
     create_table_safely(
-        'pipelines_operations_pipeline_run',
+        'pipeline_run',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -181,8 +181,8 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipelines_operations_pipeline_definition.pipeline_id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['recurring_run_id'], ['pipelines.pipelines_operations_pipeline_recurring_run.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipeline_definition.pipeline_id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['recurring_run_id'], ['pipelines.pipeline_recurring_run.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['run_owner'], ['users.users.id'], ondelete='SET NULL'),
         ],
         schema='pipelines'
@@ -190,7 +190,7 @@ def upgrade() -> None:
 
     # 5. Pipeline Run Detail Table
     create_table_safely(
-        'pipelines_operations_pipeline_run_detail',
+        'pipeline_run_detail',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('run_id', sa.BigInteger(), nullable=False),
@@ -213,9 +213,9 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['run_id'], ['pipelines.pipelines_operations_pipeline_run.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['pipeline_stage_id'], ['pipelines.pipelines_operations_pipeline_stage_definition.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('run_id', 'pipeline_stage_id', name='uq_pipelines_operations_pipeline_run_detail'),
+            sa.ForeignKeyConstraint(['run_id'], ['pipelines.pipeline_run.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['pipeline_stage_id'], ['pipelines.pipeline_stage_definition.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('run_id', 'pipeline_stage_id', name='uq_pipeline_run_detail'),
         ],
         schema='pipelines'
     )
@@ -239,7 +239,7 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipelines_operations_pipeline_definition.pipeline_id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipeline_definition.pipeline_id'], ondelete='CASCADE'),
             # NOTE: we don't need this because we can define the same parameter for different stages
             # sa.UniqueConstraint('pipeline_id', 'name', name='uq_pipelines_pipeline_parameter'),
         ],
@@ -261,7 +261,7 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['stage_id'], ['pipelines.pipelines_operations_pipeline_stage_definition.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['stage_id'], ['pipelines.pipeline_stage_definition.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['parameter_id'], ['pipelines.pipelines_pipeline_parameter.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('stage_id', 'parameter_id', name='uq_stage_parameter'),
         ],
@@ -273,8 +273,8 @@ def downgrade() -> None:
     """Downgrade schema."""
     op.drop_table('pipelines_stage_parameter_association', schema='pipelines')
     op.drop_table('pipelines_pipeline_parameter', schema='pipelines')
-    op.drop_table('pipelines_operations_pipeline_run_detail', schema='pipelines')
-    op.drop_table('pipelines_operations_pipeline_run', schema='pipelines')
-    op.drop_table('pipelines_operations_pipeline_stage_definition', schema='pipelines')
-    op.drop_table('pipelines_operations_pipeline_recurring_run', schema='pipelines')
-    op.drop_table('pipelines_operations_pipeline_definition', schema='pipelines')
+    op.drop_table('pipeline_run_detail', schema='pipelines')
+    op.drop_table('pipeline_run', schema='pipelines')
+    op.drop_table('pipeline_stage_definition', schema='pipelines')
+    op.drop_table('pipeline_recurring_run', schema='pipelines')
+    op.drop_table('pipeline_definition', schema='pipelines')

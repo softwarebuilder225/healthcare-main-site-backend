@@ -17,8 +17,10 @@ from common.sqlalchemy_models.user.org import Organization
 from common.sqlalchemy_models.sites.site import (
     KitsaSite, 
     OrganizationSiteAssociation, 
-    KitsaSiteNameLocation
+    KitsaSiteNameLocation,
+    SiteMedia
 )
+from common.sqlalchemy_models.sites.enums import MediaType
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 
 logger = logging.getLogger(__name__)
@@ -76,11 +78,13 @@ async def handler(request: OrgSitesListRequest, db: DBSession):
             KitsaSite.id,
             KitsaSite.kitsa_id,
             KitsaSite.profile_id,
-            KitsaSite.profile_photo_medium_url,
             KitsaSiteNameLocation.name,
             KitsaSiteNameLocation.city,
             KitsaSiteNameLocation.state,
-            KitsaSiteNameLocation.zip
+            KitsaSiteNameLocation.zip,
+            KitsaSiteNameLocation.latitude,
+            KitsaSiteNameLocation.longitude,
+            SiteMedia.url.label('primary_photo_url')
         ).join(
             OrganizationSiteAssociation,
             OrganizationSiteAssociation.site_id == KitsaSite.id
@@ -89,6 +93,13 @@ async def handler(request: OrgSitesListRequest, db: DBSession):
             and_(
                 KitsaSite.id == KitsaSiteNameLocation.site_id,
                 KitsaSiteNameLocation.is_primary == True
+            )
+        ).outerjoin(
+            SiteMedia,
+            and_(
+                SiteMedia.site_id == KitsaSite.id,
+                SiteMedia.is_primary == True,
+                SiteMedia.media_type == MediaType.PHOTO
             )
         ).where(
             OrganizationSiteAssociation.org_id == org_id
@@ -168,9 +179,11 @@ async def handler(request: OrgSitesListRequest, db: DBSession):
                 "city": site_row.city,
                 "state": site_row.state,
                 "zip": site_row.zip,
-                "profile_photo_url": (
-                    settings.s3_key_to_datastore_url(site_row.profile_photo_medium_url)
-                    if site_row.profile_photo_medium_url else None
+                "latitude": float(site_row.latitude) if site_row.latitude else None,
+                "longitude": float(site_row.longitude) if site_row.longitude else None,
+                "primary_photo_url": (
+                    settings.s3_key_to_datastore_url(site_row.primary_photo_url)
+                    if site_row.primary_photo_url else None
                 ),
                 "statistics": {
                     "recruiting_trials_count": site_stats.recruiting_trials_count if site_stats else 0,
