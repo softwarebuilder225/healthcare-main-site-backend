@@ -32,7 +32,7 @@ def upgrade() -> None:
     create_enum_if_not_exists('mediatype', ['photo', 'document', 'video', 'logo', 'other'], schema='users')
 
     create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
-                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json'], schema='users')
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json', 'richtext'], schema='users')
 
     create_enum_if_not_exists('questiondatatype', ['array', 'boolean', 'date', 'datetime', 'time',  'float', 'integer', 'json', 'string'], schema='users')
 
@@ -56,7 +56,7 @@ def upgrade() -> None:
     # -----------------
 
     create_enum_if_not_exists('questionformfieldtype', ['text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
-                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json'], schema='sites')
+                              'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json', 'richtext'], schema='sites')
 
     create_enum_if_not_exists('questiondatatype', ['array', 'boolean', 'date', 'datetime', 'time',  'float', 'integer', 'json', 'string'], schema='sites')
 
