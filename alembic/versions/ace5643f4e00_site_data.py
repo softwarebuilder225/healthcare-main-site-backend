@@ -39,6 +39,7 @@ def upgrade() -> None:
     question_form_field_type = ENUM(
         'text', 'textarea', 'number', 'select', 'multiselect', 'multiselect_with_other', 'checkbox', 'radio', 'date', 'time', 
                               'datetime', 'email', 'phone', 'url', 'file', 'image', 'signature', 'address', 'boolean', 'json',
+                                'richtext',
         name='questionformfieldtype',
         schema='sites',
         create_type=False
