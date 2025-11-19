@@ -89,6 +89,12 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_organization_media_org_type', 'organization_media', ['org_id', 'media_type'], 'users')
     create_index_if_not_exists('idx_organization_media_org_primary', 'organization_media', ['org_id', 'is_primary'], 'users')
     
+    # CRITICAL: Partial index for primary photo lookups (organization profile performance)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_organization_media_primary_photo_partial 
+        ON users.organization_media (org_id, url) 
+        WHERE is_primary = true AND media_type = 'photo'
+    """)
     
     # Organization Team Members table indexes (new table)
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_team_members', 'users')
@@ -238,6 +244,13 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_media'                     ,'sites')
+    
+    # CRITICAL: Partial index for primary photo lookups (map tile performance)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_media_primary_photo_partial 
+        ON sites.site_media (site_id, url) 
+        WHERE is_primary = true AND media_type = 'photo'
+    """)
 
     # Organization Site Association indexes - CRITICAL for org_id filtering
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_site_association', 'sites')
@@ -517,70 +530,70 @@ def upgrade() -> None:
     # --------------------------------------------
     
     # Pipeline definition indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'pipelines_operations_pipeline_definition', 'pipelines')
-    create_lower_index_if_not_exists('idx_pipeline_def_name_lower', 'pipelines_operations_pipeline_definition', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'pipeline_definition', 'pipelines')
+    create_lower_index_if_not_exists('idx_pipeline_def_name_lower', 'pipeline_definition', 
                                     'pipeline_name', 'pipelines')
     
     # Pipeline stage definition indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'pipelines_operations_pipeline_stage_definition', 'pipelines')
-    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_id', 'pipelines_operations_pipeline_stage_definition', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'pipeline_stage_definition', 'pipelines')
+    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_id', 'pipeline_stage_definition', 
                               ['pipeline_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_stage_def_stage_id', 'pipelines_operations_pipeline_stage_definition', 
+    create_index_if_not_exists('idx_pipeline_stage_def_stage_id', 'pipeline_stage_definition', 
                               ['stage_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_stage_def_display_order', 'pipelines_operations_pipeline_stage_definition', 
+    create_index_if_not_exists('idx_pipeline_stage_def_display_order', 'pipeline_stage_definition', 
                               ['display_order'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_order', 'pipelines_operations_pipeline_stage_definition', 
+    create_index_if_not_exists('idx_pipeline_stage_def_pipeline_order', 'pipeline_stage_definition', 
                               ['pipeline_id', 'display_order'], 'pipelines')
     
     # Pipeline recurring run indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'pipelines_operations_pipeline_recurring_run', 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_pipeline_id', 'pipelines_operations_pipeline_recurring_run', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'pipeline_recurring_run', 'pipelines')
+    create_index_if_not_exists('idx_pipeline_recurring_pipeline_id', 'pipeline_recurring_run', 
                               ['pipeline_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_status', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_status', 'pipeline_recurring_run', 
                               ['status'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_schedule_type', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_schedule_type', 'pipeline_recurring_run', 
                               ['schedule_type'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_last_run', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_last_run', 'pipeline_recurring_run', 
                               ['last_run_time'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_start_date', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_start_date', 'pipeline_recurring_run', 
                               ['start_date'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_end_date', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_end_date', 'pipeline_recurring_run', 
                               ['end_date'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_recurring_run_owner', 'pipelines_operations_pipeline_recurring_run', 
+    create_index_if_not_exists('idx_pipeline_recurring_run_owner', 'pipeline_recurring_run', 
                               ['run_owner'], 'pipelines')
     
     # Pipeline run indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'pipelines_operations_pipeline_run', 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_pipeline_id', 'pipelines_operations_pipeline_run', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'pipeline_run', 'pipelines')
+    create_index_if_not_exists('idx_pipeline_run_pipeline_id', 'pipeline_run', 
                               ['pipeline_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_recurring_run_id', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_recurring_run_id', 'pipeline_run', 
                               ['recurring_run_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_status', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_status', 'pipeline_run', 
                               ['status'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_started_at', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_started_at', 'pipeline_run', 
                               ['started_at'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_completed_at', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_completed_at', 'pipeline_run', 
                               ['completed_at'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_owner', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_owner', 'pipeline_run', 
                               ['run_owner'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_status_started', 'pipelines_operations_pipeline_run', 
+    create_index_if_not_exists('idx_pipeline_run_status_started', 'pipeline_run', 
                               ['status', 'started_at'], 'pipelines')
     
     # Pipeline run detail indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'pipelines_operations_pipeline_run_detail', 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_run_id', 'pipelines_operations_pipeline_run_detail', 
+    create_indexes_for_unique_constraints(list_uq_idx, 'pipeline_run_detail', 'pipelines')
+    create_index_if_not_exists('idx_pipeline_run_detail_run_id', 'pipeline_run_detail', 
                               ['run_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_stage_id', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_id', 'pipeline_run_detail', 
                               ['pipeline_stage_id'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_stage_status', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_status', 'pipeline_run_detail', 
                               ['stage_status'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_stage_order', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_stage_order', 'pipeline_run_detail', 
                               ['stage_order'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_started_at', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_started_at', 'pipeline_run_detail', 
                               ['started_at'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_completed_at', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_completed_at', 'pipeline_run_detail', 
                               ['completed_at'], 'pipelines')
-    create_index_if_not_exists('idx_pipeline_run_detail_run_order', 'pipelines_operations_pipeline_run_detail', 
+    create_index_if_not_exists('idx_pipeline_run_detail_run_order', 'pipeline_run_detail', 
                               ['run_id', 'stage_order'], 'pipelines')
 
     # --------------------------------------------

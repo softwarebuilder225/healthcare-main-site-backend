@@ -6,6 +6,7 @@ from fastapi import Depends
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
+from common.utils.config_settings import get_settings
 
 from common.utils.site_filter_processor import SiteFilterProcessor
 
@@ -65,6 +66,7 @@ class SiteResponse(BaseModel):
     country                 : Optional[str] = None
     latitude                : Optional[float] = None
     longitude               : Optional[float] = None
+    primary_photo_url       : Optional[str] = None
     recruiting_trials_count : Optional[int] = None
     unique_sponsors_count   : Optional[int] = None
     unique_conditions_count : Optional[int] = None
@@ -75,6 +77,8 @@ class SiteResponse(BaseModel):
 
 async def handler(form: SiteListForm, db: DBSession):
     try:
+        settings = get_settings()
+        
         # Create filter processor instance
         filter_processor = SiteFilterProcessor(db)
         
@@ -125,6 +129,10 @@ async def handler(form: SiteListForm, db: DBSession):
                 "country"    : site.country,
                 "latitude"   : float(site.latitude) if site.latitude else None,
                 "longitude"                 : float(site.longitude) if site.longitude else None,
+                "primary_photo_url"         : (
+                    settings.s3_key_to_datastore_url(site.primary_photo_url) 
+                    if site.primary_photo_url else None
+                ),
                 "recruiting_trials_count"   : site.recruiting_trials_count,
                 "unique_sponsors_count"     : site.unique_sponsors_count,
                 "unique_conditions_count"   : site.unique_conditions_count,

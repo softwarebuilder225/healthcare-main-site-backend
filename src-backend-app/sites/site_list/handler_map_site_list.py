@@ -92,6 +92,8 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             properties["s"] = site.state
         if getattr(site, 'zip', None):
             properties["z"] = site.zip
+        if getattr(site, 'primary_photo_url', None):
+            properties["m"] = site.primary_photo_url
         
         # Add stats compactly
         stats = [
@@ -153,6 +155,8 @@ async def _generate_geojson(z: int, x: int, y: int, sites):
             properties["s"] = site.state
         if getattr(site, 'zip', None):
             properties["z"] = site.zip
+        if getattr(site, 'primary_photo_url', None):
+            properties["m"] = site.primary_photo_url
         
         # Add stats compactly (same as MVT)
         stats = [
