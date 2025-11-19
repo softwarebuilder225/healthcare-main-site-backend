@@ -83,6 +83,10 @@ from manage.ie.dashboard.handler_ie_details             import handler as handle
 from manage.ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
 from manage.ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
 
+from manage.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
+from manage.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, IESplitGenerateRequestForm
+from manage.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
+
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -1852,7 +1856,7 @@ async def get_ie_source_details(
 )
 async def update_ie_source_organizations(
     db: DBSession,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,
     form: UpdateOrganizationsForm,
     trial_id: str = Path(..., description="Trial identifier (NCT ID)"),
     version_id: int = Path(..., description="Version ID of the IESource"),
@@ -2116,3 +2120,46 @@ async def delete_ie_source(
     )
     
     return await handler_criteria_delete(form, db)
+
+
+@manage_router.get('/ie/{trial_id}/{version_id}/split/details', description="Retrieve the split details for the given criteria")
+async def get_ie_split_details(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+):
+    form = KitsaAdminIESplitDetailForm(
+        user_id = user_context['user_id'],
+        trial_id = trial_id,
+        version_id = version_id,
+    )
+    return await handler_ie_split_details(form, db)
+
+
+@manage_router.post('/ie/{trial_id}/{version_id}/split/generate', description="Generate the split for the given criteria")
+async def generate_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: IESplitGenerateRequestForm,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+    form.version_id = version_id
+
+    return await handler_ie_split_generate(form, db)
+
+
+@manage_router.patch('/ie/{trial_id}/split/edit', description="Edit the IE split")
+async def edit_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: CriteriaSplitEditForm,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+
+    return await handler_ie_split_update(form, db)
