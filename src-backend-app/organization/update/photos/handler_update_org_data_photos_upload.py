@@ -203,11 +203,11 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         existing_s3_objects_to_delete = []
 
         # Get all S3 objects for this organization's profile using config settings
-        org_profile_prefix = get_org_profile_prefix(organization.profile_id)
+        org_profile_prefix = get_org_profile_prefix(organization.org_uq_id)
         all_org_objects = list_profile_objects(org_profile_prefix)
 
         logger.info(f"Organization profile prefix: {org_profile_prefix}")
-        logger.info(f"Found {len(all_org_objects)} total S3 objects for organization {organization.profile_id}")
+        logger.info(f"Found {len(all_org_objects)} total S3 objects for organization {organization.org_uq_id}")
         if all_org_objects:
             logger.info(f"Sample S3 objects: {all_org_objects[:3]}")
         
@@ -283,10 +283,10 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                 
                 # Generate CloudFront path with photo_id  
                 # Store with public/ prefix for org photos (they are public)
-                cloudfront_path = f"public/org_profile/{organization.profile_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp"
+                cloudfront_path = f"public/org_profile/{organization.org_uq_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp"
                 
                 # Generate S3 key for upload (already has public/ prefix)
-                s3_key = settings.get_public_s3_key(f"org_profile/{organization.profile_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp")
+                s3_key = settings.get_public_s3_key(f"org_profile/{organization.org_uq_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp")
 
                 logger.debug(f"CloudFront path: {cloudfront_path}")
                 logger.debug(f"S3 key for upload: {s3_key}")
@@ -298,7 +298,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                         prev_photo_id = prev_photo["photo_id"]
                         prev_upload_key = prev_photo["upload_key"]
                         # Use config settings for cleanup prefix
-                        cleanup_org_prefix = get_org_profile_prefix(organization.profile_id)
+                        cleanup_org_prefix = get_org_profile_prefix(organization.org_uq_id)
                         prev_prefix = f"{cleanup_org_prefix}{prev_photo_id}/{prev_upload_key}/"
                         prev_objects = list_profile_objects(prev_prefix)
                         if prev_objects:
@@ -347,7 +347,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         
         await db.commit()
 
-        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for organization {organization.profile_id}")
+        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for organization {organization.org_uq_id}")
 
         # Delete old photo records and S3 objects only after successful database commit
         if existing_photos_to_replace:
@@ -376,7 +376,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
             message=f"Successfully uploaded {len(uploaded_photos)} photos",
             data={
                 "organization_id": organization.id,
-                "profile_id": organization.profile_id,
+                "org_uq_id": organization.org_uq_id,
                 "uploaded_photos": uploaded_photos,
                 "total_uploaded": len(uploaded_photos),
                 "primary_photo_id": primary_photo_id

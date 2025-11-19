@@ -79,7 +79,7 @@ async def handler(request: OrgPhotoDeleteRequest, db: DBSession):
         deleted_photo_id = photo.id
         
         # Find all S3 objects for this photo slot (media_order)
-        org_profile_prefix = get_org_profile_prefix(organization.profile_id)
+        org_profile_prefix = get_org_profile_prefix(organization.org_uq_id)
         all_org_objects = list_profile_objects(org_profile_prefix)
         
         # Filter objects for this specific media_order (photo slot)
@@ -169,7 +169,7 @@ async def handler(request: OrgPhotoDeleteRequest, db: DBSession):
             message="Organization photo deleted successfully",
             data={
                 "org_id": org_id,
-                "profile_id": organization.profile_id,
+                "org_uq_id": organization.org_uq_id,
                 "photo_id": photo_id,
                 "media_order": media_order,
                 "was_primary": was_primary,
@@ -236,7 +236,7 @@ async def delete_all_org_photos_handler(request: OrgPhotosDeleteAllRequest, db: 
             )
         
         # Get all S3 objects for this organization
-        org_prefix = get_org_profile_prefix(organization.profile_id)
+        org_prefix = get_org_profile_prefix(organization.org_uq_id)
         all_objects = list_profile_objects(org_prefix)
         
         # Delete all photo records from database
@@ -268,7 +268,7 @@ async def delete_all_org_photos_handler(request: OrgPhotosDeleteAllRequest, db: 
             message="All organization photos deleted successfully",
             data={
                 "org_id": org_id,
-                "profile_id": organization.profile_id,
+                "org_uq_id": organization.org_uq_id,
                 "deleted_photos_count": len(photos),
                 "database_deleted": True,
                 "s3_objects_found": len(all_objects),
