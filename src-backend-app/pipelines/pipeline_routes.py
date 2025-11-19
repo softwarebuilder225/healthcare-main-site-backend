@@ -9,20 +9,20 @@ from common.auth.dependencies import CurrentUserContext
 #--------------------------
 # Pipeline Defition handlers
 #--------------------------
-from pipelines.definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list
+from pipelines.definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list, ListPipelineDefinitionsRequest
 from pipelines.definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
-from pipelines.definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get
+from pipelines.definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get, GetPipelineDefinitionRequest
 from pipelines.definitions.handler_pipeline_definition_update  import (
     handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm,
     update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
 )
-from pipelines.definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete
+from pipelines.definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete, DeletePipelineDefinitionRequest
 from pipelines.definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
-from pipelines.runs.handler_runs_list                          import handler_pipeline_run_list
+from pipelines.runs.handler_runs_list                          import handler_pipeline_run_list, ListPipelineRunsRequest
 from pipelines.runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
 from pipelines.recurring_runs.handler_recurring_run_create     import handler as handler_recurring_run_create, CreateRecurringRunForm
 from pipelines.recurring_runs.handler_recurring_run_update     import handler as handler_recurring_run_update, UpdateRecurringRunForm
-from pipelines.recurring_runs.handler_recurring_run_delete     import handler as handler_recurring_run_delete
+from pipelines.recurring_runs.handler_recurring_run_delete     import handler as handler_recurring_run_delete, DeleteRecurringRunForm
 
 pipelines_router = APIRouter(tags=["Site Curation"])
 
@@ -49,7 +49,12 @@ async def list_pipeline_definitions(
     GET /pipelines/definitions/?keyword=ctgov&page=0&limit=20
     ```
     """
-    return await handler_pipeline_definition_list(db, keyword=keyword, page=page, limit=limit)
+    request = ListPipelineDefinitionsRequest(
+        keyword=keyword,
+        page=page,
+        limit=limit
+    )
+    return await handler_pipeline_definition_list(request, db)
 
 
 @pipelines_router.post("/definitions", summary="Create a new Pipeline definition")
@@ -98,7 +103,8 @@ async def get_pipeline_definition(
     GET /pipelines/definitions/ctgov
     ```
     """
-    return await handler_pipeline_definition_get(db, pipeline_id=pipeline_id)
+    request = GetPipelineDefinitionRequest(pipeline_id=pipeline_id)
+    return await handler_pipeline_definition_get(request, db)
 
 
 @pipelines_router.put("/definitions/{pipeline_id}", summary="Update an existing Pipeline definition")
@@ -188,7 +194,11 @@ async def delete_pipeline_definition(
     # Extract user ID from context
     user_id = user_context["user_id"]
     
-    return await handler_pipeline_definition_delete(pipeline_id, db, user_id=user_id)
+    request = DeletePipelineDefinitionRequest(
+        pipeline_id=pipeline_id,
+        user_id=user_id
+    )
+    return await handler_pipeline_definition_delete(request, db)
 
 @pipelines_router.post("/recurring-run/create/{pipeline_id}", summary="Create a new recurring run for a Pipeline definition")
 async def create_recurring_run(
@@ -216,8 +226,15 @@ async def create_recurring_run(
     ```
     """
     # Extract user ID from context
+    user_id = user_context["user_id"]
+    
+    # Set pipeline_id and user_id in form
     form.pipeline_id = pipeline_id
-    form.user_id = user_context["user_id"]
+    form.user_id = user_id
+    
+    # Set pipeline_id and user_id in form
+    form.pipeline_id = pipeline_id
+    form.user_id = user_id
     
     return await handler_recurring_run_create(form, db)
 
@@ -247,7 +264,7 @@ async def update_recurring_run(
     }
     ```
     """
-    # Extract user ID from context
+    # Extract user ID from context and set form fields
     form.user_id = user_context["user_id"]
     form.pipeline_id = pipeline_id
     form.recurring_run_id = recurring_run_id
@@ -273,25 +290,35 @@ async def delete_recurring_run(
     DELETE /pipelines/recurring-run/delete/ctgov/1
     ```
     """
-    return await handler_recurring_run_delete(pipeline_id, recurring_run_id, db)
+    # Extract user ID from context
+    user_id = user_context["user_id"]
+    
+    # Create form with path parameters
+    form = DeleteRecurringRunForm(
+        pipeline_id=pipeline_id,
+        recurring_run_id=recurring_run_id,
+        user_id=user_id
+    )
+    
+    return await handler_recurring_run_delete(form, db)
 
-@pipelines_router.put("/definitions/{pipeline_id}/run", summary="Update an existing Pipeline parameters")
+@pipelines_router.put("/definitions/{pipeline_id}/run", summary="Run a Pipeline definition")
 async def run_pipeline(
     db: DBSession,
     form: PipelineStartForm,
     user_context: CurrentUserContext,
-    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline parameters to update"),
+    pipeline_id: str = Path(..., description="The unique identifier of the Pipeline to run"),
 ):
     """
-    Update an existing Pipeline parameters.
+    Run a Pipeline definition.
     
-    - **pipeline_id**: The unique identifier of the Pipeline parameters to update
-    - **form**: The form data for updating the Pipeline parameters
+    - **pipeline_id**: The unique identifier of the Pipeline to run
+    - **form**: The form data for running the Pipeline
     - **user_context**: The authenticated user context
     - **db**: Database session dependency
     Example request:
     ```
-    PUT /pipelines/definitions/ctgov/start
+    PUT /pipelines/definitions/ctgov/run
     {
         'stages': [1,2],
         'parameters': [
@@ -313,25 +340,30 @@ async def run_pipeline(
     return await handler_run_pipeline(pipeline_id, form, db, user_id=user_id)
 
 @pipelines_router.get("/runs", summary="List the Pipeline runs")
-async def list_pipeline_definitions(
+async def list_pipeline_runs(
     db: DBSession,
     keyword: Optional[str] = Query(None, description="Keyword to filter pipeline runs by ID or name"),
-    page: int = Query(0, ge=0, description="Page number for pagination (0-indexed)"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit: int = Query(20, ge=1, le=100, description="Number of results per page (default is 20)"),
 ):
     """
     Filter Pipeline runs based on keyword, page, and limit.
     
     - **keyword**: The keyword to filter pipeline runs by ID or name
-    - **page**: The page number for pagination (0-indexed)
+    - **page**: The page number for pagination (0-based indexing)
     - **limit**: The number of results per page (default is 20)
     - **db**: Database session dependency
     Example request:
     ```
-    GET /pipelines/runs/?keyword=ctgov&page=0&limit=20
+    GET /pipelines/runs/?keyword=modmed&page=0&limit=20
     ```
     """
-    return await handler_pipeline_run_list(db, keyword=keyword, page=page, limit=limit)
+    request = ListPipelineRunsRequest(
+        keyword=keyword,
+        page=page,
+        limit=limit
+    )
+    return await handler_pipeline_run_list(request, db)
 
 
 @pipelines_router.put(
@@ -351,7 +383,7 @@ async def list_pipeline_definitions(
     """
 )
 async def rerun_pipeline(
-    payload: PipelineRerunForm,
+    form: PipelineRerunForm,
     db: DBSession,
     user_context: CurrentUserContext,
     run_id: int = Path(..., description="ID of the pipeline run to rerun"),
@@ -361,10 +393,9 @@ async def rerun_pipeline(
     
     Args:
         run_id: ID of the pipeline run to rerun (same record will be updated)
-        payload: Rerun configuration including stages, resources, and parameters
+        form: Rerun configuration including stages, resources, and parameters
         db: Database session
         user_context: The authenticated user context
-        current_user: Current authenticated user
         
     Returns:
         StandardResponse with updated run details and task information
@@ -374,12 +405,8 @@ async def rerun_pipeline(
         400: If invalid stages or parameters provided
         500: If database or ECS task creation fails
     """
-    # Extract user ID from context
-    user_id = user_context["user_id"]
+    # Extract user ID from context and set in form
+    form.user_id = user_context["user_id"]
+    form.run_id = run_id
     
-    return await handler_rerun_pipeline(
-        run_id=run_id,
-        payload=payload,
-        db=db,
-        user_id=user_id
-    )
+    return await handler_rerun_pipeline(form=form, db=db)
