@@ -16,6 +16,7 @@ from organization.detail.handler_org_detail_qa              import handler as ha
 from organization.detail.handler_org_detail_team_members    import handler as handler_org_detail_team_members, OrgMembersDetailForm
 from organization.detail.handler_org_simplified_detail      import handler as handler_org_simplified_detail, OrgSimplifiedDetailRequest
 from organization.detail.handler_org_profile_id             import handler as handler_org_profile_id, OrgProfileIdRequest
+from organization.detail.handler_org_sites_list             import handler as handler_org_sites_list, OrgSitesListRequest
 
 # Import USER management handlers
 from organization.users.handler_get_user            import handler as get_user_handler, GetUserForm
@@ -141,6 +142,46 @@ async def get_org_profile_id(
     """
     request = OrgProfileIdRequest(org_id=org_id)
     return await handler_org_profile_id(request, db)
+
+
+@org_router.get("/detail/sites", summary="Get Paginated List of Organization Sites")
+async def org_sites_list(
+    db: DBSession,
+    profile_id: str = Query(..., description="Profile ID of the Organization"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
+    sort_by: str = Query("name", description="Field to sort by"),
+    sort_dir: str = Query("asc", description="Sort direction (asc or desc)")
+):
+    """
+    Get a paginated list of all sites that the organization can manage.
+    
+    This endpoint returns simplified site card information for display including:
+    - Basic site information (profile_id, kitsa_id, verification status, etc.)
+    - Locations
+    - Media/photos
+    - Key trial statistics (recruiting count, total trials, sponsors, conditions)
+    - Organization-specific tags and notes
+    
+    **Pagination:**
+    - **page**: Page number (0-based indexing)
+    - **limit**: Number of sites per page (1-100)
+    
+    **Sorting:**
+    - **sort_by**: Field to sort by (name, profile_completion, etc.)
+    - **sort_dir**: Sort direction (asc or desc)
+    
+    **Returns:**
+    Paginated list of sites with card display details
+    """
+    request = OrgSitesListRequest(
+        profile_id=profile_id,
+        page=page,
+        limit=limit,
+        sort_by=sort_by,
+        sort_dir=sort_dir
+    )
+    return await handler_org_sites_list(request, db)
 
 
 # -----------------------------------------
