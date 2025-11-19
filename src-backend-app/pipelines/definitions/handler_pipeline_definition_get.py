@@ -2,15 +2,28 @@ import logging
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from sqlalchemy import select, func, or_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter, KitsaStageParameterAssociation
+    PipelineDefinition, PipelineStageDefinition, PipelineParameter, PipelineStageParameterAssociation
 )
 
 logger = logging.getLogger(__name__)
+
+
+class GetPipelineDefinitionRequest(BaseModel):
+    """Request model for getting a specific pipeline definition"""
+    pipeline_id: str = Field(..., description="The unique identifier of the pipeline definition")
+    
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "pipeline_id": "ctgov"
+            }
+        }
+    }
 
 
 class PipelineDefinitionResponse(BaseModel):
@@ -26,59 +39,75 @@ class PipelineDefinitionResponse(BaseModel):
     parameters: List[dict]
 
 
-async def handler(
-    db: DBSession,
-    pipeline_id: str
-) -> StandardResponse:
-    """List curation master records with filtering"""
+async def handler(request: GetPipelineDefinitionRequest, db: DBSession) -> StandardResponse:
+    """Retrieve a specific pipeline definition by ID"""
     try:
-        # Retrieve a specific pipeline definition by ID
-        query = select(KitsaOperationsPipelineDefinition).options(
-            selectinload(KitsaOperationsPipelineDefinition.stage_definitions)
-            .selectinload(KitsaOperationsPipelineStageDefinition.parameters)
-            .selectinload(KitsaStageParameterAssociation.parameter),
-            selectinload(KitsaOperationsPipelineDefinition.parameters)
-        ).where(
-            KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id
+        # First, get the pipeline definition
+        pipeline_query = select(PipelineDefinition).where(
+            PipelineDefinition.pipeline_id == request.pipeline_id
         )
-
-        result = await db.execute(query)
-        pipeline_definition = result.scalar_one_or_none()
+        pipeline_result = await db.execute(pipeline_query)
+        pipeline_definition = pipeline_result.scalar_one_or_none()
 
         if pipeline_definition is None:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Pipeline Definition with ID '{pipeline_id}' not found",
+                message=f"Pipeline Definition with ID '{request.pipeline_id}' not found",
                 data=None
             )
         
+        # Get all stages for this pipeline
+        stages_query = select(PipelineStageDefinition).where(
+            PipelineStageDefinition.pipeline_id == request.pipeline_id
+        ).order_by(PipelineStageDefinition.display_order)
+        
+        stages_result = await db.execute(stages_query)
+        stages = stages_result.scalars().all()
+        
+        # Build stage map for later use
         stage_map = {
             stage.id: {
                 "id": stage.id, 
                 "stage_id": stage.stage_id,
                 "stage_name": stage.stage_name
             } 
-            for stage in pipeline_definition.stage_definitions
+            for stage in stages
         }
+        
+        # Get all parameters for this pipeline with their stage associations
+        # Using explicit LEFT JOIN to get parameters and their stage associations
+        params_query = (
+            select(
+                PipelineParameter,
+                PipelineStageParameterAssociation.stage_id
+            )
+            .outerjoin(
+                PipelineStageParameterAssociation,
+                PipelineParameter.id == PipelineStageParameterAssociation.parameter_id
+            )
+            .where(PipelineParameter.pipeline_id == request.pipeline_id)
+        )
+        
+        params_result = await db.execute(params_query)
+        params_rows = params_result.all()
         
         # Build parameter to stages mapping
         param_to_stages = {}
         
-        for stage in pipeline_definition.stage_definitions:
-            for param_assoc in stage.parameters:  # This is KitsaStageParameterAssociation
-                param = param_assoc.parameter  # This is KitsaPipelineParameter
-                if param.id not in param_to_stages:
-                    param_to_stages[param.id] = {
-                        "id": param.id,
-                        "name": param.name,
-                        "param_type": param.param_type.value,
-                        "default": param.default,
-                        "choices": param.choices,
-                        "description": param.description,
-                        "stages": []
-                    }
-                # Add stage info to this parameter
-                param_to_stages[param.id]["stages"].append(stage_map[stage.id])
+        for param, stage_id in params_rows:
+            if param.id not in param_to_stages:
+                param_to_stages[param.id] = {
+                    "id": param.id,
+                    "name": param.name,
+                    "param_type": param.param_type.value,
+                    "default": param.default,
+                    "choices": param.choices,
+                    "description": param.description,
+                    "stages": []
+                }
+            # Add stage info to this parameter if it has a stage association
+            if stage_id and stage_id in stage_map:
+                param_to_stages[param.id]["stages"].append(stage_map[stage_id])
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -101,7 +130,7 @@ async def handler(
                     'details': stage.details,
                     'tags': stage.tags,
                     'notes': stage.notes,
-                } for stage in pipeline_definition.stage_definitions],
+                } for stage in stages],
                 parameters=list(param_to_stages.values())
             )
         )
@@ -113,3 +142,14 @@ async def handler(
             message=f"Error retrieving Pipeline Definitions: {str(e)}",
             data=None
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    request = GetPipelineDefinitionRequest(
+        pipeline_id="ctgov_clone"
+    )
+    
+    result = test_handler(handler, request, stage='dev')
+    print(result)

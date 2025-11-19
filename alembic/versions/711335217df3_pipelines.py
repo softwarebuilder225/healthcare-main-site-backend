@@ -222,7 +222,7 @@ def upgrade() -> None:
 
     # 6. Pipeline Parameter Table
     create_table_safely(
-        'pipelines_pipeline_parameter',
+        'pipeline_parameter',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('pipeline_id', sa.String(), nullable=False),
@@ -241,14 +241,14 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['pipeline_id'], ['pipelines.pipeline_definition.pipeline_id'], ondelete='CASCADE'),
             # NOTE: we don't need this because we can define the same parameter for different stages
-            # sa.UniqueConstraint('pipeline_id', 'name', name='uq_pipelines_pipeline_parameter'),
+            # sa.UniqueConstraint('pipeline_id', 'name', name='uq_pipeline_parameter'),
         ],
         schema='pipelines'
     )
 
     # 7. Stage Parameter Association Table
     create_table_safely(
-        'pipelines_stage_parameter_association',
+        'pipeline_stage_parameter_association',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('stage_id', sa.BigInteger(), nullable=False),
@@ -262,7 +262,7 @@ def upgrade() -> None:
         [
             sa.PrimaryKeyConstraint('id'),
             sa.ForeignKeyConstraint(['stage_id'], ['pipelines.pipeline_stage_definition.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['parameter_id'], ['pipelines.pipelines_pipeline_parameter.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['parameter_id'], ['pipelines.pipeline_parameter.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('stage_id', 'parameter_id', name='uq_stage_parameter'),
         ],
         schema='pipelines'
@@ -271,8 +271,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_table('pipelines_stage_parameter_association', schema='pipelines')
-    op.drop_table('pipelines_pipeline_parameter', schema='pipelines')
+    op.drop_table('pipeline_stage_parameter_association', schema='pipelines')
+    op.drop_table('pipeline_parameter', schema='pipelines')
     op.drop_table('pipeline_run_detail', schema='pipelines')
     op.drop_table('pipeline_run', schema='pipelines')
     op.drop_table('pipeline_stage_definition', schema='pipelines')

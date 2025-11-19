@@ -1,24 +1,95 @@
 import logging
+from datetime import datetime
+from typing import List, Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select, func
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition,
-    KitsaOperationsPipelineRecurringRun,
-    RecurringRunStatus
+    PipelineDefinition,
+    PipelineRecurringRun,
+    RecurringRunStatus,
+    RecurringScheduleType
 )
 from common.utils.utils_scheduler   import eventbridge_helper
 from common.utils.utils_ecs         import ECSFargateHelper
-
-from pipelines.forms import CreateRecurringRunForm, RecurringScheduleType, validate_schedule_expression
+from common.utils.utils_pipeline    import validate_schedule_expression
 
 
 logger = logging.getLogger(__name__)
+
+
+class CreateRecurringRunForm(BaseModel):
+    """Form for creating a new recurring pipeline run"""
+    
+    recurring_run_name  : str                   = Field(..., min_length=2, max_length=255, description="Human-readable name for this recurring run")
+    schedule_type       : RecurringScheduleType = Field(..., description="Type of schedule: interval, cron, daily, weekly, monthly")
+    schedule_expression : str                   = Field(..., description="Schedule expression in appropriate format for the schedule type")
+    schedule_config     : Optional[dict]        = Field(default_factory=dict, description="Additional schedule configuration (timezone, etc.)")
+    enabled             : bool                  = Field(default=True, description="Whether the schedule should be enabled upon creation")
+    start_date          : Optional[datetime]    = Field(default=None, description="When to start executing this schedule (optional)")
+    end_date            : Optional[datetime]    = Field(default=None, description="When to stop executing this schedule (optional)")
+    team_info           : Optional[List[int]]   = Field(default_factory=list, description="List of user IDs in the team")
+    max_failures        : Optional[int]         = Field(default=None, ge=1, description="Maximum consecutive failures before auto-disabling the schedule")
+    notify_on_failure   : bool                  = Field(default=True, description="Whether to send notifications when runs fail")
+    notification_config : Optional[dict]        = Field(default_factory=dict, description="Notification configuration (email, Slack, etc.)")
+    tags                : Optional[List[str]]   = Field(default_factory=list, description="Tags for organizing recurring runs")
+    notes               : Optional[str]         = Field(default=None, description="Optional notes about this recurring run")
+
+    pipeline_id         : Optional[str]         = Field(None, description="ID of the Pipeline")
+    user_id             : Optional[int]         = Field(None, description="ID of the user creating this recurring run")
+
+    @field_validator('end_date')
+    @classmethod
+    def validate_end_date(cls, v, info):
+        """Ensure end_date is after start_date if both are provided"""
+        if v and info.data.get('start_date') and v <= info.data['start_date']:
+            raise ValueError('end_date must be after start_date')
+        return v
+    
+    model_config = {
+        "use_enum_values": False,
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "recurring_run_name": "Daily AACT Refresh",
+                    "schedule_type": "daily",
+                    "schedule_expression": "02:00",
+                    "enabled": True,
+                    "notify_on_failure": True,
+                    "max_failures": 3,
+                    "tags": ["production", "aact"],
+                    "notes": "Runs daily at 2 AM UTC"
+                },
+                {
+                    "recurring_run_name": "Weekly Data Sync",
+                    "schedule_type": "weekly",
+                    "schedule_expression": "MON,WED,FRI:14:30",
+                    "enabled": True,
+                    "start_date": "2025-10-01T00:00:00Z",
+                    "end_date": "2025-12-31T23:59:59Z",
+                    "tags": ["weekly", "sync"]
+                },
+                {
+                    "recurring_run_name": "Every 30 Minutes",
+                    "schedule_type": "interval",
+                    "schedule_expression": "30 minutes",
+                    "enabled": True,
+                },
+                {
+                    "recurring_run_name": "Custom Cron Schedule",
+                    "schedule_type": "cron",
+                    "schedule_expression": "0 */6 * * ? *",
+                    "enabled": True,
+                    "notes": "Runs every 6 hours"
+                }
+            ]
+        }
+    }
 
 
 async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardResponse:
@@ -36,10 +107,8 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
         # 1. Verify pipeline exists
         logger.debug(f"Verifying pipeline exists: {form.pipeline_id}")
         pipeline_result = await db.execute(
-            select(KitsaOperationsPipelineDefinition).options(
-                selectinload(KitsaOperationsPipelineDefinition.recurring_runs)
-            )
-            .where(KitsaOperationsPipelineDefinition.pipeline_id == form.pipeline_id)
+            select(PipelineDefinition)
+            .where(PipelineDefinition.pipeline_id == form.pipeline_id)
         )
         pipeline = pipeline_result.scalar_one_or_none()
         
@@ -49,7 +118,14 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
                 detail=f"Pipeline '{form.pipeline_id}' not found"
             )
         
-        if pipeline.recurring_runs:
+        # Check if pipeline already has recurring runs
+        existing_runs_result = await db.execute(
+            select(func.count(PipelineRecurringRun.id))
+            .where(PipelineRecurringRun.pipeline_id == form.pipeline_id)
+        )
+        existing_runs_count = existing_runs_result.scalar()
+        
+        if existing_runs_count > 0:
             logger.warning(f"Pipeline '{form.pipeline_id}' already has recurring runs.")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -87,7 +163,7 @@ async def handler(form: CreateRecurringRunForm, db: DBSession) -> StandardRespon
         
         # 3. Create recurring run record in database
         logger.debug("Creating recurring run database record")
-        recurring_run = KitsaOperationsPipelineRecurringRun(
+        recurring_run = PipelineRecurringRun(
             pipeline_id=form.pipeline_id,
             recurring_run_name=form.recurring_run_name,
             schedule_type=form.schedule_type,

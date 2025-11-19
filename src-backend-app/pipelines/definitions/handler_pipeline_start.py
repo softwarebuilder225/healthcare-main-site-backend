@@ -1,19 +1,21 @@
 import logging
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime, timezone
 from collections import defaultdict
 from fastapi import HTTPException, status
-from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.future import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, 
-    KitsaPipelineParameter, 
-    KitsaOperationsPipelineRun,
-    KitsaOperationsPipelineRunDetail,
+    PipelineDefinition, 
+    PipelineStageDefinition,
+    PipelineParameter, 
+    PipelineStageParameterAssociation,
+    PipelineRun,
+    PipelineRunDetail,
     PipelineRunStatus,
     PipelineStageStatus
 )
@@ -21,10 +23,23 @@ from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
 from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
 
-from pipelines.forms import PipelineStartForm
+from common.models.pipeline_models import ParameterValueForm, ResourceConfig
 
 
 logger = logging.getLogger(__name__)
+
+
+class PipelineStartForm(BaseModel):
+    stages: List[int]
+    parameters: List[ParameterValueForm]
+    resource_config: ResourceConfig
+
+
+class StartPipelineRequest(BaseModel):
+    """Request wrapper for starting a pipeline"""
+    pipeline_id: str = Field(..., description="The unique identifier of the pipeline to start")
+    payload: PipelineStartForm = Field(..., description="The pipeline start configuration")
+    user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
 
 
 async def handler_run_pipeline(
@@ -39,12 +54,8 @@ async def handler_run_pipeline(
     try:
         # Step 1: Fetch and validate pipeline definition exists
         pipeline_result = await db.execute(
-            select(KitsaOperationsPipelineDefinition)
-            .options(
-                selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
-                selectinload(KitsaOperationsPipelineDefinition.parameters)
-            )
-            .where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_id)
+            select(PipelineDefinition)
+            .where(PipelineDefinition.pipeline_id == pipeline_id)
         )
         pipeline_definition = pipeline_result.scalar_one_or_none()
 
@@ -54,8 +65,15 @@ async def handler_run_pipeline(
                 detail=f'Pipeline with id {pipeline_id} not found'
             )
 
+        # Fetch stages separately
+        stages_result = await db.execute(
+            select(PipelineStageDefinition)
+            .where(PipelineStageDefinition.pipeline_id == pipeline_id)
+        )
+        stage_definitions = stages_result.scalars().all()
+
         # Step 2: Validate stages belong to the pipeline
-        valid_stage_ids = {stage.id: stage.stage_id for stage in pipeline_definition.stage_definitions}
+        valid_stage_ids = {stage.id: stage.stage_id for stage in stage_definitions}
         if payload.stages:
             invalid_stages = set(payload.stages) - set(valid_stage_ids.keys())
             if invalid_stages:
@@ -67,8 +85,15 @@ async def handler_run_pipeline(
             # If no stages specified, use all stages
             payload.stages = list(valid_stage_ids.keys())
 
+        # Fetch parameters separately
+        params_result = await db.execute(
+            select(PipelineParameter)
+            .where(PipelineParameter.pipeline_id == pipeline_id)
+        )
+        pipeline_parameters = params_result.scalars().all()
+
         # Step 3: Validate parameters belong to the pipeline
-        valid_parameter_names = {param.id: param.name for param in pipeline_definition.parameters}
+        valid_parameter_names = {param.id: param.name for param in pipeline_parameters}
 
         invalid_parameters = set([item.parameter_id for item in payload.parameters]) - set(valid_parameter_names.keys())
         if invalid_parameters:
@@ -88,13 +113,27 @@ async def handler_run_pipeline(
         current_time = datetime.now(timezone.utc)
 
         # NOTE: generate the payload
-        parameters_result = await db.execute(
-            select(KitsaPipelineParameter)
-            .options(selectinload(KitsaPipelineParameter.associations))
-            .where(KitsaPipelineParameter.pipeline_id == pipeline_id)
+        # Fetch parameter associations using JOIN
+        assoc_result = await db.execute(
+            select(
+                PipelineParameter,
+                PipelineStageParameterAssociation.stage_id
+            )
+            .outerjoin(
+                PipelineStageParameterAssociation,
+                PipelineParameter.id == PipelineStageParameterAssociation.parameter_id
+            )
+            .where(PipelineParameter.pipeline_id == pipeline_id)
         )
-        parameters = parameters_result.scalars().all()
-        parameters_dict: Dict[int, Tuple[str, List[int]]] = {param.id: (param.name, [item.stage_id for item in param.associations]) for param in parameters}
+        
+        # Build parameters dict with their stage associations
+        parameters_dict: Dict[int, Tuple[str, List[int]]] = {}
+        for param, stage_id in assoc_result.all():
+            if param.id not in parameters_dict:
+                parameters_dict[param.id] = (param.name, [])
+            if stage_id is not None:
+                parameters_dict[param.id][1].append(stage_id)
+        
         task_payload = defaultdict(dict)
         for parameter in payload.parameters:
             param_name, param_stages = parameters_dict[parameter.parameter_id]
@@ -107,7 +146,7 @@ async def handler_run_pipeline(
             else:
                 task_payload['common'][param_name] = parameter.parameter_value
 
-        pipeline_run = KitsaOperationsPipelineRun(
+        pipeline_run = PipelineRun(
             pipeline_id=pipeline_definition.pipeline_id,
             pipeline_name=pipeline_definition.pipeline_name,
             status=PipelineRunStatus.INITIATED,
@@ -135,9 +174,9 @@ async def handler_run_pipeline(
         await db.flush()  # Get the run ID
 
         # Step 5: Create pipeline run detail records for selected stages
-        stage_details: List[KitsaOperationsPipelineRunDetail] = []
+        stage_details: List[PipelineRunDetail] = []
         selected_stages = [
-            stage for stage in pipeline_definition.stage_definitions 
+            stage for stage in stage_definitions 
             if stage.id in payload.stages
         ]
 
@@ -150,7 +189,7 @@ async def handler_run_pipeline(
             stage_run_config.update(task_payload.get('common', {}))
             stage_run_config.update(task_payload[stage.stage_id])
 
-            run_detail = KitsaOperationsPipelineRunDetail(
+            run_detail = PipelineRunDetail(
                 run_id=pipeline_run.id,
                 pipeline_stage_id=stage.id,
                 pipeline_stage_key=stage.stage_id,
@@ -308,3 +347,40 @@ async def handler_run_pipeline(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred while creating pipeline run"
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    from common.models.pipeline_models import ParameterValueForm, ResourceConfig
+    
+    # Test starting a pipeline run
+    pipeline_id = "test-pipeline-123"
+    
+    request = PipelineStartForm(
+        stages=[1, 2],  # Stage IDs to run
+        parameters=[
+            ParameterValueForm(
+                parameter_id=1,
+                parameter_value="test_value"
+            )
+        ],
+        resource_config=ResourceConfig(
+            cpu=2048,
+            memory=4096
+        )
+    )
+    
+    import asyncio
+    from common.utils.utils_test import get_db_session
+    
+    async def test_start():
+        db = await get_db_session(stage='dev')
+        result = await handler_run_pipeline(
+            pipeline_id=pipeline_id,
+            payload=request,
+            db=db,
+            user_id=5
+        )
+        print(result)
+    
+    asyncio.run(test_start())

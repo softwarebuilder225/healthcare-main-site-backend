@@ -1,93 +1,138 @@
 import logging
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Dict, Optional, List
 from sqlalchemy import select, func, or_
-from sqlalchemy.orm import selectinload, joinedload
+from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, KitsaStageParameterAssociation,
-    KitsaOperationsPipelineStageDefinition, KitsaPipelineParameter,
-    KitsaOperationsPipelineRun, KitsaOperationsPipelineRunDetail
+    PipelineDefinition, PipelineStageParameterAssociation,
+    PipelineStageDefinition, PipelineParameter,
+    PipelineRun, PipelineRunDetail
 )
 
 logger = logging.getLogger(__name__)
 
 
+class ListPipelineRunsRequest(BaseModel):
+    """Request model for listing pipeline runs"""
+    keyword: Optional[str] = Field(default=None, description="Keyword to filter pipeline runs by ID or name")
+    page: int = Field(default=0, ge=0, description="Page number (0-based indexing)")
+    limit: int = Field(default=20, ge=1, le=100, description="Number of results per page")
+
+
 async def handler_pipeline_run_list(
+    request: ListPipelineRunsRequest,
     db: DBSession,
-    keyword: Optional[str] = None,
-    page: int = 1,
-    limit: int = 20,
 ) -> StandardResponse:
     """List pipeline runs with filtering and include stages and parameters"""
 
-    # Build the main query for pipeline runs with eager loading
-    query = select(KitsaOperationsPipelineRun).options(
-        selectinload(KitsaOperationsPipelineRun.run_details)
-    )
+    # Build the main query for pipeline runs
+    query = select(PipelineRun)
 
     # Handle keyword filtering with proper joins
-    if keyword:
+    if request.keyword:
         # Create a subquery that joins with run_details for keyword filtering
-        subquery = select(KitsaOperationsPipelineRun.id).distinct()
+        subquery = select(PipelineRun.id).distinct()
         
         # Join with run_details for stage-level filtering
-        subquery = subquery.outerjoin(KitsaOperationsPipelineRunDetail)
+        subquery = subquery.outerjoin(PipelineRunDetail)
         
         # Apply keyword filters
         subquery = subquery.where(or_(
-            KitsaOperationsPipelineRun.pipeline_id.ilike(f"%{keyword}%"),
-            KitsaOperationsPipelineRun.pipeline_name.ilike(f"%{keyword}%"),
-            KitsaOperationsPipelineRunDetail.pipeline_stage_key.ilike(f"%{keyword}%"),
-            KitsaOperationsPipelineRunDetail.pipeline_stage_name.ilike(f"%{keyword}%"),
+            PipelineRun.pipeline_id.ilike(f"%{request.keyword}%"),
+            PipelineRun.pipeline_name.ilike(f"%{request.keyword}%"),
+            PipelineRunDetail.pipeline_stage_key.ilike(f"%{request.keyword}%"),
+            PipelineRunDetail.pipeline_stage_name.ilike(f"%{request.keyword}%"),
         ))
         
         # Filter main query using the subquery
-        query = query.where(KitsaOperationsPipelineRun.id.in_(subquery))
+        query = query.where(PipelineRun.id.in_(subquery))
 
     # Get total count
     count_query = select(func.count()).select_from(query.subquery())
     total = await db.scalar(count_query)
 
     # Apply ordering and pagination
-    query = query.order_by(KitsaOperationsPipelineRun.started_at.desc())
-    query = query.offset((max(page, 1) - 1) * limit).limit(limit)
+    query = query.order_by(PipelineRun.started_at.desc())
+    query = query.offset((max(request.page, 0)) * request.limit).limit(request.limit)
 
     # Execute the query
     result = await db.execute(query)
     pipeline_runs = result.scalars().all()
 
-    # Get unique pipeline_ids to fetch parameter definitions
+    # Get unique pipeline_ids to fetch parameter definitions and run details
     pipeline_ids = list(set(run.pipeline_id for run in pipeline_runs))
+    run_ids = [run.id for run in pipeline_runs]
+    
+    # Fetch run details for all runs in batch
+    run_details_result = await db.execute(
+        select(PipelineRunDetail)
+        .where(PipelineRunDetail.run_id.in_(run_ids))
+        .order_by(PipelineRunDetail.stage_order)
+    )
+    all_run_details = run_details_result.scalars().all()
+    
+    # Group run details by run_id
+    run_details_map = {}
+    for detail in all_run_details:
+        if detail.run_id not in run_details_map:
+            run_details_map[detail.run_id] = []
+        run_details_map[detail.run_id].append(detail)
     
     # Fetch pipeline definitions with parameters for all runs
     pipeline_defs_result = await db.execute(
-        select(KitsaOperationsPipelineDefinition)
-        .options(
-            selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
-            selectinload(KitsaOperationsPipelineDefinition.parameters)
-            .selectinload(KitsaPipelineParameter.associations)
-            .selectinload(KitsaStageParameterAssociation.stage)
-        )
-        .where(KitsaOperationsPipelineDefinition.pipeline_id.in_(pipeline_ids))
+        select(PipelineDefinition)
+        .where(PipelineDefinition.pipeline_id.in_(pipeline_ids))
     )
     pipeline_definitions = {
         pd.pipeline_id: pd for pd in pipeline_defs_result.scalars().all()
     }
+    
+    # Fetch stage definitions for all pipelines
+    stage_defs_result = await db.execute(
+        select(PipelineStageDefinition)
+        .where(PipelineStageDefinition.pipeline_id.in_(pipeline_ids))
+    )
+    all_stage_defs = stage_defs_result.scalars().all()
+    
+    # Group stages by pipeline_id
+    stages_map = {}
+    for stage in all_stage_defs:
+        if stage.pipeline_id not in stages_map:
+            stages_map[stage.pipeline_id] = []
+        stages_map[stage.pipeline_id].append(stage)
+    
+    # Fetch parameters with associations for all pipelines
+    params_result = await db.execute(
+        select(PipelineParameter)
+        .options(joinedload(PipelineParameter.associations).joinedload(PipelineStageParameterAssociation.stage))
+        .where(PipelineParameter.pipeline_id.in_(pipeline_ids))
+    )
+    all_params = params_result.unique().scalars().all()
+    
+    # Group parameters by pipeline_id
+    params_map = {}
+    for param in all_params:
+        if param.pipeline_id not in params_map:
+            params_map[param.pipeline_id] = []
+        params_map[param.pipeline_id].append(param)
 
     parameter_dict: Dict[str, List[dict]] = {}
 
-    for pipeline_id, pipeline_data in pipeline_definitions.items():
+    for pipeline_id in pipeline_ids:
+        pipeline_stages = stages_map.get(pipeline_id, [])
+        pipeline_params = params_map.get(pipeline_id, [])
+        
         stage_map = {
             stage.id: {
                 "id": stage.id, 
                 "stage_id": stage.stage_id,
                 "stage_name": stage.stage_name
             } 
-            for stage in pipeline_data.stage_definitions
+            for stage in pipeline_stages
         }
 
         parameter_dict[pipeline_id] = [
@@ -97,15 +142,16 @@ async def handler_pipeline_run_list(
                 'param_type': item.param_type.value,
                 'choices': item.choices,
                 'default': item.default, # TODO: need to replaced with value from run_config
-                'stages': [stage_map[assoc.stage_id] for assoc in item.associations]
-            } for item in pipeline_data.parameters]
+                'stages': [stage_map[assoc.stage_id] for assoc in item.associations if assoc.stage_id in stage_map]
+            } for item in pipeline_params]
 
     # Build the response
     runs_data = []
     for run in pipeline_runs:
         # Build stages data from run_details
         stages_data = []
-        for detail in sorted(run.run_details, key=lambda x: x.stage_order):
+        run_details_list = run_details_map.get(run.id, [])
+        for detail in run_details_list:
             stages_data.append({
                 "id": detail.id,
                 "pipeline_stage_id": detail.pipeline_stage_id,
@@ -157,6 +203,19 @@ async def handler_pipeline_run_list(
         message="Pipeline runs retrieved successfully",
         data={
             "pipeline_runs": runs_data,
-            "pagination": get_pagination_dict(total_count=total, page=page, limit=limit)
+            "pagination": get_pagination_dict(total_count=total, page=request.page, limit=request.limit)
         }
     )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    # Test listing pipeline runs with keyword filter
+    request = ListPipelineRunsRequest(
+        page=0,
+        limit=10
+    )
+    
+    result = test_handler(handler_pipeline_run_list, request, stage='dev')
+    print(result)

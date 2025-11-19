@@ -1,81 +1,135 @@
 import logging
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 from datetime import datetime, timezone
 from collections import defaultdict
 from fastapi import HTTPException, status
-from sqlalchemy.orm import selectinload
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.future import select
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition, 
-    KitsaPipelineParameter, 
-    KitsaOperationsPipelineRun,
-    KitsaOperationsPipelineRunDetail,
+    PipelineDefinition,
+    PipelineStageDefinition,
+    PipelineParameter,
+    PipelineStageParameterAssociation,
+    PipelineRun,
+    PipelineRunDetail,
     PipelineRunStatus,
     PipelineStageStatus
 )
 from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
 
-from pipelines.forms import PipelineRerunForm
+from common.models.pipeline_models import ParameterValueForm, ResourceConfig
 
 logger = logging.getLogger(__name__)
 
 
+class PipelineRerunForm(BaseModel):
+    """Form for rerunning an existing pipeline run with custom parameters"""
+    
+    run_id          : Optional[int]             = Field(default=None, description="ID of the pipeline run to rerun")
+    user_id         : Optional[int]             = Field(default=None, description="ID of the user initiating the rerun")
+    
+    stages          : Optional[List[int]]       = Field(default=None, description="List of stage keys to run. If None, runs all original stages")
+    resource_config : ResourceConfig            = Field(description="Resource configuration for the rerun")
+    parameters      : List[ParameterValueForm]  = Field(default_factory=list, description="Updated parameter values for the rerun")
+
+    notify_on_failure   : Optional[bool]        = Field(default=None, description="Override notification on failure setting")
+    notify_on_success   : Optional[bool]        = Field(default=None, description="Override notification on success setting")
+
+    tags            : Optional[List[str]]       = Field(default=None, description="Additional tags for the rerun")
+    notes           : Optional[str]             = Field(default=None, description="Notes for the rerun")
+    
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "stages": [1, 2],
+                "resource_config": {
+                    "cpu": "512",
+                    "memory": "1024"
+                },
+                "parameters": [
+                    {
+                        "parameter_id": 1,
+                        "parameter_value": "updated_value"
+                    }
+                ],
+                "notify_on_failure": True,
+                "notes": "Rerun with updated parameters"
+            }
+        }
+    }
+
+
 async def handler_rerun_pipeline(
-    run_id: int,
-    payload: PipelineRerunForm,
+    form: PipelineRerunForm,
     db: DBSession,
-    user_id: Optional[int] = None
-):
+) -> StandardResponse:
     ecs_helper = ECSFargateHelper()
 
     try:
-        # Step 1: Fetch and validate existing pipeline run with details
+        # Step 1: Fetch and validate existing pipeline run
         pipeline_run_result = await db.execute(
-            select(KitsaOperationsPipelineRun)
-            .options(selectinload(KitsaOperationsPipelineRun.run_details))
-            .where(KitsaOperationsPipelineRun.id == run_id)
+            select(PipelineRun)
+            .where(PipelineRun.id == form.run_id)
         )
         pipeline_run = pipeline_run_result.scalar_one_or_none()
 
         if not pipeline_run:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f'Pipeline run with id {run_id} not found'
+                detail=f'Pipeline run with id {form.run_id} not found'
             )
+        
+        # Fetch run details separately
+        run_details_result = await db.execute(
+            select(PipelineRunDetail)
+            .where(PipelineRunDetail.pipeline_run_id == form.run_id)
+        )
+        run_details = run_details_result.scalars().all()
+        pipeline_run.run_details = run_details
 
         # Step 2: Fetch the pipeline definition
         pipeline_result = await db.execute(
-            select(KitsaOperationsPipelineDefinition)
-            .options(
-                selectinload(KitsaOperationsPipelineDefinition.stage_definitions),
-                selectinload(KitsaOperationsPipelineDefinition.parameters)
-            )
-            .where(KitsaOperationsPipelineDefinition.pipeline_id == pipeline_run.pipeline_id)
+            select(PipelineDefinition)
+            .where(PipelineDefinition.pipeline_id == pipeline_run.pipeline_id)
         )
         pipeline_definition = pipeline_result.scalar_one_or_none()
 
         if not pipeline_definition:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f'Pipeline definition for run {run_id} not found'
+                detail=f'Pipeline definition for run {form.run_id} not found'
             )
+        
+        # Fetch stage definitions separately
+        stage_defs_result = await db.execute(
+            select(PipelineStageDefinition)
+            .where(PipelineStageDefinition.pipeline_id == pipeline_run.pipeline_id)
+        )
+        pipeline_definition.stage_definitions = stage_defs_result.scalars().all()
+        
+        # Fetch parameters separately
+        params_result = await db.execute(
+            select(PipelineParameter)
+            .where(PipelineParameter.pipeline_id == pipeline_run.pipeline_id)
+        )
+        pipeline_definition.parameters = params_result.scalars().all()
 
         # Step 3: Validate stages belong to the pipeline
         valid_stage_ids = {stage.id: stage.stage_id for stage in pipeline_definition.stage_definitions}
         existing_stage_details = {detail.pipeline_stage_id: detail for detail in pipeline_run.run_details}
         
-        if payload.stages:
-            invalid_stages = set(payload.stages) - set(valid_stage_ids.keys())
+        if form.stages:
+            invalid_stages = set(form.stages) - set(valid_stage_ids.keys())
             if invalid_stages:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f'Invalid stages for pipeline {pipeline_run.pipeline_id}: {list(invalid_stages)}'
                 )
-            selected_stage_ids = payload.stages
+            selected_stage_ids = form.stages
         else:
             # If no stages specified, use all existing stages from the original run
             selected_stage_ids = list(existing_stage_details.keys())
@@ -87,8 +141,8 @@ async def handler_rerun_pipeline(
         existing_payload = pipeline_run.run_config.get('payload', {})
         
         # Validate new parameters
-        if payload.parameters:
-            provided_parameter_ids = set([item.parameter_id for item in payload.parameters])
+        if form.parameters:
+            provided_parameter_ids = set([item.parameter_id for item in form.parameters])
             invalid_parameters = provided_parameter_ids - set(valid_parameter_names.keys())
             if invalid_parameters:
                 raise HTTPException(
@@ -98,11 +152,29 @@ async def handler_rerun_pipeline(
 
         # Build updated parameter configuration
         parameters_result = await db.execute(
-            select(KitsaPipelineParameter)
-            .options(selectinload(KitsaPipelineParameter.associations))
-            .where(KitsaPipelineParameter.pipeline_id == pipeline_run.pipeline_id)
+            select(PipelineParameter)
+            .where(PipelineParameter.pipeline_id == pipeline_run.pipeline_id)
         )
         parameters = parameters_result.scalars().all()
+        
+        # Fetch associations separately
+        associations_result = await db.execute(
+            select(PipelineStageParameterAssociation)
+            .where(PipelineStageParameterAssociation.parameter_id.in_([p.id for p in parameters]))
+        )
+        all_associations = associations_result.scalars().all()
+        
+        # Map associations to parameters
+        associations_map = {}
+        for assoc in all_associations:
+            if assoc.parameter_id not in associations_map:
+                associations_map[assoc.parameter_id] = []
+            associations_map[assoc.parameter_id].append(assoc)
+        
+        # Attach associations to parameters
+        for param in parameters:
+            param.associations = associations_map.get(param.id, [])
+        
         parameters_dict: Dict[int, Tuple[str, List[int]]] = {
             param.id: (param.name, [item.stage_id for item in param.associations]) 
             for param in parameters
@@ -114,7 +186,7 @@ async def handler_rerun_pipeline(
             run_config[stage_key] = stage_params.copy()
 
         # Apply parameter updates
-        for parameter in payload.parameters:
+        for parameter in form.parameters:
             param_name, param_stages = parameters_dict[parameter.parameter_id]
 
             if param_stages:
@@ -143,32 +215,32 @@ async def handler_rerun_pipeline(
         pipeline_run.completed_at = None
         pipeline_run.error_details = None
         pipeline_run.run_count += 1
-        pipeline_run.updated_by = user_id
+        pipeline_run.updated_by = form.user_id
         
         # Update run configuration
         pipeline_run.run_config.update({
             'resource_config': {
-                'cpu': payload.resource_config.cpu,
-                'memory': payload.resource_config.memory
+                'cpu': form.resource_config.cpu,
+                'memory': form.resource_config.memory
             },
             'payload': dict(run_config),
             'selected_stages': [valid_stage_ids[stage_id] for stage_id in selected_stage_ids],
             'last_rerun_at': current_time.isoformat(),
-            'rerun_by': user_id
+            'rerun_by': form.user_id
         })
 
         # Update notification and metadata settings if provided
-        if payload.notify_on_failure is not None:
-            pipeline_run.notify_on_failure = payload.notify_on_failure
-        if payload.notify_on_success is not None:
-            pipeline_run.notify_on_success = payload.notify_on_success
-        if payload.tags:
+        if form.notify_on_failure is not None:
+            pipeline_run.notify_on_failure = form.notify_on_failure
+        if form.notify_on_success is not None:
+            pipeline_run.notify_on_success = form.notify_on_success
+        if form.tags:
             # Merge new tags with existing ones, avoiding duplicates
             existing_tags = set(pipeline_run.tags or [])
-            new_tags = set(payload.tags)
+            new_tags = set(form.tags)
             pipeline_run.tags = list(existing_tags.union(new_tags))
-        if payload.notes:
-            pipeline_run.notes = f"{pipeline_run.notes or ''}\n[Rerun #{pipeline_run.run_count}] {payload.notes}".strip()
+        if form.notes:
+            pipeline_run.notes = f"{pipeline_run.notes or ''}\n[Rerun #{pipeline_run.run_count}] {form.notes}".strip()
 
         # Step 6: Update existing pipeline run detail records for selected stages
         selected_stages = [
@@ -186,7 +258,7 @@ async def handler_rerun_pipeline(
             stage_detail.stage_status = PipelineStageStatus.SKIPPED
             stage_detail.started_at = None
             stage_detail.completed_at = None
-            stage_detail.updated_by = user_id
+            stage_detail.updated_by = form.user_id
 
         # Update selected stages for execution
         for order, stage in enumerate(selected_stages, 1):
@@ -199,7 +271,7 @@ async def handler_rerun_pipeline(
                 existing_detail.started_at = None
                 existing_detail.completed_at = None
                 existing_detail.run_count += 1
-                existing_detail.updated_by = user_id
+                existing_detail.updated_by = form.user_id
                 
                 # Merge stage run config with updated parameters
                 stage.stage_run_config.update(run_config.get('common', {}))
@@ -211,7 +283,7 @@ async def handler_rerun_pipeline(
                 stage_run_config.update(run_config.get('common', {}))
                 stage_run_config.update(run_config[stage.stage_id])
 
-                new_detail = KitsaOperationsPipelineRunDetail(
+                new_detail = PipelineRunDetail(
                     run_id=pipeline_run.id,
                     pipeline_stage_id=stage.id,
                     pipeline_stage_key=stage.stage_id,
@@ -222,8 +294,8 @@ async def handler_rerun_pipeline(
                     details=stage.details.copy(),
                     run_count=1,
                     notes=stage.notes,
-                    created_by=user_id,
-                    updated_by=user_id
+                    created_by=form.user_id,
+                    updated_by=form.user_id
                 )
 
                 stage_details_to_run.append(new_detail)
@@ -269,8 +341,8 @@ async def handler_rerun_pipeline(
                     fargate_request = FargateTaskRequest(
                         cluster_name=cluster_info.name,
                         pipeline_id=pipeline_run.pipeline_id,
-                        cpu=payload.resource_config.cpu,
-                        memory=payload.resource_config.memory,
+                        cpu=form.resource_config.cpu,
+                        memory=form.resource_config.memory,
                         stages=[stage.pipeline_stage_key for stage in stage_details_to_run],
                         run_id=pipeline_run.id,
                         task_definition_info=task_definition_info,
@@ -328,7 +400,7 @@ async def handler_rerun_pipeline(
         logger.info(
             f"Pipeline rerun processed successfully: run_id={pipeline_run.id}, "
             f"pipeline_id={pipeline_run.pipeline_id}, attempt={pipeline_run.run_count}, "
-            f"stages={len(stage_details_to_run)}, status={pipeline_run.status.value}, user_id={user_id}"
+            f"stages={len(stage_details_to_run)}, status={pipeline_run.status.value}, user_id={form.user_id}"
         )
 
         return StandardResponse(
@@ -357,10 +429,10 @@ async def handler_rerun_pipeline(
                     "attempt_number": pipeline_run.run_count,
                     "previous_attempts": len(pipeline_run.run_summary.get('rerun_history', [])),
                     "resource_config": {
-                        "cpu": payload.resource_config.cpu,
-                        "memory": payload.resource_config.memory
+                        "cpu": form.resource_config.cpu,
+                        "memory": form.resource_config.memory
                     },
-                    "updated_parameters_count": len(payload.parameters),
+                    "updated_parameters_count": len(form.parameters),
                     "selected_stages_count": len(selected_stage_ids),
                     "total_available_stages": len(valid_stage_ids)
                 },
@@ -385,3 +457,30 @@ async def handler_rerun_pipeline(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred while processing pipeline rerun"
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+    
+    # Test rerunning a pipeline with updated parameters
+    test_request = PipelineRerunForm(
+        run_id=1,
+        user_id=47,
+        stages=[1, 2],  # Run only stages 1 and 2
+        resource_config=ResourceConfig(
+            cpu="1024",
+            memory="2048"
+        ),
+        parameters=[
+            ParameterValueForm(
+                parameter_id=1,
+                parameter_value="updated_test_value"
+            )
+        ],
+        notify_on_failure=True,
+        tags=["rerun-test"],
+        notes="Test rerun from handler"
+    )
+
+    result = test_handler(handler_rerun_pipeline, test_request, stage='dev')
+    print(result)

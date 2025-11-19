@@ -1,24 +1,66 @@
 import logging
+from datetime import datetime
+from typing import List, Optional
 
 from fastapi import HTTPException, status
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import (
-    KitsaOperationsPipelineDefinition,
-    KitsaOperationsPipelineRecurringRun,
-    RecurringRunStatus
+    PipelineDefinition,
+    PipelineRecurringRun,
+    RecurringRunStatus,
+    RecurringScheduleType
 )
 from common.utils.utils_scheduler   import eventbridge_helper
 from common.utils.utils_ecs         import ECSFargateHelper
-
-from pipelines.forms import UpdateRecurringRunForm, RecurringScheduleType, validate_schedule_expression
+from common.utils.utils_pipeline    import validate_schedule_expression
 
 
 logger = logging.getLogger(__name__)
+
+
+class UpdateRecurringRunForm(BaseModel):
+    """Form for updating an existing recurring run"""
+    pipeline_id         : Optional[str]         = Field(None, description="ID of the Pipeline")
+    recurring_run_id    : Optional[str]         = Field(None, description="ID of the Recurring run")
+    user_id             : Optional[int]         = Field(None, description="ID of the user creating this recurring run")
+
+    recurring_run_name  : Optional[str] = Field(default=None, min_length=2, max_length=255, description="Updated name for this recurring run")
+    schedule_type       : Optional[RecurringScheduleType] = Field(default=None, description="Updated schedule type")
+    schedule_expression : Optional[str] = Field(default=None, description="Updated schedule expression")
+    schedule_config     : Optional[dict] = Field(default=None, description="Updated schedule configuration")
+    status              : Optional[RecurringRunStatus] = Field(default=None, description="Updated status (active, paused, disabled)")
+    start_date          : Optional[datetime] = Field(default=None, description="Updated start date")
+    end_date            : Optional[datetime] = Field(default=None, description="Updated end date")
+    max_failures        : Optional[int] = Field(default=None, ge=1, description="Updated max failures threshold")
+    notify_on_failure   : Optional[bool] = Field(default=None, description="Updated notification preference")
+    notification_config : Optional[dict] = Field(default=None, description="Updated notification configuration")
+    tags                : Optional[List[str]] = Field(default=None, description="Updated tags")
+    notes               : Optional[str] = Field(default=None, description="Updated notes")
+
+    model_config = {
+        "use_enum_values": False,
+        "json_schema_extra": {
+            "examples": [
+                {
+                    "recurring_run_name": "Updated Daily Refresh",
+                    "schedule_expression": "03:00",
+                    "tags": ["production", "aact", "updated"]
+                },
+                {
+                    "status": "paused",
+                    "notes": "Temporarily paused for maintenance"
+                },
+                {
+                    "max_failures": 5
+                }
+            ]
+        }
+    }
 
 
 async def handler(
@@ -38,12 +80,10 @@ async def handler(
     try:
         # 1. Get existing recurring run
         result = await db.execute(
-            select(KitsaOperationsPipelineRecurringRun).options(
-                selectinload(KitsaOperationsPipelineRecurringRun.pipeline)
-            )
-            .where(KitsaOperationsPipelineRecurringRun.id == form.recurring_run_id)
+            select(PipelineRecurringRun)
+            .where(PipelineRecurringRun.id == form.recurring_run_id)
         )
-        recurring_run: KitsaOperationsPipelineRecurringRun = result.scalar_one_or_none()
+        recurring_run: PipelineRecurringRun = result.scalar_one_or_none()
         
         if not recurring_run:
             raise HTTPException(
@@ -51,9 +91,22 @@ async def handler(
                 detail=f"Recurring run {form.recurring_run_id} not found"
             )
         
+        # Fetch pipeline separately
+        pipeline_result = await db.execute(
+            select(PipelineDefinition)
+            .where(PipelineDefinition.pipeline_id == recurring_run.pipeline_id)
+        )
+        pipeline = pipeline_result.scalar_one_or_none()
+        
+        if not pipeline:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Pipeline {recurring_run.pipeline_id} not found"
+            )
+        
         # TODO: Add permission check
 
-        parameter_store_path = recurring_run.pipeline.ecs_params
+        parameter_store_path = pipeline.ecs_params
         ecs_helper = ECSFargateHelper()
             
         if not parameter_store_path:
@@ -240,3 +293,22 @@ async def handler(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An error occurred while updating recurring run"
         )
+
+
+if __name__ == "__main__":
+    from common.utils.utils_test import test_handler
+
+    # Test updating a recurring run
+    request = UpdateRecurringRunForm(
+        pipeline_id="modmed-patshcema-loader",
+        recurring_run_id=1,
+        user_id=47,
+        recurring_run_name="Updated Test Recurring Run",
+        schedule_expression="30 minutes",
+        status=RecurringRunStatus.ACTIVE,
+        tags=["updated", "test"],
+        notes="Updated via test handler"
+    )
+
+    result = test_handler(handler, request, stage='dev')
+    print(result)
