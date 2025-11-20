@@ -1,10 +1,14 @@
 import re
 import json
 from typing import Dict, Optional, List
-from prompt_split_source_criteria            import get_prompt
+
 from common.utils.utils_litellm              import LiteLLMClient
 
+from manage.ie.split.generate.prompt_split_source_criteria            import get_prompt
+
+
 MODEL_NAME    = "claude-3-7-sonnet-20250219"
+
 
 def extract_json_string(response_text):
     cleaned_text = re.sub(r'<analysis_workbench>.*?</analysis_workbench>', '', response_text, flags=re.DOTALL)
@@ -28,7 +32,7 @@ def split_source_criteria(variable_name: str, api_key: str,
     try:
 
         prompt              = get_prompt(criteria_text)
-        llm                 = LiteLLMClient(variable_name, MODEL_NAME, api_key, temperature=0, max_tokens=4000)
+        llm                 = LiteLLMClient(variable_name, MODEL_NAME, api_key, temperature=0, max_tokens=8000)
         claude_response     = llm.generate_response(prompt)
         json_string, error  = extract_json_string(claude_response)
 
