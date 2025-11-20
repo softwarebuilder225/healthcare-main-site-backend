@@ -274,20 +274,21 @@ async def upload_organization_photos(
     return await handler_upload_org_photo(photo_data, db)
 
 
-@manage_org_router.get("/photos", summary="List organization photos")
+@manage_org_router.get("/photos/{profile_id}", summary="List organization photos")
 async def list_organization_photos(
-    user_context: CurrentUserContext,
+    profile_id: str,
     db: DBSession
 ):
     """
-    List all photos for the active organization.
+    List all photos for an organization by profile_id.
+    
+    **Parameters:**
+    - **profile_id**: Organization profile_id (URL slug)
     
     **Returns:**
     List of all organization photos with URLs and metadata
     """
-    active_org_id = user_context["active_org_id"]
-    
-    list_request = OrgPhotosListRequest(org_id=active_org_id)
+    list_request = OrgPhotosListRequest(profile_id=profile_id)
     return await handler_list_org_photos(list_request, db)
 
 

@@ -20,7 +20,7 @@ settings = get_settings()
 
 class OrgPhotosListRequest(BaseModel):
     """Organization photos list request model"""
-    org_id: int = Field(..., description="Organization ID")
+    profile_id: str = Field(..., description="Organization profile_id (URL slug)")
 
 
 class OrgPhotoInfo(BaseModel):
@@ -47,22 +47,24 @@ class OrgPhotosListResponse(BaseModel):
 
 async def handler(request: OrgPhotosListRequest, db: DBSession):
     """
-    List all photos for an organization
+    List all photos for an organization by profile_id
     """
     try:
-        org_id = request.org_id
+        profile_id = request.profile_id
         
-        # Validate organization exists
-        org_query = select(Organization).where(Organization.id == org_id)
+        # Validate organization exists by profile_id
+        org_query = select(Organization).where(Organization.profile_id == profile_id)
         org_result = await db.execute(org_query)
         organization = org_result.scalars().first()
         
         if not organization:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Organization with ID {org_id} not found",
-                data={"org_id": org_id, "error": "ORG_NOT_FOUND"}
+                message=f"Organization with profile_id '{profile_id}' not found",
+                data={"profile_id": profile_id, "error": "ORG_NOT_FOUND"}
             )
+        
+        org_id = organization.id
         
         # Build photos query
         photos_query = select(OrganizationMedia).where(
@@ -115,17 +117,19 @@ async def handler(request: OrgPhotosListRequest, db: DBSession):
         
     except SQLAlchemyError as dbe:
         logger.error(f"Database error listing organization photos: {str(dbe)}")
+        profile_id = request.profile_id if hasattr(request, 'profile_id') else 'unknown'
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message="Database error occurred while retrieving photos",
-            data={"org_id": org_id, "error": "DATABASE_ERROR", "details": str(dbe)}
+            data={"profile_id": profile_id, "error": "DATABASE_ERROR", "details": str(dbe)}
         )
     except Exception as e:
         logger.error(f"Unexpected error listing organization photos: {str(e)}")
+        profile_id = request.profile_id if hasattr(request, 'profile_id') else 'unknown'
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message="An error occurred retrieving organization photos",
-            data={"org_id": org_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
+            data={"profile_id": profile_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
         )
 
 
@@ -134,7 +138,7 @@ if __name__ == "__main__":
     
     # Test listing photos
     list_request = OrgPhotosListRequest(
-        org_id=7
+        profile_id="test-org-profile"
     )
     
     print("🧪 Testing Organization Photos List Handler")
