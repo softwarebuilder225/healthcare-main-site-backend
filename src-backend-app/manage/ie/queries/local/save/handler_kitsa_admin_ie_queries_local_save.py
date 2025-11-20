@@ -4,15 +4,16 @@ from sqlalchemy                                  import select
 from pydantic                                    import BaseModel, Field
 from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IEInterimLocalCode
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IEInterimLocalCode,MyPreScreening
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
+from common.utils.utils_smart_match              import get_ie_source_id
 
 logger = logging.getLogger(__name__)
 
 class IEInterimLocalCodeRequestForm(BaseModel):
     user_id: int                  = Field(..., description="User ID making the request - Added by system")
     org_id : int                  = Field(..., description="Organization ID ")
-    trial_id: int                 = Field(..., description="The NCT ID of the trial.")
+    trial_id: str                 = Field(..., description="The NCT ID of the trial.")
     query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
     query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
@@ -32,6 +33,7 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         
         org_id          = form.org_id
         trial_id        = form.trial_id
+        ie_id           = await get_ie_source_id(db, trial_id)
         query_title     = form.query_title
         query           = form.query
         query_display   = form.query_display
@@ -41,15 +43,24 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         
         if query is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
+        
+        mpc_id = await db.execute(select(MyPreScreening.id).where(
+                                    MyPreScreening.trial_id_ie_source==ie_id,
+                                    MyPreScreening.org_id==org_id))
+        mpc_id = mpc_id.scalars().first()
+        if not mpc_id:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="My Pre Screening entry not found for the given trial and organization."
+            )
 
-        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id))
+        item = await db.execute(select(IEInterimLocalCode).where(IEInterimLocalCode.trial_id==mpc_id))
         item = item.scalars().first()   
         if item:
             await db.delete(item)
             await db.commit()
-
         new_ie_interim_local_code = IEInterimLocalCode(org_id=org_id,
-                                                        trial_id=trial_id,
+                                                        trial_id=mpc_id,
                                                         query_title=query_title,
                                                         query=query,
                                                         query_display=query_display)
@@ -98,10 +109,16 @@ if __name__ == "__main__":
                 "value": "6.5"
             },
         ],
-        "operators": ["AND", "AND", "OR", "AND"],
-        "left_brackets": [1, 3],
-        "right_brackets": [2, 4]
+        "operators": [
+            "AND","AND", "OR", "AND"
+                       ],
+        "left_brackets": [
+            1, 3
+            ],
+        "right_brackets": [
+            2, 4
+            ]
     }
-    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id=10,org_id=1, query_title="Sample Query", query=sample_query)
+    form = IEInterimLocalCodeRequestForm(user_id=43,trial_id="NCT06028230",org_id=1, query_title="Sample Query for local", query=sample_query)
     result = test_handler(handler, form, stage = 'dev')
     print(result)

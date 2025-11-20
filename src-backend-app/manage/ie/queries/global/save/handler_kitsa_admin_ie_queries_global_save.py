@@ -6,12 +6,13 @@ from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode,IESource
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
+from common.utils.utils_smart_match              import get_ie_source_id
 
 logger = logging.getLogger(__name__)
 
 class IEInterimGlobalCodeRequestForm(BaseModel):
     user_id: int                  = Field(..., description="User ID making the request - Added by system")
-    trial_id: int                 = Field(..., description="The NCT ID of the trial.")
+    trial_id: str                 = Field(..., description="The NCT ID of the trial.")
     query : Dict[str,Any]         = Field(..., description="The IE Interim Global Code query.")
     query_title : str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display : Optional[str] = Field(None, description="The display version of the IE Interim Global Code query.")
@@ -30,6 +31,7 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
             )   
         
         trial_id        = form.trial_id
+        ie_id           = await get_ie_source_id(db, trial_id)
         query_title     = form.query_title
         query           = form.query
         query_display   = form.query_display
@@ -40,19 +42,18 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
         if query is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
 
-        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.trial_id==trial_id))
+        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.ie_source_id==ie_id))
         item = item.scalars().first()   
         if item:
             await db.delete(item)
             await db.commit()
-
-        new_ie_interim_global_code = IEInterimGlobalCode(trial_id=trial_id,
+        new_ie_interim_global_code = IEInterimGlobalCode(ie_source_id=ie_id,
                                                             query_title=query_title,
                                                             query=query,
                                                             query_display=query_display)
         db.add(new_ie_interim_global_code)
 
-        ie_source = await db.execute(select(IESource).filter(IESource.id==trial_id))
+        ie_source = await db.execute(select(IESource).filter(IESource.id==ie_id))
         ie_source = ie_source.scalars().first()
         if ie_source:
             ie_source.interim_yn = True
@@ -74,38 +75,44 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     sample_query = {
         "conditions": [
-            {
-                "table": "patschema.my_volunteers",
-                "column": "gender",
-                "comparator": "=",
-                "value": "male"
-            },
-            {"table": "patschema.my_volunteers_observation_vs",
-                "column": "vs_name",
-                "comparator": "LIKE",
-                "value": "weight"
-            },
-            {"table": "patschema.my_volunteers_observation_vs",
-                "column": "vs_result_value",
-                "comparator": ">",
-                "value": "200"
-            },
-            {"table": "patschema.my_volunteers_observation_vs",
-                "column": "vs_name",
-                "comparator": "LIKE",
-                "value": "hba1c"
-            },
-            {"table": "patschema.my_volunteers_observation_vs",
-                "column": "vs_result_value",
-                "comparator": ">",
-                "value": "6.5"
-            },
+            # {
+            #     "table": "patschema.my_volunteers",
+            #     "column": "gender",
+            #     "comparator": "=",
+            #     "value": "male"
+            # },
+            # {"table": "patschema.my_volunteers_observation_vs",
+            #     "column": "vs_name",
+            #     "comparator": "LIKE",
+            #     "value": "weight"
+            # },
+            # {"table": "patschema.my_volunteers_observation_vs",
+            #     "column": "vs_result_value",
+            #     "comparator": ">",
+            #     "value": "200"
+            # },
+            # {"table": "patschema.my_volunteers_observation_vs",
+            #     "column": "vs_name",
+            #     "comparator": "LIKE",
+            #     "value": "hba1c"
+            # },
+            # {"table": "patschema.my_volunteers_observation_vs",
+            #     "column": "vs_result_value",
+            #     "comparator": ">",
+            #     "value": "6.5"
+            # },
         ],
-        "operators": ["AND", "AND", "OR", "AND"],
-        "left_brackets": [1, 3],
-        "right_brackets": [2, 4]
+        "operators": [
+            # "AND", "AND", "OR", "AND"
+                      ],
+        "left_brackets": [
+            # 1, 3
+        ],
+        "right_brackets": [
+            # 2, 4
+        ]
     }
 
-    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=10, query_title="Sample Query", query=sample_query)
+    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id="NCT06028230", query_title="Sample Query", query=sample_query)
     result = test_handler(handler, form, stage = 'dev')
     print(result)
