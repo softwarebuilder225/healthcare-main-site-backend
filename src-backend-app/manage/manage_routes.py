@@ -76,11 +76,16 @@ from prescreening.dashboard.handler_prescreening_update   import handler as upda
 from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
 # Manage IE
-from manage.ie.dashboard.handler_ie_list               import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
-from manage.ie.dashboard.handler_ie_create             import handler as handler_criteria_create, CreateIESourceForm
-from manage.ie.dashboard.handler_ie_update             import handler as handler_criteria_update, UpdateIESourceForm
-from manage.ie.dashboard.handler_ie_details            import handler as handler_criteria_details, GetIESourceDetailsForm
-from manage.ie.dashboard.handler_ie_delete             import handler as handler_criteria_delete, DeleteIESourceForm
+from manage.ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
+from manage.ie.dashboard.handler_ie_create              import handler as handler_criteria_create, CreateIESourceForm
+from manage.ie.dashboard.handler_ie_update              import handler as handler_criteria_update, UpdateIESourceForm
+from manage.ie.dashboard.handler_ie_details             import handler as handler_criteria_details, GetIESourceDetailsForm
+from manage.ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
+from manage.ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
+
+from manage.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
+from manage.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, IESplitGenerateRequestForm
+from manage.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
 
 # Create router with prefix and tag
@@ -1845,6 +1850,175 @@ async def get_ie_source_details(
     return await handler_criteria_details(form, db)
 
 
+@manage_router.patch(
+    '/criteria/{trial_id}/{version_id}/org',
+    summary='Update organization assignments for an IESource'
+)
+async def update_ie_source_organizations(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    form: UpdateOrganizationsForm,
+    trial_id: str = Path(..., description="Trial identifier (NCT ID)"),
+    version_id: int = Path(..., description="Version ID of the IESource"),
+):
+    """
+    Update organization assignments for an IESource by syncing to the desired state.
+    
+    This endpoint compares the input org_ids with current assignments and automatically:
+    - **Adds** new organizations (creates MyPreScreening records)
+    - **Removes** unassigned organizations (archives or deletes based on permanently_delete flag)
+    - **Reactivates** archived organizations if they're in the input
+    - **Keeps** existing active assignments unchanged
+
+    **Path Parameters:**
+    - **trial_id**: Trial identifier (e.g., NCT05966480)
+    - **version_id**: Version ID of the IESource
+    
+    **Request Body:**
+    ```json
+    {
+        "org_ids": [881, 882, 883],
+        "permanently_delete": false
+    }
+    ```
+    
+    **Parameters:**
+    - **org_ids**: List of organization IDs that should be assigned (can be empty to remove all)
+    - **permanently_delete**: Boolean flag for handling removed organizations
+      - `false` (default): Archive prescreenings for orgs not in the list (can be reactivated later)
+      - `true`: Permanently delete prescreenings for orgs not in the list (cannot be recovered)
+    
+    **Process Flow:**
+    1. Get current organization assignments for this IESource
+    2. Compare with input org_ids to determine:
+       - Organizations to add (in input but not in current)
+       - Organizations to remove (in current but not in input)
+       - Organizations to keep (in both)
+    3. Execute changes:
+       - Create MyPreScreening + PreScreeningTrialInfo for new organizations
+       - Copy IESplit records from existing prescreenings
+       - Reactivate archived prescreenings if they're in the input
+       - Archive or delete removed organizations based on flag
+    
+    **Examples:**
+    
+    **Example 1: Initial Assignment**
+    ```
+    Current: []
+    Input: [881, 882, 883]
+    Result: Creates 3 new prescreenings
+    ```
+    
+    **Example 2: Adding Organizations**
+    ```
+    Current: [881, 882]
+    Input: [881, 882, 883, 884]
+    Result: Keeps 881, 882 unchanged; Creates 883, 884
+    ```
+    
+    **Example 3: Removing Organizations (Archive)**
+    ```
+    Current: [881, 882, 883]
+    Input: [881, 882]
+    permanently_delete: false
+    Result: Keeps 881, 882 unchanged; Archives 883
+    ```
+    
+    **Example 4: Removing Organizations (Permanent)**
+    ```
+    Current: [881, 882, 883]
+    Input: [881]
+    permanently_delete: true
+    Result: Keeps 881 unchanged; Permanently deletes 882, 883
+    ```
+    
+    **Example 5: Reactivating Archived**
+    ```
+    Current: [881 (active), 882 (archived)]
+    Input: [881, 882]
+    Result: Keeps 881 unchanged; Reactivates 882 to DRAFT
+    ```
+    
+    **Example 6: Remove All**
+    ```
+    Current: [881, 882, 883]
+    Input: []
+    permanently_delete: false
+    Result: Archives all 3 organizations
+    ```
+    
+    **Returns:**
+    - Details of all changes made
+    - Summary statistics
+    
+    **Example Response:**
+    ```json
+    {
+        "status": "success",
+        "message": "Added 2 new organization(s). Archived 1 organization(s). 2 organization(s) unchanged.",
+        "data": {
+            "ie_source": {
+                "id": 123,
+                "trial_id": "NCT05966480",
+                "version_id": 1,
+                "version_name": "v1.0"
+            },
+            "created": [
+                {
+                    "org_id": 884,
+                    "pre_screening_uq_id": "KSM-A1B2C3D4",
+                    "id": 457,
+                    "copied_ie_splits": 15
+                }
+            ],
+            "reactivated": [],
+            "unchanged": [
+                {
+                    "org_id": 881,
+                    "pre_screening_uq_id": "KSM-E5F6G7H8",
+                    "id": 455,
+                    "status": "in_progress"
+                }
+            ],
+            "archived": [
+                {
+                    "org_id": 882,
+                    "pre_screening_uq_id": "KSM-I9J0K1L2",
+                    "id": 456
+                }
+            ],
+            "deleted": [],
+            "summary": {
+                "input_org_count": 3,
+                "added": 1,
+                "reactivated": 0,
+                "unchanged": 2,
+                "archived": 1,
+                "deleted": 0,
+                "action": "archiving"
+            }
+        }
+    }
+    ```
+    
+    **Warning:**
+    Permanent deletion will cascade to all related records including:
+    - PreScreeningTrialInfo
+    - PreScreeningEligibilitiesWeight
+    - SmartMatch records and all related smart match tables
+    - All volunteer-specific data
+    
+    Use with caution - archived prescreenings can be reactivated, but deleted ones cannot be recovered.
+    """
+    
+    # Override form values with path parameters and user context
+    form.trial_id = trial_id
+    form.version_id = version_id
+    form.user_id = user_context['user_id']
+    
+    return await handler_assign_criteria_to_org(form, db)
+
+
 @manage_router.delete('/criteria/{trial_id}/{version_id}/delete', summary='Delete IESource by trial_id and version_id')
 async def delete_ie_source(
     db: DBSession,
@@ -1946,3 +2120,46 @@ async def delete_ie_source(
     )
     
     return await handler_criteria_delete(form, db)
+
+
+@manage_router.get('/ie/{trial_id}/{version_id}/split/details', description="Retrieve the split details for the given criteria")
+async def get_ie_split_details(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+):
+    form = KitsaAdminIESplitDetailForm(
+        user_id = user_context['user_id'],
+        trial_id = trial_id,
+        version_id = version_id,
+    )
+    return await handler_ie_split_details(form, db)
+
+
+@manage_router.post('/ie/{trial_id}/{version_id}/split/generate', description="Generate the split for the given criteria")
+async def generate_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: IESplitGenerateRequestForm,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+    form.version_id = version_id
+
+    return await handler_ie_split_generate(form, db)
+
+
+@manage_router.patch('/ie/{trial_id}/split/edit', description="Edit the IE split")
+async def edit_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: CriteriaSplitEditForm,
+    trial_id: str = Path(..., description="Filter by name (partial match)"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+
+    return await handler_ie_split_update(form, db)

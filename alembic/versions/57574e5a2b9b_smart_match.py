@@ -441,7 +441,7 @@ def upgrade() -> None:
         'kitsa_ie_split',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('ie_source_id', sa.BigInteger(), nullable=False),
             sa.Column('criteria_type', sa.String(50), nullable=False),
             sa.Column('criteria_id', sa.Integer(), nullable=False),
             sa.Column('criteria_text', Text, nullable=True),
@@ -458,8 +458,8 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', 'criteria_type', 'criteria_id', name='uq_smart_match_ie_split'),
+            sa.ForeignKeyConstraint(['ie_source_id'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('ie_source_id', 'criteria_type', 'criteria_id', name='uq_smart_match_ie_split'),
         ],
         schema=schema,
     )
@@ -474,7 +474,7 @@ def upgrade() -> None:
             sa.Column('query_id', sa.Integer(), nullable=False),
             sa.Column('query_heading', sa.String(500), nullable=False),
             sa.Column('query_text', Text, nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('ie_source_id', sa.BigInteger(), nullable=False),
             sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
             sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
@@ -482,8 +482,8 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'trial_id', name='uq_smart_match_ie_query_mapping'),
+            sa.ForeignKeyConstraint(['ie_source_id'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('criteria_type', 'criteria_id', 'criteria_text', 'query_id', 'query_heading', 'query_text', 'ie_source_id', name='uq_smart_match_ie_query_mapping'),
         ],
         schema=schema,
     )
@@ -514,7 +514,7 @@ def upgrade() -> None:
         'kitsa_ie_interim_global_code',
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
+            sa.Column('ie_source_id', sa.BigInteger(), nullable=False),
             sa.Column('query_title', sa.String(500), nullable=True),
             sa.Column('query', JSONB, server_default='{}', nullable=True),
             sa.Column('query_display', Text, nullable=True),
@@ -528,8 +528,8 @@ def upgrade() -> None:
         ],
         [
             sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('trial_id', name='uq_smart_match_ie_interim_global_code'),
+            sa.ForeignKeyConstraint(['ie_source_id'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('ie_source_id', name='uq_smart_match_ie_interim_global_code'),
         ],
         schema=schema,
     )
