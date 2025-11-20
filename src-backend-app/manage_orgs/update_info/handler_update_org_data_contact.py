@@ -88,24 +88,38 @@ async def handler(contact_data: UpdateOrgContactForm, db: DBSession):
                     data=None
                 )
 
-        # 3. Prepare update data - include fields that should be set to NULL explicitly
+        # 3. Prepare update data - only include fields that are provided
         update_data = {}
         
-        # Always include all fields in the update, allowing for explicit NULL setting
-        update_data['website_url'] = contact_data.website_url
-        update_data['phone'] = contact_data.phone
-        update_data['email'] = contact_data.email
-        update_data['primary_contact_info'] = contact_data.primary_contact_info or {}
-        update_data['secondary_contact_info'] = contact_data.secondary_contact_info or {}
+        if contact_data.website_url is not None:
+            update_data['website_url'] = contact_data.website_url
+        if contact_data.phone is not None:
+            update_data['phone'] = contact_data.phone
+        if contact_data.email is not None:
+            update_data['email'] = contact_data.email
+        if contact_data.primary_contact_info is not None:
+            update_data['primary_contact_info'] = contact_data.primary_contact_info
+        if contact_data.secondary_contact_info is not None:
+            update_data['secondary_contact_info'] = contact_data.secondary_contact_info
+
+        # If there's nothing to update, return early
+        if not update_data:
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="No contact data provided to update",
+                data={"org_id": org_id}
+            )
 
         # 4. Use PostgreSQL UPSERT (INSERT ... ON CONFLICT ... DO UPDATE)
         # This handles both creating new contact records and updating existing ones
+        # For INSERT: creates record with org_id and only the provided fields (others default to NULL or server defaults)
+        # For UPDATE: only updates the fields that were explicitly provided in the request
         upsert_stmt = insert(OrganizationContact).values(
             org_id=org_id,
             **update_data
         )
         
-        # On conflict (org_id already exists), update the fields
+        # On conflict (org_id already exists), update only the provided fields
         upsert_stmt = upsert_stmt.on_conflict_do_update(
             index_elements=['org_id'],
             set_=update_data
