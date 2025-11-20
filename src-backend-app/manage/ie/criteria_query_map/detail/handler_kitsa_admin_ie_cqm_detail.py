@@ -5,9 +5,10 @@ from pydantic                                          import BaseModel, Field
 from fastapi                                           import HTTPException, status
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.smart_match.ie           import KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.smart_match.ie           import KitsaIESplit, IEQueryMapping, IESource
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
-
+from common.utils.utils_smart_match                    import get_ie_source_id
+import traceback
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +16,7 @@ logger = logging.getLogger(__name__)
 class IECQMDetailRequest(BaseModel):
     """Standard Request Model"""
     user_id: int = Field(..., description='Enter User ID')
-    trial_id: int = Field(..., description='Enter Trial ID')
+    trial_id: str = Field(..., description='Enter Trial ID')
     criteria_id_list: Dict[str, List[int]] = Field(..., description='Enter inclusion and exclusion criteria id list')
 
     model_config = {
@@ -45,12 +46,13 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
                 detail="You don't have permission to create layer organisation access. Kitsa admin or superadmin role required."
             )
         
-        trial_id         = request.trial_id
+        trial_id = request.trial_id
+        ie_id = await get_ie_source_id(db, trial_id)
         criteria_id_list = request.criteria_id_list
 
         # Base filters
         query_filters = [
-            KitsaIESplit.trial_id     == trial_id,
+            KitsaIESplit.ie_source_id     == ie_id,
         ]
         
         # Add criteria ID filters if 
@@ -74,7 +76,7 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
                             IEQueryMapping
                                 ).outerjoin(IEQueryMapping,
                                             and_(
-                                                KitsaIESplit.trial_id       == IEQueryMapping.trial_id,
+                                                KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
                                                 KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
                                                 KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
                                             )
@@ -83,6 +85,7 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
                                     KitsaIESplit.criteria_type,
                                     KitsaIESplit.criteria_id
                                 ))
+        ie_query = ie_query.all()
         output = {
             "inclusion": [],
             "exclusion": []
@@ -132,6 +135,7 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
             )
 
     except Exception as e:
+        logger.error(f"Error in handler_kitsa_admin_ie_cqm_detail: {traceback.format_exc()}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message=f"Error retrieving cqm criteria: {e}",
@@ -143,9 +147,9 @@ if __name__ == "__main__":
 
     request = IECQMDetailRequest(
             user_id=33,
-            trial_id=10,
+            trial_id="NCT06028230",
             criteria_id_list={
-                "inclusion": [9],
+                "inclusion": [7],
                 # "exclusion": [19]
             }
         )

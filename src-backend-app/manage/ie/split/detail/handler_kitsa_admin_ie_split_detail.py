@@ -1,7 +1,6 @@
 import logging
 from typing                                 import Any, Dict, Optional
 from sqlalchemy                             import desc, select
-from sqlalchemy.orm                         import selectinload
 from pydantic                               import BaseModel, Field
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
@@ -67,22 +66,20 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         trial_id      = form.trial_id
         version_id  = form.version_id
 
-        result = await db.execute(select(IESource).options(selectinload(IESource.ie_splits)).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
-        ie_source = result.scalar_one_or_none()
+        result = await db.execute(select(IESource, KitsaIESplit).join(
+            KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
+        ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
         
-        if ie_source is None:
+        rows = result.all()
+        if not rows:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message="IE Source Not Found",
                 data=None
             )
-
-        if ie_source is None:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Trial Not Found",
-                data=None
-            )
+        
+        ie_source = rows[0][0]
+        ie_splits = [row[1] for row in rows]
 
         ie_source_data = IEsource_data(
             gender=ie_source.gender,
@@ -97,7 +94,7 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
             criteria_type=rec.criteria_type,
             criteria_text=rec.criteria_text,
             criteria_weight=get_criteria_weight_category(rec.criteria_weight)
-        ) for rec in ie_source.ie_splits]
+        ) for rec in ie_splits]
 
         output_data = KitsaAdminIESplitDetailResponse(
             ie_source=ie_source_data,
@@ -123,7 +120,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = KitsaAdminIESplitDetailForm(
         user_id = 43,
-        trial_id = 1,
+        trial_id = "NCT06028230",
         version_id = 1
     )
     result = test_handler(handler, request, stage = 'dev')
