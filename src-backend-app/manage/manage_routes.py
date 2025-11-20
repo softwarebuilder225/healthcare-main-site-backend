@@ -1,14 +1,15 @@
-from fastapi import APIRouter, Query, Depends, Path, Form, UploadFile, File, Request
-from typing import Dict, Any, List, Optional, Annotated
-
+import json
+import uuid
+import asyncio
+from typing import List, Optional
+from fastapi import Cookie, APIRouter, Query, Depends, Path, Form, UploadFile, File, Request, WebSocket, WebSocketDisconnect
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import (
     CurrentUserContext, OptionalUserContext,
-    KitsaAdminContext, KitsaViewerContext
+    KitsaAdminContext, KitsaViewerContext, decode_token
 )
-from common.models.api_models   import StandardResponse, ResponseStatus
-
+from common.models.api_models   import StandardResponse
 
 
 # Claim Site Handlers
@@ -83,8 +84,9 @@ from manage.ie.dashboard.handler_ie_details             import handler as handle
 from manage.ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
 from manage.ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
 
+from manage.ie.utils.utils_websocket                                import websocket_manager, Message
 from manage.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
-from manage.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, IESplitGenerateRequestForm
+from manage.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
 from manage.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
 
@@ -2163,3 +2165,102 @@ async def edit_ie_split(
     form.trial_id = trial_id
 
     return await handler_ie_split_update(form, db)
+
+
+@manage_router.websocket('/ie/{trial_id}/ws')
+async def send_message(
+    trial_id: str,
+    websocket: WebSocket,
+    db: DBSession,
+    kitsa_access_token: Optional[str] = Cookie(None),
+):
+    """Send a message - MODERNIZED with simplified parameters"""
+    connection_id = uuid.uuid4().hex
+    
+    try:
+        # Connect the WebSocket
+        await websocket_manager.connect(websocket, connection_id)
+
+        if not kitsa_access_token:
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        current_user = decode_token(kitsa_access_token)
+
+        if not current_user or not current_user.get('sub'):
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='expired')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
+
+        # Listen for messages
+        while True:
+            # Receive message from client
+            client_message = json.loads(await websocket.receive_text())
+
+            if not isinstance(client_message.get('action'), int):
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid action: {client_message.get('action')}"
+                    )
+                )
+                continue
+
+            action = client_message['action']
+            version_id = client_message.get('version_id')
+
+            if action == 'split':
+                if not version_id or not isinstance(version_id, int):
+                    await websocket_manager.send_message(
+                        connection_id,
+                        Message(
+                            type='error',
+                            message=f"invalid version_id: {version_id}"
+                        )
+                    )
+
+                if not client_message.get('source_criteria'):
+                    await websocket_manager.send_message(
+                        connection_id,
+                        Message(
+                            type='error',
+                            message="source_criteria is required for split action"
+                        )
+                    )
+
+                form = IESplitGenerateRequestForm(
+                    user_id=current_user['sub'],
+                    trial_id=trial_id,
+                    version_id=version_id,
+                    source_criteria=client_message['source_criteria'],
+                    confirm=True
+                )
+
+                # Process the message (this creates a background task)
+                asyncio.create_task(handler_send_split_ws_message(form, db, connection_id))
+            else:
+                await websocket_manager.send_message(
+                    connection_id,
+                    Message(
+                        type='error',
+                        message=f"Invalid action: {client_message.get('action')}"
+                    )
+                )
+                continue
+
+    except WebSocketDisconnect:
+        websocket_manager.disconnect(connection_id)
+        print(f"Client {connection_id} disconnected")
+        
+    except Exception as e:
+        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
+        websocket_manager.disconnect(connection_id)
+        await websocket.close()
