@@ -231,6 +231,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                 data={
                     "user_id": user_id,
                     "org_uq_id": org.org_uq_id,
+                    "profile_id": org.profile_id,
                     "id": org_id,
                     "name": org.name,
                     "org_type": org.org_type.value,
