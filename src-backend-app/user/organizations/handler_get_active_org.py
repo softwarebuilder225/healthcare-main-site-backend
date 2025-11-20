@@ -38,6 +38,7 @@ async def handler(user_id: int, db: DBSession):
             Organization.org_uq_id,
             Organization.description,
             Organization.logo_url,
+            Organization.profile_id,
             Organization.profile_photo_original_url,
             Organization.profile_photo_thumbnail_url,
             Organization.profile_photo_medium_url,
@@ -94,6 +95,7 @@ async def handler(user_id: int, db: DBSession):
                 "active_org": {
                     "user_id": user_id,
                     "id": active_org.id,
+                    "profile_id": active_org.profile_id,
                     "name": active_org.name,
                     "org_type": active_org.org_type.value,
                     "org_uq_id": active_org.org_uq_id,
