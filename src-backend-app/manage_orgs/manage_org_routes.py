@@ -4,8 +4,9 @@ from typing import Optional
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 
-# Import UPDATE handlers - Contact, Location, Q&A, Profile
+# Import UPDATE handlers - Contact, Location, Q&A, Profile, Info
 from manage_orgs.update_info.handler_update_org_data_contact        import handler as handler_update_org_contact, UpdateOrgContactForm
+from manage_orgs.update_info.handler_update_org_data_info           import handler as handler_update_org_info, UpdateOrgInfoForm
 from manage_orgs.update_info.handler_update_org_profile_id          import handler as handler_update_org_profile_id, UpdateOrgProfileForm
 from manage_orgs.update_location.handler_update_org_data_location   import handler as handler_update_org_location, UpdateOrgLocationForm
 from manage_orgs.update_qa.handler_update_org_data_qa_def           import handler as handler_get_org_qa_definitions, QuestionDefinitionsRequest
@@ -54,6 +55,38 @@ async def update_organization_profile(
     profile_data.user_id = user_id
     profile_data.org_id = active_org_id
     return await handler_update_org_profile_id(profile_data, db)
+
+
+# -----------------------------------------
+# Organization Basic Information
+# -----------------------------------------
+@manage_org_router.put("/info", summary="Update organization basic information")
+async def update_organization_info(
+    user_context: CurrentUserContext,
+    info_data: UpdateOrgInfoForm,
+    db: DBSession
+):
+    """
+    Update basic organization information (name, description, logo, visibility).
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization
+    
+    **Fields (all optional):**
+    - **name**: Organization name
+    - **description**: Organization description
+    - **logo_url**: Logo URL
+    - **is_profile_visible**: Whether the organization profile is visible
+    
+    **Returns:**
+    Updated organization basic information
+    """
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    info_data.user_id = user_id
+    info_data.org_id = active_org_id
+    return await handler_update_org_info(info_data, db)
 
 
 # -----------------------------------------
@@ -108,7 +141,7 @@ async def update_organization_location(
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
     
-    **Location Fields:**
+    **Location Fields (all optional):**
     - **address1**: Street address line 1
     - **address2**: Street address line 2 (optional)
     - **city**: City name
@@ -241,20 +274,21 @@ async def upload_organization_photos(
     return await handler_upload_org_photo(photo_data, db)
 
 
-@manage_org_router.get("/photos", summary="List organization photos")
+@manage_org_router.get("/photos/{profile_id}", summary="List organization photos")
 async def list_organization_photos(
-    user_context: CurrentUserContext,
+    profile_id: str,
     db: DBSession
 ):
     """
-    List all photos for the active organization.
+    List all photos for an organization by profile_id.
+    
+    **Parameters:**
+    - **profile_id**: Organization profile_id (URL slug)
     
     **Returns:**
     List of all organization photos with URLs and metadata
     """
-    active_org_id = user_context["active_org_id"]
-    
-    list_request = OrgPhotosListRequest(org_id=active_org_id)
+    list_request = OrgPhotosListRequest(profile_id=profile_id)
     return await handler_list_org_photos(list_request, db)
 
 

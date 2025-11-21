@@ -49,7 +49,7 @@ class UpdateOrgLocationForm(BaseModel):
 
 async def handler(location_data: UpdateOrgLocationForm, db: DBSession):
     """
-    Update/create location information for an organization.
+    Update location information for an organization.
     Organization admins/superadmins can update their own organization.
     Kitsa admins/superadmins can update any organization.
     """
