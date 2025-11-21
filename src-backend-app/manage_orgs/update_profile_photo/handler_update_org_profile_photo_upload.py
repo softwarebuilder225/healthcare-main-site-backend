@@ -1,6 +1,6 @@
 import logging
 from typing import Dict
-from fastapi import HTTPException, status, UploadFile
+from fastapi import HTTPException, status, UploadFile, Request, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.future import select
 from sqlalchemy import update
@@ -23,6 +23,52 @@ class OrgProfileUploadForm(BaseModel):
     org_id : int = Field(..., description="Organization ID")
     user_id : int = Field(..., description="User ID performing the upload")
     profile_photo: UploadFile = Field(..., description="Organization profile photo")
+
+
+# Custom dependency to parse multipart form data for org profile photo upload
+async def parse_org_profile_photo_upload_form(request: Request) -> OrgProfileUploadForm:
+    """
+    Custom dependency to parse multipart form data for organization profile photo upload.
+    Handles the binary file upload without trying to decode it as UTF-8.
+    """
+    try:
+        # Parse multipart form data
+        form_data = await request.form()
+        
+        # Extract profile_photo file
+        profile_photo = form_data.get("profile_photo")
+        
+        if not profile_photo:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="profile_photo is required"
+            )
+        
+        # Check if it's actually a file (UploadFile)
+        if not hasattr(profile_photo, 'filename') or not hasattr(profile_photo, 'read'):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="profile_photo must be a valid file upload"
+            )
+        
+        # Create form with placeholder values (will be set in route handler)
+        # The org_id and user_id are set in the route handler from user context
+        form = OrgProfileUploadForm(
+            org_id=0,  # Will be set in route handler
+            user_id=0,  # Will be set in route handler
+            profile_photo=profile_photo
+        )
+        
+        return form
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error parsing org profile photo upload form: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid form data format"
+        )
 
 
 async def handler(form: OrgProfileUploadForm, db: DBSession):
