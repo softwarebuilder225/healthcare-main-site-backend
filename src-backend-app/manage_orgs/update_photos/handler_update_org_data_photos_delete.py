@@ -10,7 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMedia
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_org_profile_prefix
+from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_org_photos_prefix
 from common.utils.config_settings import get_settings
 
 # Set up logging
@@ -79,15 +79,15 @@ async def handler(request: OrgPhotoDeleteRequest, db: DBSession):
         deleted_photo_id = photo.id
         
         # Find all S3 objects for this photo slot (media_order)
-        org_profile_prefix = get_org_profile_prefix(organization.org_uq_id)
-        all_org_objects = list_profile_objects(org_profile_prefix)
+        org_photos_prefix = get_org_photos_prefix(organization.id)
+        all_org_objects = list_profile_objects(org_photos_prefix)
         
         # Filter objects for this specific media_order (photo slot)
         objects_to_delete = []
         for obj_key in all_org_objects:
-            if obj_key.startswith(org_profile_prefix):
-                # Get the part after the org_profile_prefix
-                suffix = obj_key[len(org_profile_prefix):]
+            if obj_key.startswith(org_photos_prefix):
+                # Get the part after the org_photos_prefix
+                suffix = obj_key[len(org_photos_prefix):]
                 path_parts = suffix.split('/')
                 
                 # Expected structure: {photo_id}/{upload_key}/photo_*.webp
@@ -236,8 +236,8 @@ async def delete_all_org_photos_handler(request: OrgPhotosDeleteAllRequest, db: 
             )
         
         # Get all S3 objects for this organization
-        org_prefix = get_org_profile_prefix(organization.org_uq_id)
-        all_objects = list_profile_objects(org_prefix)
+        org_photos_prefix = get_org_photos_prefix(organization.id)
+        all_objects = list_profile_objects(org_photos_prefix)
         
         # Delete all photo records from database
         for photo in photos:
