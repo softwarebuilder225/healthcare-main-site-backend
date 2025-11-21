@@ -18,6 +18,7 @@ from layers.layer_routes                import layer_router
 from manage.manage_routes               import manage_router
 from manage_sites.manage_sites_routes   import manage_sites_router
 from manage_orgs.manage_org_routes      import manage_org_router
+from manage_ie.manage_ie_routes         import manage_ie_router
 from media.authenticated_media_routes   import authenticated_media_router
 from volunteers.volunteer_routes        import volunteers_router
 from prescreening.prescreening_routes   import prescreening_router
@@ -212,6 +213,7 @@ app.include_router(layer_router                 , prefix="/layers"          , ta
 app.include_router(manage_router                , prefix="/manage"          , tags=["manage"])
 app.include_router(manage_sites_router          , prefix="/manage-sites"    , tags=["manage", "site"])
 app.include_router(manage_org_router            , prefix="/manage-orgs"     , tags=["manage", "organization"])
+app.include_router(manage_ie_router             , prefix="/manage/ie"       , tags=["manage", "eligibility", "criteria"])
 app.include_router(authenticated_media_router   , prefix="/media"           , tags=["authenticated-media"])
 app.include_router(volunteers_router            , prefix="/volunteers"      , tags=["volunteer", "patient"])
 app.include_router(prescreening_router          , prefix="/prescreening"    , tags=["prescreening"])
