@@ -42,16 +42,16 @@ class CriteriaItemModel(BaseModel):
 
 
 class CriteriaSplitEditForm(BaseModel):
-    user_id     : Optional[int] = Field(None, description='User ID performing the operation')
-    trial_id    : Optional[str] = Field(None, description='Clinical Trial ID')
-    version_id  : Optional[int] = Field(None, description='version_id')
+    user_id     : int = Field(None, description='User ID performing the operation')
+    trial_id    : str = Field(None, description='Clinical Trial ID')
+    version_id  : int = Field(None, description='version_id')
     criteria    : List[CriteriaItemModel] = Field(..., min_items=1)
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": 1,
+                "trial_id": "NCT06028230",
                 "criteria": [
                     {
                         "criteria_type": "inclusion",
@@ -84,6 +84,8 @@ class CriteriaSplitEditForm(BaseModel):
 async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:    
     try:
         admin_user_id = form.user_id
+        trial_id      = form.trial_id
+        version_id    = form.version_id
 
         # Check if admin has appropriate permissions using standardized function
         is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
@@ -102,13 +104,19 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                 data=None
             )
         
-        result = await db.execute(
-            select(IESource).options(
-                selectinload(IESource.ie_splits)
-            ).where(
-                IESource.trial_id==form.trial_id, IESource.version_id==form.version_id
-            ))
-        ie_source = result.scalar_one_or_none()
+        result = await db.execute(select(IESource).join(
+            KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
+        ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+        
+        rows = result.all()
+        if not rows:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="IE Source Not Found",
+                data=None
+            )
+        
+        ie_source = rows[0][0]
 
         if ie_source is None:
             return StandardResponse(
@@ -239,31 +247,32 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = CriteriaSplitEditForm(
         user_id = 43,
-        trial_id = 11,
+        trial_id = "NCT06028230",
+        version_id=1,
         criteria = [
-            {
-                    "criteria_type": "exclusion",
-                    "criteria_id": 1,
-                    "operation": "delete"
-                },
+            # {
+            #         "criteria_type": "exclusion",
+            #         "criteria_id": 1,
+            #         "operation": "delete"
+            #     },
                 # {
                 #     "criteria_type": "exclusion",
                 #     "criteria_id": 1,
                 #     "criteria_text": "xxxxxxxxxxxxxxxxxxxxxxxx",
                 #     "operation": "update_text"
                 # },
-                {
-                    "criteria_type": "exclusion",
-                    "criteria_id": 1,
-                    "criteria_weight": "lowest",
-                    "operation": "update_weight"
-                },
                 # {
                 #     "criteria_type": "exclusion",
-                #     "criteria_text": "yo",
-                #     "criteria_weight": "medium",
-                #     "operation": "add"
-                # }
+                #     "criteria_id": 9,
+                #     "criteria_weight": "lowest",
+                #     "operation": "update_weight"
+                # },
+                {
+                    "criteria_type": "exclusion",
+                    "criteria_text": "yo",
+                    "criteria_weight": "medium",
+                    "operation": "add"
+                }
         ]
     )
     result = test_handler(handler, request, stage = 'dev')
