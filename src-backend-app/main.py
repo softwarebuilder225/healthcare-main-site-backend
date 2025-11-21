@@ -108,8 +108,9 @@ app.add_middleware(
 # Get environment-specific configuration
 if settings.STAGE == "dev":
     security_config = SecurityHeadersConfig.get_development_config()
-else:  # Both stg and prd use the same strict configuration to avoid production surprises
-    security_config = SecurityHeadersConfig.get_strict_config()
+else:  # Use balanced config to avoid breaking legitimate functionality
+    # Strict config can break: image loading, iframes, CORS, third-party integrations
+    security_config = SecurityHeadersConfig.get_balanced_config()
 
 app.add_middleware(SecurityHeadersMiddleware, **security_config)
 logger.info(f"Comprehensive security headers middleware enabled for {settings.STAGE} environment")
