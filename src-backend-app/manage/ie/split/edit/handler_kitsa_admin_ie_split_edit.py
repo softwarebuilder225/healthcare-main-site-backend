@@ -104,7 +104,7 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                 data=None
             )
         
-        result = await db.execute(select(IESource).join(
+        result = await db.execute(select(IESource).outerjoin(
             KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
         ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
         

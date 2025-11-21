@@ -66,10 +66,10 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         trial_id      = form.trial_id
         version_id  = form.version_id
 
-        result = await db.execute(select(IESource, KitsaIESplit).join(
+        result = await db.execute(select(IESource, KitsaIESplit).outerjoin(
             KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
         ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
-        
+
         rows = result.all()
         if not rows:
             return StandardResponse(
@@ -79,7 +79,7 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
             )
         
         ie_source = rows[0][0]
-        ie_splits = [row[1] for row in rows]
+        ie_splits = [row[1] for row in rows if row[1] is not None]
 
         ie_source_data = IEsource_data(
             gender=ie_source.gender,
