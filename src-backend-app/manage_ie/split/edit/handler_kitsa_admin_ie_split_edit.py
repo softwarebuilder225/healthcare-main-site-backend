@@ -104,19 +104,9 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                 data=None
             )
         
-        result = await db.execute(select(IESource).outerjoin(
-            KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
-        ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
-        
-        rows = result.all()
-        if not rows:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="IE Source Not Found",
-                data=None
-            )
-        
-        ie_source = rows[0][0]
+        result = await db.execute(select(IESource).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+
+        ie_source = result.scalar_one_or_none()
 
         if ie_source is None:
             return StandardResponse(

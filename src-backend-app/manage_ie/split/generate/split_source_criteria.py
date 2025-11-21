@@ -4,7 +4,7 @@ from typing import Dict, Optional, List
 
 from common.utils.utils_litellm              import LiteLLMClient
 
-from manage.ie.split.generate.prompt_split_source_criteria            import get_prompt
+from manage_ie.split.generate.prompt_split_source_criteria            import get_prompt
 
 
 MODEL_NAME    = "claude-3-7-sonnet-20250219"

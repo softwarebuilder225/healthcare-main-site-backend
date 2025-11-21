@@ -10,17 +10,17 @@ from common.db.dependencies     import DBSession
 from common.auth.dependencies   import KitsaAdminContext, decode_token
 
 # Manage IE
-from manage.ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
-from manage.ie.dashboard.handler_ie_create              import handler as handler_criteria_create, CreateIESourceForm
-from manage.ie.dashboard.handler_ie_update              import handler as handler_criteria_update, UpdateIESourceForm
-from manage.ie.dashboard.handler_ie_details             import handler as handler_criteria_details, GetIESourceDetailsForm
-from manage.ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
-from manage.ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
+from manage_ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
+from manage_ie.dashboard.handler_ie_create              import handler as handler_criteria_create, CreateIESourceForm
+from manage_ie.dashboard.handler_ie_update              import handler as handler_criteria_update, UpdateIESourceForm
+from manage_ie.dashboard.handler_ie_details             import handler as handler_criteria_details, GetIESourceDetailsForm
+from manage_ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
+from manage_ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
 
-from manage.ie.utils.utils_websocket                                import websocket_manager, Message
-from manage.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
-from manage.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
-from manage.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
+from manage_ie.utils.utils_websocket                                import websocket_manager, Message
+from manage_ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
+from manage_ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
+from manage_ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
 
 manage_ie_router = APIRouter()
@@ -641,8 +641,8 @@ async def generate_ie_split(
     db      : DBSession,
     user_context: KitsaAdminContext,
     form: IESplitGenerateRequestForm,
-    trial_id: str = Path(..., description="Filter by name (partial match)"),
-    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+    trial_id: str = Path(..., description="Trial ID"),
+    version_id: int = Path(..., description="Version ID"),
 ):
     form.user_id = user_context['user_id']
     form.trial_id = trial_id
@@ -651,15 +651,17 @@ async def generate_ie_split(
     return await handler_ie_split_generate(form, db)
 
 
-@manage_ie_router.patch('/{trial_id}/split/edit', description="Edit the IE split")
+@manage_ie_router.patch('/{trial_id}/{version_id}/split/edit', description="Edit the IE split")
 async def edit_ie_split(
     db      : DBSession,
     user_context: KitsaAdminContext,
     form: CriteriaSplitEditForm,
-    trial_id: str = Path(..., description="Filter by name (partial match)"),
+    trial_id: str = Path(..., description="Trial ID"),
+    version_id: int = Path(..., description="Version ID"),
 ):
     form.user_id = user_context['user_id']
     form.trial_id = trial_id
+    form.version_id = version_id
 
     return await handler_ie_split_update(form, db)
 
