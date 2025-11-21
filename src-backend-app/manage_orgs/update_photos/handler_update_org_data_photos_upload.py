@@ -13,7 +13,7 @@ from common.sqlalchemy_models.sites.enums import MediaType
 from common.utils.utils_photos import (
     validate_image_file, process_image, upload_photo_to_s3, 
     delete_s3_objects, list_profile_objects, generate_random_key,
-    get_org_profile_prefix
+    get_org_photos_prefix
 )
 from common.utils.config_settings import get_settings
 
@@ -202,11 +202,11 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         # Always check S3 for existing photos to replace (DB and S3 might be out of sync)
         existing_s3_objects_to_delete = []
 
-        # Get all S3 objects for this organization's profile using config settings
-        org_profile_prefix = get_org_profile_prefix(organization.org_uq_id)
-        all_org_objects = list_profile_objects(org_profile_prefix)
+        # Get all S3 objects for this organization's photos using config settings
+        org_photos_prefix = get_org_photos_prefix(organization.id)
+        all_org_objects = list_profile_objects(org_photos_prefix)
 
-        logger.info(f"Organization profile prefix: {org_profile_prefix}")
+        logger.info(f"Organization photos prefix: {org_photos_prefix}")
         logger.info(f"Found {len(all_org_objects)} total S3 objects for organization {organization.org_uq_id}")
         if all_org_objects:
             logger.info(f"Sample S3 objects: {all_org_objects[:3]}")
@@ -215,11 +215,11 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         for obj_key in all_org_objects:
             logger.debug(f"Processing S3 object: {obj_key}")
 
-            # Parse the S3 key path to extract photo_id using the org_profile_prefix
-            # Expected format: <org_profile_prefix>{photo_id}/{upload_key}/photo_*.webp
-            if obj_key.startswith(org_profile_prefix):
-                # Get the part after the org_profile_prefix
-                suffix = obj_key[len(org_profile_prefix):]
+            # Parse the S3 key path to extract photo_id using the org_photos_prefix
+            # Expected format: <org_photos_prefix>{photo_id}/{upload_key}/photo_*.webp
+            if obj_key.startswith(org_photos_prefix):
+                # Get the part after the org_photos_prefix
+                suffix = obj_key[len(org_photos_prefix):]
                 path_parts = suffix.split('/')
                 
                 logger.debug(f"Suffix after prefix: {suffix}, path_parts: {path_parts}")
@@ -238,7 +238,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                         logger.debug(f"Skipping object {obj_key}: {e}")
                         continue
             else:
-                logger.debug(f"Object {obj_key} does not start with prefix {org_profile_prefix}")
+                logger.debug(f"Object {obj_key} does not start with prefix {org_photos_prefix}")
         
         if existing_s3_objects_to_delete:
             logger.info(f"Found {len(existing_s3_objects_to_delete)} existing S3 objects to delete for photo_ids {photo_ids_to_replace}")
@@ -246,7 +246,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                 logger.info(f"Marked for deletion: {obj}")
         else:
             logger.warning(f"No S3 objects found to delete for photo_ids {photo_ids_to_replace}")
-            logger.warning(f"Organization profile prefix was: {org_profile_prefix}")
+            logger.warning(f"Organization photos prefix was: {org_photos_prefix}")
             logger.warning(f"Total objects found: {len(all_org_objects)}")
 
         # Process each photo
@@ -283,10 +283,10 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                 
                 # Generate CloudFront path with photo_id  
                 # Store with public/ prefix for org photos (they are public)
-                cloudfront_path = f"public/org_profile/{organization.org_uq_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp"
+                cloudfront_path = f"public/org_photos/{organization.id}/{photo_id}/{upload_key}/photo_{variant_name}.webp"
                 
                 # Generate S3 key for upload (already has public/ prefix)
-                s3_key = settings.get_public_s3_key(f"org_profile/{organization.org_uq_id}/{photo_id}/{upload_key}/photo_{variant_name}.webp")
+                s3_key = settings.get_public_s3_key(f"org_photos/{organization.id}/{photo_id}/{upload_key}/photo_{variant_name}.webp")
 
                 logger.debug(f"CloudFront path: {cloudfront_path}")
                 logger.debug(f"S3 key for upload: {s3_key}")
@@ -298,7 +298,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
                         prev_photo_id = prev_photo["photo_id"]
                         prev_upload_key = prev_photo["upload_key"]
                         # Use config settings for cleanup prefix
-                        cleanup_org_prefix = get_org_profile_prefix(organization.org_uq_id)
+                        cleanup_org_prefix = get_org_photos_prefix(organization.id)
                         prev_prefix = f"{cleanup_org_prefix}{prev_photo_id}/{prev_upload_key}/"
                         prev_objects = list_profile_objects(prev_prefix)
                         if prev_objects:
