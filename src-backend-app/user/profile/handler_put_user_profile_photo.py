@@ -77,9 +77,14 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
             processed_data = process_image(file_data, size, quality=quality)
             
             # Generate S3 key and CloudFront path
-                # Store with public/ prefix for user profiles (they are public)
-                cloudfront_path = f"public/user_profile/{user_id}/{random_key}/profile_{variant_name}.webp"
-                s3_key = settings.get_public_s3_key(f"user_profile/{user_id}/{random_key}/profile_{variant_name}.webp")
+            # Store with public/ prefix for user profiles (they are public)
+            cloudfront_path = f"public/user_profile/{user_id}/{random_key}/profile_{variant_name}.webp"
+            s3_key = settings.get_public_s3_key(f"user_profile/{user_id}/{random_key}/profile_{variant_name}.webp")
+            
+            # Upload to S3
+            if not upload_photo_to_s3(processed_data, s3_key):
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Failed to upload {variant_name} image"
                 )
             
