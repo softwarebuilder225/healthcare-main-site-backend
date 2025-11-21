@@ -13,7 +13,7 @@ from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit
+from common.sqlalchemy_models.smart_match.ie import IESource
 from common.sqlalchemy_models.smart_match.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
@@ -118,41 +118,6 @@ async def create_prescreening_for_org(
     return new_prescreening
 
 
-async def copy_ie_splits_to_prescreening(
-    source_prescreening: MyPreScreening,
-    target_prescreening: MyPreScreening,
-    db: DBSession
-) -> int:
-    """
-    Copy KitsaIESplit records from one prescreening to another.
-    Returns the number of records copied.
-    """
-    # Get IESplit records from a reference prescreening (if any exists)
-    query = select(KitsaIESplit).where(
-        KitsaIESplit.trial_id == source_prescreening.id
-    )
-    result = await db.execute(query)
-    ie_splits = result.scalars().all()
-
-    copied_count = 0
-    for split in ie_splits:
-        new_split = KitsaIESplit(
-            trial_id=target_prescreening.id,
-            criteria_type=split.criteria_type,
-            criteria_id=split.criteria_id,
-            criteria_text=split.criteria_text,
-            criteria_weight=split.criteria_weight,
-            query_mapping_relation=split.query_mapping_relation,
-            query_mapping_description=split.query_mapping_description,
-            criteria_info=split.criteria_info,
-            criteria_run_mechanism=split.criteria_run_mechanism
-        )
-        db.add(new_split)
-        copied_count += 1
-    
-    return copied_count
-
-
 async def archive_prescreening(prescreening: MyPreScreening, db: DBSession):
     """Archive a prescreening by setting status to ARCHIVED"""
     prescreening.status = PreScreeningStatus.ARCHIVED
@@ -211,26 +176,16 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     for org_id in orgs_to_add:
         new_prescreening = await create_prescreening_for_org(org_id, ie_source, db)
         
-        # Copy IE splits from reference prescreening if available
-        copied_splits = 0
-        if reference_prescreening:
-            copied_splits = await copy_ie_splits_to_prescreening(
-                reference_prescreening,
-                new_prescreening,
-                db
-            )
-        
         created.append({
             "org_id": org_id,
             "pre_screening_uq_id": new_prescreening.pre_screening_uq_id,
             "id": new_prescreening.id,
-            "copied_ie_splits": copied_splits
         })
     
     # 6. Process organizations to keep (check if any need reactivation)
     for org_id in orgs_to_keep:
         prescreening = existing_prescreenings[org_id]
-        
+
         if prescreening.status == PreScreeningStatus.ARCHIVED:
             # Reactivate archived prescreening
             prescreening.status = PreScreeningStatus.DRAFT
