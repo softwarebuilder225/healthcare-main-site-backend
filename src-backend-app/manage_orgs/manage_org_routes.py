@@ -18,7 +18,7 @@ from manage_orgs.update_photos.handler_update_org_data_photo_list       import h
 from manage_orgs.update_photos.handler_update_org_data_photos_delete    import handler as handler_delete_org_photo, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
 
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_list import handler as handler_list_org_profile_photos, OrgProfilePhotosListRequest
-from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, OrgProfileUploadForm
+from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, OrgProfileUploadForm, parse_org_profile_photo_upload_form
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_delete   import handler as handler_delete_org_profile_photo, OrgProfilePhotosDeleteRequest
 
 # Create router
@@ -365,7 +365,7 @@ async def list_organization_profile_photos(
 @manage_org_router.put("/photos/profile_photo/upload", summary="Update organization profile photo")
 async def update_organization_profile_photo(
     user_context: CurrentUserContext,
-    profile_photo_data: OrgProfileUploadForm,
+    request: Request,
     db: DBSession
 ):
     """
@@ -383,8 +383,11 @@ async def update_organization_profile_photo(
     user_id = user_context["user_id"]
     active_org_id = user_context["active_org_id"]
     
+    # Parse the multipart form data
+    profile_photo_data = await parse_org_profile_photo_upload_form(request)
     profile_photo_data.user_id = user_id
     profile_photo_data.org_id = active_org_id
+    
     return await handler_update_org_profile_photo_upload(profile_photo_data, db)
 
 @manage_org_router.delete("/photos/profile_photo/delete", summary="Delete organization profile photo")
