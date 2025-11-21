@@ -18,6 +18,7 @@ from manage_orgs.update_photos.handler_update_org_data_photo_list       import h
 from manage_orgs.update_photos.handler_update_org_data_photos_delete    import handler as handler_delete_org_photo, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
 
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_list import handler as handler_list_org_profile_photos, OrgProfilePhotosListRequest
+from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, OrgProfileUploadForm
 
 # Create router
 manage_org_router = APIRouter()
@@ -359,3 +360,28 @@ async def list_organization_profile_photos(
     """
     list_request = OrgProfilePhotosListRequest(profile_id=profile_id)
     return await handler_list_org_profile_photos(list_request, db)
+
+@manage_org_router.put("/photos/profile_photo/upload", summary="Update organization profile photo")
+async def update_organization_profile_photo(
+    user_context: CurrentUserContext,
+    profile_photo_data: OrgProfileUploadForm,
+    db: DBSession
+):
+    """
+    Update the profile photo for the active organization.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **profile_photo**: New profile photo file (image)
+    
+    **Returns:**
+    Confirmation with the new profile photo URL and metadata
+    """
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    profile_photo_data.user_id = user_id
+    profile_photo_data.org_id = active_org_id
+    return await handler_update_org_profile_photo_upload(profile_photo_data, db)
