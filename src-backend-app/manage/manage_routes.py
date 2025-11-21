@@ -639,7 +639,7 @@ async def create_organization(
 
 @manage_router.get("/get_orgs")
 async def get_organizations(
-    user_context: KitsaAdminContext,  # Kitsa admin only
+    user_context: KitsaViewerContext,  # ✅ Allow all Kitsa users to view
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by organization ID"),
     name: Optional[str] = Query(None, description="Filter by organization name (partial match)"),
@@ -649,7 +649,7 @@ async def get_organizations(
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
 ):
     """
-    Get organizations with optional filtering
+    Get organizations with optional filtering - Requires Kitsa organization membership (viewer+)
 
     - **user_id**: ID of the user making the request
     - **org_id**: Filter by organization unique ID (partial match allowed)
@@ -736,7 +736,7 @@ async def delete_organization(
 # -----------------------------------------
 @manage_router.get("/get_org_users", summary="Get Organization Users")
 async def get_organization_users(
-    user_context: OptionalUserContext,
+    user_context: KitsaViewerContext,  # ✅ Allow all Kitsa users to view
     db: DBSession,
     org_id: Optional[int] = Query(None, description="Filter by specific organization ID. Use 0 for users with no organization."),
     org_uq_id: Optional[str] = Query(None, description="Filter by specific organization unique string ID."),
@@ -747,7 +747,8 @@ async def get_organization_users(
     limit: int = Query(50, gt=0, le=100, description="Max number of results per page"),
 ):
     """
-    Get all users across organizations - REQUIRES KITSA ADMIN PRIVILEGES
+    Get all users across organizations - Requires Kitsa organization membership (viewer+)
+    ✅ Read access for all Kitsa users, write access restricted to admins
     """
     form = GetOrgUsersForm(
         user_id=user_context["user_id"],
@@ -790,12 +791,14 @@ async def update_user_role(
 
 @manage_router.delete("/remove_org_user/{org_id}/{target_user_id}")
 async def remove_user_from_org(
-    user_context: CurrentUserContext, 
+    user_context: KitsaAdminContext,  # ✅ VAPT FIX: Require Kitsa admin
     org_id: int,
     target_user_id: int,
     db: DBSession
 ):
-    """Remove a user from organization - Kitsa Admin Level Management"""
+    """Remove a user from organization - REQUIRES KITSA ADMIN PRIVILEGES
+    ✅ VAPT FIX: Enforces Kitsa admin/superadmin authorization
+    """
     removal_data = RemoveUserFromOrgForm(
         user_id=user_context["user_id"],
         org_id=org_id,
@@ -805,22 +808,25 @@ async def remove_user_from_org(
 
 @manage_router.get("/get_user_profile/{target_user_id}")
 async def admin_get_profile(
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,  # ✅ VAPT FIX: Require Kitsa admin
     target_user_id: int,
     db: DBSession
 ):
-    """Get a user's profile - Kitsa Admin Level"""
+    """Get a user's profile - REQUIRES KITSA ADMIN PRIVILEGES
+    ✅ VAPT FIX: Enforces Kitsa admin/superadmin authorization
+    """
     return await get_user_handler(target_user_id, db)
 
 @manage_router.put("/update_user_profile/{target_user_id}")
 async def admin_update_user(
     target_user_id: int,
     user_data: UpdateUserForm,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,  # ✅ VAPT FIX: Require Kitsa admin
     db: DBSession
 ):
     """
-    Admin update of a user's profile - Kitsa Admin Level
+    Admin update of a user's profile - REQUIRES KITSA ADMIN PRIVILEGES
+    ✅ VAPT FIX: Enforces Kitsa admin/superadmin authorization
     SECURITY: Only Kitsa superadmins can update their own profiles
     """
     user_data.target_user_id = target_user_id
@@ -830,11 +836,12 @@ async def admin_update_user(
 @manage_router.delete("/remove_user/{target_user_id}")
 async def admin_remove_user(
     target_user_id: int,
-    user_context: CurrentUserContext,
+    user_context: KitsaAdminContext,  # ✅ VAPT FIX: Require Kitsa admin
     db: DBSession
 ):
     """
-    Admin removal of a user from the system - Kitsa Admin Level
+    Admin removal of a user from the system - REQUIRES KITSA ADMIN PRIVILEGES
+    ✅ VAPT FIX: Enforces Kitsa admin/superadmin authorization
     SECURITY: Only Kitsa admins can remove users, superadmins can only remove themselves
     """
     remove_data = RemoveUserForm(
