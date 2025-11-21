@@ -6,6 +6,7 @@ from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus, PaginationRequest
 from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
+from common.utils.utils_smart_match              import get_ie_source_id
 
 
 
@@ -13,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class IEInterimGlobalCodeRequestForm(BaseModel):
     user_id: int    = Field(..., description="User ID making the request - Added by system")
-    trial_id: int   = Field(..., description="The NCT ID of the trial.")
+    trial_id: str   = Field(..., description="The NCT ID of the trial.")
 
 class IEInterimGlobalCodeResponse(BaseModel):
     query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
@@ -33,10 +34,10 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
                 message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
             )   
         trial_id = form.trial_id
-        result = await db.execute(select(IEInterimGlobalCode.query_title, 
-                                        IEInterimGlobalCode.query).where(
-                                                    IEInterimGlobalCode.trial_id==trial_id))
-        ie_interim_global_code = result.first()
+        ie_id = await get_ie_source_id(db, trial_id)
+        result = await db.execute(select(IEInterimGlobalCode).where(
+                                                    IEInterimGlobalCode.ie_source_id==ie_id))
+        ie_interim_global_code = result.scalars().first()
         output = {}
         if ie_interim_global_code:
             output = {
@@ -58,6 +59,6 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id=10)
+    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id="NCT06028230")
     result = test_handler(handler, form, stage = 'dev')
     print(result)
