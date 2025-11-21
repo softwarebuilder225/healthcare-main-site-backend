@@ -1,10 +1,10 @@
 import traceback, re
 from sqlalchemy                                      import select
-from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQueryMapping, IESource
 
 
 
-async def insert_queries(db, trial_id, input_queries):
+async def insert_queries(db, ie_id, input_queries):
     try:    
                 
         # Fetch existing records for the given trial_id to find the next available query_id
@@ -55,8 +55,9 @@ async def insert_queries(db, trial_id, input_queries):
             for criteria in input_queries.get(criteria_type, []):
                 criteria_id = criteria['criteria_id']
 
-                ie_split_record = (await db.execute(select(KitsaIESplit).where(
-                    KitsaIESplit.trial_id          == trial_id,
+                ie_split_record = (await db.execute(select(KitsaIESplit).
+                    join(IESource, KitsaIESplit.ie_source_id == IESource.id).where(
+                    IESource.id          == ie_id,
                     KitsaIESplit.criteria_type   == criteria_type,
                     KitsaIESplit.criteria_id     == criteria_id
                 ))).scalar_one_or_none()
@@ -94,7 +95,7 @@ async def insert_queries(db, trial_id, input_queries):
                     
                     # Insert the record
                     query_mapping = IEQueryMapping(
-                        trial_id          = trial_id,
+                        ie_source_id    = ie_id,
                         criteria_type   = criteria_type,
                         criteria_id     = criteria_id,
                         criteria_text   = criteria_text,
@@ -122,7 +123,7 @@ async def insert_queries(db, trial_id, input_queries):
                 
                 # Update KitsaIESplit with the new query_mapping_relation and query_mapping_description
                 ie_split_record = (await db.execute(select(KitsaIESplit).where(
-                    KitsaIESplit.trial_id          == trial_id,
+                    KitsaIESplit.ie_source_id    == ie_id,
                     KitsaIESplit.criteria_type   == criteria_type,
                     KitsaIESplit.criteria_id     == criteria_id
                 ))).scalar_one_or_none()
