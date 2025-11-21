@@ -19,6 +19,7 @@ from manage_orgs.update_photos.handler_update_org_data_photos_delete    import h
 
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_list import handler as handler_list_org_profile_photos, OrgProfilePhotosListRequest
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, OrgProfileUploadForm
+from manage_orgs.update_profile_photo.handler_update_org_profile_photo_delete   import handler as handler_delete_org_profile_photo, OrgProfilePhotosDeleteRequest
 
 # Create router
 manage_org_router = APIRouter()
@@ -385,3 +386,26 @@ async def update_organization_profile_photo(
     profile_photo_data.user_id = user_id
     profile_photo_data.org_id = active_org_id
     return await handler_update_org_profile_photo_upload(profile_photo_data, db)
+
+@manage_org_router.delete("/photos/profile_photo/delete", summary="Delete organization profile photo")
+async def delete_organization_profile_photo(
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete the profile photo for the active organization.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization
+    
+    **Returns:**
+    Confirmation of deletion
+    """
+    user_id = user_context["user_id"]
+    active_org_id = user_context["active_org_id"]
+    
+    delete_request = OrgProfilePhotosDeleteRequest(
+        org_id=active_org_id,
+        user_id=user_id
+    )
+    return await handler_delete_org_profile_photo(delete_request, db)
