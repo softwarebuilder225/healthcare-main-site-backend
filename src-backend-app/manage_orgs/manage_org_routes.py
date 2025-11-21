@@ -17,6 +17,8 @@ from manage_orgs.update_photos.handler_update_org_data_photos_upload    import h
 from manage_orgs.update_photos.handler_update_org_data_photo_list       import handler as handler_list_org_photos, OrgPhotosListRequest
 from manage_orgs.update_photos.handler_update_org_data_photos_delete    import handler as handler_delete_org_photo, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
 
+from manage_orgs.update_profile_photo.handler_update_org_profile_photo_list import handler as handler_list_org_profile_photos, OrgProfilePhotosListRequest
+
 # Create router
 manage_org_router = APIRouter()
 
@@ -340,3 +342,20 @@ async def delete_all_organization_photos(
     
     delete_all_request = OrgPhotosDeleteAllRequest(org_id=active_org_id)
     return await delete_all_org_photos_handler(delete_all_request, db)
+
+@manage_org_router.get("/profile-photos/{profile_id}", summary="List organization profile photos")
+async def list_organization_profile_photos(
+    profile_id: str,
+    db: DBSession
+):
+    """
+    List profile photo information for an organization by profile_id.
+    
+    **Parameters:**
+    - **profile_id**: Organization profile_id (URL slug)
+    
+    **Returns:**
+    Profile photo information including URLs and presence flag
+    """
+    list_request = OrgProfilePhotosListRequest(profile_id=profile_id)
+    return await handler_list_org_profile_photos(list_request, db)
