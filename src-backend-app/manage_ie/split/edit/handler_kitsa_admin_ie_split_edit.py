@@ -43,8 +43,7 @@ class CriteriaItemModel(BaseModel):
 
 class CriteriaSplitEditForm(BaseModel):
     user_id     : int = Field(None, description='User ID performing the operation')
-    trial_id    : str = Field(None, description='Clinical Trial ID')
-    version_id  : int = Field(None, description='version_id')
+    trial_id    : int = Field(None, description='PK')
     criteria    : List[CriteriaItemModel] = Field(..., min_items=1)
 
     model_config = {
@@ -85,7 +84,6 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
     try:
         admin_user_id = form.user_id
         trial_id      = form.trial_id
-        version_id    = form.version_id
 
         # Check if admin has appropriate permissions using standardized function
         is_kitsa_admin_superadmin = await check_kitsa_admin_superadmin(admin_user_id, db)
@@ -104,7 +102,7 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                 data=None
             )
         
-        result = await db.execute(select(IESource).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+        result = await db.execute(select(IESource).where(IESource.id==trial_id))
 
         ie_source = result.scalar_one_or_none()
 
@@ -237,8 +235,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = CriteriaSplitEditForm(
         user_id = 43,
-        trial_id = "NCT06028230",
-        version_id=1,
+        trial_id = 123,
         criteria = [
             # {
             #         "criteria_type": "exclusion",

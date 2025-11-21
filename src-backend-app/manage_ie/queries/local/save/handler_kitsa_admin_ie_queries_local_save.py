@@ -1,12 +1,14 @@
 import logging 
-from typing                                      import Optional,Any, Dict
-from sqlalchemy                                  import select
-from pydantic                                    import BaseModel, Field
+
+from typing     import Optional,Any, Dict
+from fastapi    import HTTPException, status
+from pydantic   import BaseModel, Field
+from sqlalchemy import select
+
 from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IEInterimLocalCode,MyPreScreening
+from common.sqlalchemy_models.smart_match        import IESource, IEInterimLocalCode,MyPreScreening
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
-from common.utils.utils_smart_match              import get_ie_source_id
 
 logger = logging.getLogger(__name__)
 
@@ -33,20 +35,34 @@ async def handler(form: IEInterimLocalCodeRequestForm, db: DBSession) -> Dict[st
         
         org_id          = form.org_id
         trial_id        = form.trial_id
-        ie_id           = await get_ie_source_id(db, trial_id)
+        
+        result = await db.execute(select(IESource).where(
+            IESource.id == trial_id,
+        ))
+        ie_source = result.scalar_one_or_none()
+
+        if ie_source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IESource not found for trial {trial_id}"
+            )
+
         query_title     = form.query_title
         query           = form.query
         query_display   = form.query_display
 
         if query_title is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query title is required",data=None)
-        
+
         if query is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
-        
-        mpc_id = await db.execute(select(MyPreScreening.id).where(
-                                    MyPreScreening.trial_id_ie_source==ie_id,
-                                    MyPreScreening.org_id==org_id))
+
+        mpc_id = await db.execute(
+            select(MyPreScreening.id).where(
+                MyPreScreening.trial_id_ie_source==trial_id,
+                MyPreScreening.org_id==org_id
+            ))
+
         mpc_id = mpc_id.scalars().first()
         if not mpc_id:
             return StandardResponse(

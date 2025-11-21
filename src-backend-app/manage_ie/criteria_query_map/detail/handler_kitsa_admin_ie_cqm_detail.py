@@ -7,7 +7,6 @@ from common.models.api_models                          import StandardResponse, 
 from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.smart_match.ie           import KitsaIESplit, IEQueryMapping, IESource
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
-from common.utils.utils_smart_match                    import get_ie_source_id
 import traceback
 
 logger = logging.getLogger(__name__)
@@ -15,8 +14,8 @@ logger = logging.getLogger(__name__)
 
 class IECQMDetailRequest(BaseModel):
     """Standard Request Model"""
-    user_id: int = Field(..., description='Enter User ID')
-    trial_id: str = Field(..., description='Enter Trial ID')
+    user_id:    int = Field(..., description='Enter User ID')
+    trial_id:   int = Field(..., description='Enter Trial PK')
     criteria_id_list: Dict[str, List[int]] = Field(..., description='Enter inclusion and exclusion criteria id list')
 
     model_config = {
@@ -33,7 +32,6 @@ class IECQMDetailRequest(BaseModel):
     }
 
 
-
 async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
 
     try:
@@ -47,14 +45,24 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
             )
         
         trial_id = request.trial_id
-        ie_id = await get_ie_source_id(db, trial_id)
+        result = await db.execute(select(IESource).where(
+            IESource.id == trial_id,
+        ))
+        ie_source = result.scalar_one_or_none()
+
+        if ie_source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IESource not found for trial {trial_id}"
+            )
+
         criteria_id_list = request.criteria_id_list
 
         # Base filters
         query_filters = [
-            KitsaIESplit.ie_source_id     == ie_id,
+            KitsaIESplit.ie_source_id     == trial_id,
         ]
-        
+
         # Add criteria ID filters if 
         criteria_type_filters = []
         
@@ -72,19 +80,18 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
         if criteria_type_filters:
             query_filters.append(or_(*criteria_type_filters))
 
-        ie_query = await db.execute(select(KitsaIESplit,  
-                            IEQueryMapping
-                                ).outerjoin(IEQueryMapping,
-                                            and_(
-                                                KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
-                                                KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
-                                                KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
-                                            )
-                                ).filter(*query_filters
-                                ).order_by(
-                                    KitsaIESplit.criteria_type,
-                                    KitsaIESplit.criteria_id
-                                ))
+        ie_query = await db.execute(
+            select(KitsaIESplit, IEQueryMapping).outerjoin(
+                IEQueryMapping, and_(
+                    KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
+                    KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
+                    KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
+                )
+            ).filter(*query_filters
+            ).order_by(
+                KitsaIESplit.criteria_type,
+                KitsaIESplit.criteria_id
+            ))
         ie_query = ie_query.all()
         output = {
             "inclusion": [],
@@ -99,23 +106,22 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
             
             if key not in criteria_dict:
                 criteria_entry = {
-                                    "criteria_id"               : ie_split.criteria_id,
-                                    "criteria_text"             : ie_split.criteria_text,
-                                    "query_mapping_relation"    : ie_split.query_mapping_relation,
-                                    "query_mapping_description" : ie_split.query_mapping_description,
-                                    "query_mapped"              : True if criteria_query_map is not None else False,
-                                    "queries"                   : []
-                                }
+                    "criteria_id"               : ie_split.criteria_id,
+                    "criteria_text"             : ie_split.criteria_text,
+                    "query_mapping_relation"    : ie_split.query_mapping_relation,
+                    "query_mapping_description" : ie_split.query_mapping_description,
+                    "query_mapped"              : True if criteria_query_map is not None else False,
+                    "queries"                   : []
+                }
                 criteria_dict[key] = criteria_entry
             
             if criteria_query_map is not None:
                 query_item = {
-                                "query_id"      : criteria_query_map.query_id,
-                                "query_heading" : criteria_query_map.query_heading,
-                                "query_text"    : criteria_query_map.query_text
-                            }
+                    "query_id"      : criteria_query_map.query_id,
+                    "query_heading" : criteria_query_map.query_heading,
+                    "query_text"    : criteria_query_map.query_text
+                }
                 criteria_dict[key]["queries"].append(query_item)
-        
 
         # Validate query_mapping_relation and add flag if needed
         for key, criteria_entry in criteria_dict.items():
@@ -147,7 +153,7 @@ if __name__ == "__main__":
 
     request = IECQMDetailRequest(
             user_id=33,
-            trial_id="NCT06028230",
+            trial_id=123,
             criteria_id_list={
                 "inclusion": [7],
                 # "exclusion": [19]

@@ -22,6 +22,9 @@ from manage_ie.split.detail.handler_kitsa_admin_ie_split_detail     import handl
 from manage_ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
 from manage_ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
+from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail      import handler as handler_ie_query_map_details, IECQMDetailRequest
+from manage_ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm
+from manage_ie.criteria_query_map.edit.handler_kitsa_admin_ie_cqm_edit          import handler as handler_ie_query_map_edit, CriteriaQueryMapEditRequest
 
 manage_ie_router = APIRouter()
 
@@ -77,8 +80,6 @@ async def create_ie_source(
     The version_id will be auto-incremented based on existing versions for the trial_id.
     
     **Key Points:**
-    - Uses trial_id (NCT ID) and version_id as natural key
-    - Leave version_id as null to create a new version
     - Stores eligibility criteria and basic demographic criteria
     - Does NOT create prescreening records (use prescreening endpoints for that)
     
@@ -161,13 +162,12 @@ async def create_ie_source(
     return await handler_criteria_create(form, db)
 
 
-@manage_ie_router.patch('/{trial_id}/{version_id}/update', summary='Update an existing IESource version')
+@manage_ie_router.patch('/{trial_id}/update', summary='Update an existing IESource version')
 async def update_ie_source(
     db: DBSession,
     user_context: KitsaAdminContext,
     form: UpdateIESourceForm,
-    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
-    version_id: int = Path(..., description="Version ID"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     """
     Update an existing IESource (Inclusion/Exclusion criteria source) version.
@@ -183,8 +183,7 @@ async def update_ie_source(
     **Request Body:**
     ```json
     {
-        "trial_id": "NCT00001159",
-        "version_id": 1,
+        "trial_id": 123,
         "version_name": "Protocol v1.3 - Updated",
         "trial_title": "Phase III Study of Drug X in Type 2 Diabetes - Updated",
         "conditions": ["Type 2 Diabetes", "Hyperglycemia", "Obesity"],
@@ -246,39 +245,26 @@ async def update_ie_source(
     - 404: IESource not found for the given trial_id and version_id
     """
     form.trial_id = trial_id
-    form.version_id = version_id
     form.user_id = user_context['user_id']
 
-    if form.version_id is None:
-        from fastapi import HTTPException
-        raise HTTPException(
-            status_code=400,
-            detail="version_id is required for updates. Use POST /create to create a new version."
-        )
-    
     return await handler_criteria_update(form, db)
 
 
-@manage_ie_router.get('/{trial_id}/{version_id}/details', summary='Get IESource details by trial_id and version_id')
+@manage_ie_router.get('/{trial_id}/details', summary='Get IESource details by trial_id')
 async def get_ie_source_details(
     db: DBSession,
     user_context: KitsaAdminContext,
-    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
-    version_id: int = Path(..., description="Version ID"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     """
     Get complete IESource (Inclusion/Exclusion criteria source) details.
     
-    Retrieves eligibility criteria and all associated information for a specific
-    trial_id and version_id combination.
-    
     **Path Parameters:**
-    - **trial_id**: NCT ID (e.g., "NCT00001159")
-    - **version_id**: Version number (e.g., 1, 2, 3)
+    - **trial_id**: PK
     
     **Example Request:**
     ```
-    GET /manage/ie/NCT00001159/1/details
+    GET /manage/ie/1/details
     ```
     
     **Response:**
@@ -346,19 +332,17 @@ async def get_ie_source_details(
     form = GetIESourceDetailsForm(
         user_id=user_context["user_id"],
         trial_id=trial_id,
-        version_id=version_id
     )
     
     return await handler_criteria_details(form, db)
 
 
-@manage_ie_router.patch('/{trial_id}/{version_id}/org', summary='Update organization assignments for an IESource')
+@manage_ie_router.patch('/{trial_id}/org', summary='Update organization assignments for an IESource')
 async def update_ie_source_organizations(
     db: DBSession,
     user_context: KitsaAdminContext,
     form: UpdateOrganizationsForm,
-    trial_id: str = Path(..., description="Trial identifier (NCT ID)"),
-    version_id: int = Path(..., description="Version ID of the IESource"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     """
     Update organization assignments for an IESource by syncing to the desired state.
@@ -370,8 +354,7 @@ async def update_ie_source_organizations(
     - **Keeps** existing active assignments unchanged
 
     **Path Parameters:**
-    - **trial_id**: Trial identifier (e.g., NCT05966480)
-    - **version_id**: Version ID of the IESource
+    - **trial_id**: Trial PK
     
     **Request Body:**
     ```json
@@ -512,22 +495,20 @@ async def update_ie_source_organizations(
     
     # Override form values with path parameters and user context
     form.trial_id = trial_id
-    form.version_id = version_id
     form.user_id = user_context['user_id']
     
     return await handler_assign_criteria_to_org(form, db)
 
 
-@manage_ie_router.delete('/{trial_id}/{version_id}/delete', summary='Delete IESource by trial_id and version_id')
+@manage_ie_router.delete('/{trial_id}/delete', summary='Delete IESource by PK')
 async def delete_ie_source(
     db: DBSession,
     user_context: KitsaAdminContext,
-    trial_id: str = Path(..., description="Trial identifier (NCT ID, e.g., NCT00001159)"),
-    version_id: int = Path(..., description="Version ID"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
     force: Optional[bool] = Query(False, description="Safe mode indicator"),
 ):
     """
-    Delete an IESource (Inclusion/Exclusion criteria source) by trial_id and version_id.
+    Delete an IESource (Inclusion/Exclusion criteria source) by trial_id
     
     **⚠️ CASCADE WARNING:**
     
@@ -580,8 +561,7 @@ async def delete_ie_source(
         "message": "Successfully deleted IESource for trial NCT00001159 version 1",
         "data": {
             "deleted_ie_source": {
-                "trial_id": "NCT00001159",
-                "version_id": 1,
+                "trial_id": 123,
                 "id": 456
             },
             "cascade_info": {
@@ -614,61 +594,100 @@ async def delete_ie_source(
     form = DeleteIESourceForm(
         user_id = user_context['user_id'],
         trial_id=trial_id,
-        version_id=version_id,
         force=force
     )
     
     return await handler_criteria_delete(form, db)
 
 
-@manage_ie_router.get('/{trial_id}/{version_id}/split/details', description="Retrieve the split details for the given criteria")
+@manage_ie_router.get('/{trial_id}/split/details', description="Retrieve the split details for the given criteria")
 async def get_ie_split_details(
     db      : DBSession,
     user_context: KitsaAdminContext,
-    trial_id: str = Path(..., description="Filter by name (partial match)"),
-    version_id: int = Path(..., description="Filter by status (new_request, in_review, approved, rejected)"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     form = KitsaAdminIESplitDetailForm(
         user_id = user_context['user_id'],
         trial_id = trial_id,
-        version_id = version_id,
     )
     return await handler_ie_split_details(form, db)
 
 
-@manage_ie_router.post('/{trial_id}/{version_id}/split/generate', description="Generate the split for the given criteria")
+@manage_ie_router.post('/{trial_id}/split/generate', description="Generate the split for the given criteria")
 async def generate_ie_split(
     db      : DBSession,
     user_context: KitsaAdminContext,
     form: IESplitGenerateRequestForm,
-    trial_id: str = Path(..., description="Trial ID"),
-    version_id: int = Path(..., description="Version ID"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     form.user_id = user_context['user_id']
     form.trial_id = trial_id
-    form.version_id = version_id
 
     return await handler_ie_split_generate(form, db)
 
 
-@manage_ie_router.patch('/{trial_id}/{version_id}/split/edit', description="Edit the IE split")
+@manage_ie_router.patch('/{trial_id}/split/edit', description="Edit the IE split")
 async def edit_ie_split(
     db      : DBSession,
     user_context: KitsaAdminContext,
     form: CriteriaSplitEditForm,
-    trial_id: str = Path(..., description="Trial ID"),
-    version_id: int = Path(..., description="Version ID"),
+    trial_id: int = Path(..., description="PK of IE Source table"),
 ):
     form.user_id = user_context['user_id']
     form.trial_id = trial_id
-    form.version_id = version_id
 
     return await handler_ie_split_update(form, db)
 
 
+@manage_ie_router.get('/{trial_id}/map/details', description="Retrieve the Criteria Query Map details")
+async def get_ie_query_map_details(
+    db : DBSession,
+    user_context: KitsaAdminContext,
+    trial_id: int = Path(..., description="PK of IE Source table"),
+    inclusion: Optional[List[int]] = Query(None, description="inclusion criteria IDs"),
+    exclusion: Optional[List[int]] = Query(None, description="exclusion criteria IDs"),
+):
+    form = IECQMDetailRequest(
+        user_id=user_context['user_id'],
+        trial_id=trial_id,
+        criteria_id_list={
+            'inclusion': inclusion or [],
+            'exclusion': exclusion or []
+        }
+    )
+
+    return await handler_ie_query_map_details(form, db)
+
+
+@manage_ie_router.post('/{trial_id}/map/generate', description="Generate the query map for the given criteria")
+async def generate_ie_split(
+    db : DBSession,
+    user_context: KitsaAdminContext,
+    form: IECQMGenerateRequestForm,
+    trial_id: int = Path(..., description="PK of IE Source table"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+
+    return await handler_ie_query_map_generate(form, db)
+
+
+@manage_ie_router.patch('/{trial_id}/map/edit', description="Edit the IE query map")
+async def edit_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: CriteriaQueryMapEditRequest,
+    trial_id: int = Path(..., description="PK of IE Source table"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+
+    return await handler_ie_query_map_edit(form, db)
+
+
 @manage_ie_router.websocket('/{trial_id}/ws')
 async def send_message(
-    trial_id: str,
+    trial_id: int,
     websocket: WebSocket,
     db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
@@ -714,19 +733,8 @@ async def send_message(
                 continue
 
             action = client_message['action']
-            version_id = client_message.get('version_id')
 
             if action == 'split':
-                if not version_id or (not isinstance(version_id, int) and (isinstance(version_id, str) and re.search(r'^\d+$', version_id) is None)):
-                    await websocket_manager.send_message(
-                        connection_id,
-                        Message(
-                            type='error',
-                            message=f"invalid version_id: {version_id}"
-                        )
-                    )
-                    continue
-
                 if not client_message.get('source_criteria'):
                     await websocket_manager.send_message(
                         connection_id,
@@ -739,7 +747,6 @@ async def send_message(
                 form = IESplitGenerateRequestForm(
                     user_id=current_user['sub'],
                     trial_id=trial_id,
-                    version_id=version_id,
                     source_criteria=client_message['source_criteria'],
                     confirm=True
                 )

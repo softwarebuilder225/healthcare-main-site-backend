@@ -1,29 +1,31 @@
 import os, logging, traceback
-from typing                                            import Any, Dict, List
+from typing                                            import Any, Dict, List, Optional
 from sqlalchemy                                        import and_, or_, select, func
 from sqlalchemy.orm                                    import selectinload
 from pydantic                                          import BaseModel, Field
 from fastapi                                           import HTTPException, status
-from generate_queries                                  import generate_queries
-from insert_queries                                    import insert_queries
+
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 from common.sqlalchemy_models.smart_match.ie           import IESource, KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
-from common.utils.utils_smart_match                    import get_ie_source_id
-# Configure logging to both file and console
+
+from manage_ie.criteria_query_map.generate.insert_queries   import insert_queries
+from manage_ie.criteria_query_map.generate.generate_queries import generate_queries
+
+
 logger = logging.getLogger(__name__)
 
-class IECQMGenerateRequestForm(BaseModel):
-    user_id: int                            = Field(..., description='Enter User ID')
-    trial_id: str                           = Field(..., description='Enter Trial ID')
-    criteria_id_list: Dict[str, List[int]]  = Field(..., description='Enter inclusion and exclusion criteria id list')
-    generate_all: bool                      = Field(False, description='Generate for all criteria or only for criteria in criteria_id_list')
-    batch_size: int                         = Field(10, description='Batch size for processing')
-    max_workers: int                        = Field(5, description='Maximum number of workers for parallel processing')
 
+class IECQMGenerateRequestForm(BaseModel):
+    user_id:            Optional[int]           = Field(..., description='Enter User ID')
+    trial_id:           Optional[int]           = Field(..., description='PK')
+    criteria_id_list:   Dict[str, List[int]]    = Field(..., description='Enter inclusion and exclusion criteria id list')
+    generate_all:       Optional[bool]          = Field(False, description='Generate for all criteria or only for criteria in criteria_id_list')
+    batch_size:         Optional[int]           = Field(10, description='Batch size for processing')
+    max_workers:        Optional[int]           = Field(5, description='Maximum number of workers for parallel processing')
 
 
 async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, Any]:
@@ -41,8 +43,17 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
         criteria_id_list   = form.criteria_id_list
         generate_all       = form.generate_all
         stage              = os.getenv("STAGE", "dev")
-        ie_id              = await get_ie_source_id(db, trial_id)
+        
+        result = await db.execute(select(IESource).where(
+            IESource.id == trial_id,
+        ))
+        ie_source = result.scalar_one_or_none()
 
+        if ie_source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IESource not found for trial {trial_id}"
+            )
 
         # Get configuration parameters with defaults
         batch_size = form.batch_size
@@ -54,7 +65,7 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 
         print("NOTE: Getting existing IE criteria for trial_id: ", trial_id)
 
-        # Find all existing ie criteria for the given trial_id and version_id and queries if any
+        # Find all existing ie criteria for the given trial_id and queries if any
         query = select(
             KitsaIESplit.criteria_type,
             KitsaIESplit.criteria_id,
@@ -68,7 +79,7 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
             KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
             )
         ).where(
-            KitsaIESplit.ie_source_id  == ie_id,
+            KitsaIESplit.ie_source_id  == trial_id,
         )
         logger.info("Building criteria list for IE Query Mapping generation.")
         
@@ -148,19 +159,19 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 
             delete_filters = []
             for criteria_type, criteria_list in final_criteria_ids.items():
-                    if criteria_list:
-                        criteria_ids = [item["criteria_id"] for item in criteria_list]
-                        delete_filters.append(
-                            and_(
-                                IEQueryMapping.criteria_type == criteria_type,
-                                IEQueryMapping.criteria_id.in_(criteria_ids)
-                            )
+                if criteria_list:
+                    criteria_ids = [item["criteria_id"] for item in criteria_list]
+                    delete_filters.append(
+                        and_(
+                            IEQueryMapping.criteria_type == criteria_type,
+                            IEQueryMapping.criteria_id.in_(criteria_ids)
                         )
-            
+                    )
+
             if delete_filters:
                 delete_result = await db.execute(select(IEQueryMapping)
                                                  .where(
-                IEQueryMapping.ie_source_id == ie_id,
+                IEQueryMapping.ie_source_id == trial_id,
                 or_(*delete_filters)
                 ))
                 entries_to_delete = delete_result.scalars().all()
@@ -176,7 +187,7 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 
             print("NOTE: Inserting new queries for trial_id: ", trial_id)
 
-            response = await insert_queries(db, ie_id, queries)
+            response = await insert_queries(db, trial_id, queries)
             if not response:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -187,20 +198,19 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 
             # Set IE Source Split Flag
             base_query = select(
-                                    KitsaIESplit.criteria_type,
-                                    KitsaIESplit.criteria_id,
-                                    KitsaIESplit.criteria_text
-                                ).distinct(
-                                ).outerjoin(
-                                    IEQueryMapping,
-                                    and_(
-                                        KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
-                                        KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
-                                        KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
-                                    )
-                                ).where(
-                                    KitsaIESplit.ie_source_id  == ie_id,
-                                )
+                KitsaIESplit.criteria_type,
+                KitsaIESplit.criteria_id,
+                KitsaIESplit.criteria_text
+            ).distinct().outerjoin(
+                IEQueryMapping,
+                and_(
+                    KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
+                    KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
+                    KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
+                )
+            ).where(
+                KitsaIESplit.ie_source_id  == trial_id,
+            )
              
             count_query = select(func.count()).select_from(base_query.subquery())
             count_result = await db.execute(count_query)
@@ -239,7 +249,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = IECQMGenerateRequestForm(
             user_id=33,
-            trial_id="NCT06028230",
+            trial_id=123,
             criteria_id_list={
                 "inclusion": [9],
                 "exclusion": [19]
