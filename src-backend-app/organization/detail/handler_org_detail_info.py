@@ -7,12 +7,16 @@ from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.utils.config_settings import get_settings
 
 # Import the necessary models
 from common.sqlalchemy_models.user.org import Organization, OrganizationContact, OrganizationMedia
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
+
+# Get application settings
+settings = get_settings()
 
 
 class OrgDetailRequest(BaseModel):
@@ -113,9 +117,18 @@ async def handler(request: OrgDetailRequest, db: DBSession):
             description=org.description,
             logo_url=org.logo_url,
             is_profile_visible=org.is_profile_visible,
-            profile_photo_original_url=org.profile_photo_original_url,
-            profile_photo_thumbnail_url=org.profile_photo_thumbnail_url,
-            profile_photo_medium_url=org.profile_photo_medium_url,
+            profile_photo_original_url=(
+                settings.s3_key_to_datastore_url(org.profile_photo_original_url)
+                if org.profile_photo_original_url else None
+            ),
+            profile_photo_thumbnail_url=(
+                settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
+                if org.profile_photo_thumbnail_url else None
+            ),
+            profile_photo_medium_url=(
+                settings.s3_key_to_datastore_url(org.profile_photo_medium_url)
+                if org.profile_photo_medium_url else None
+            ),
             address1=org.address1,
             address2=org.address2,
             city=org.city,
