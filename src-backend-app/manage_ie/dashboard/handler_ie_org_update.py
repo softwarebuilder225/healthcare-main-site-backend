@@ -31,8 +31,7 @@ class UpdateOrganizationsForm(BaseModel):
     and automatically adds new orgs, removes unassigned orgs, and reactivates archived ones.
     """
     user_id:    Optional[int]   = Field(None, description="User ID making the request")
-    trial_id:   Optional[str]   = Field(None, description="Trial identifier (NCT ID)")
-    version_id: Optional[int]   = Field(None, description="Version ID of the IESource")
+    trial_id:   Optional[int]   = Field(None, description="Trial PK")
     org_ids:    List[int]       = Field(..., description="List of organization IDs that should be assigned (empty list removes all)")
 
     permanently_delete: Optional[bool] = Field(False, description="If True, permanently delete removed orgs. If False, archive them.")
@@ -41,8 +40,7 @@ class UpdateOrganizationsForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "user_id": 47,
-                "trial_id": "NCT05966480",
-                "version_id": 1,
+                "trial_id": 123,
                 "org_ids": [881, 882, 883],
                 "permanently_delete": False
             }
@@ -50,12 +48,10 @@ class UpdateOrganizationsForm(BaseModel):
     }
 
 
-async def get_ie_source(trial_id: str, version_id: int, db: DBSession) -> IESource:
-    """Get IESource by trial_id and version_id"""
+async def get_ie_source(trial_id: int, db: DBSession) -> IESource:
     query = select(IESource).where(
         and_(
-            IESource.trial_id == trial_id,
-            IESource.version_id == version_id
+            IESource.id == trial_id,
         )
     )
     result = await db.execute(query)
@@ -64,7 +60,7 @@ async def get_ie_source(trial_id: str, version_id: int, db: DBSession) -> IESour
     if not ie_source:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"IESource not found for trial_id={trial_id}, version_id={version_id}"
+            detail=f"IESource not found for id={trial_id}"
         )
     
     return ie_source
@@ -142,7 +138,7 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     - Keeps existing active assignments unchanged
     """
     # 1. Get the IESource
-    ie_source = await get_ie_source(form.trial_id, form.version_id, db)
+    ie_source = await get_ie_source(form.trial_id, db)
     
     # 2. Get existing prescreenings for this IESource
     existing_prescreenings = await get_existing_prescreenings(ie_source.id, db)
@@ -329,8 +325,7 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id="NCT05966480",
-        version_id=1,
+        trial_id=123,
         org_ids=[881, 882, 883],
         permanently_delete=False
     )
@@ -343,8 +338,7 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id="NCT05966480",
-        version_id=1,
+        trial_id=123,
         org_ids=[881, 882, 883, 884, 885],  # Added 884, 885
         permanently_delete=False
     )
@@ -357,8 +351,7 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id="NCT05966480",
-        version_id=1,
+        trial_id=123,
         org_ids=[881, 882, 883],  # Removed 884, 885
         permanently_delete=False
     )
@@ -371,8 +364,7 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id="NCT05966480",
-        version_id=1,
+        trial_id=123,
         org_ids=[881, 882, 883, 884],  # Bring back 884
         permanently_delete=False
     )
@@ -385,8 +377,7 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id="NCT05966480",
-        version_id=1,
+        trial_id=123,
         org_ids=[],  # Empty list removes all
         permanently_delete=False
     )

@@ -40,8 +40,7 @@ class UpdateIESourceForm(BaseModel):
     user_id: Optional[int] = Field(None, description="User ID making the request")
 
     # Trial identification - these are the primary identifiers
-    trial_id:       Optional[str]   = Field(None, description="Trial identifier (NCT ID, e.g., NCT00001159)", min_length=1, max_length=20)
-    version_id:     Optional[int]   = Field(None, description="Version ID for update")
+    trial_id:       Optional[int]   = Field(None, description="PK")
     version_name:   Optional[str]   = Field(None, description="Protocol version name")
 
     # Trial information (for display/reference only, not stored in IESource)
@@ -62,8 +61,7 @@ class UpdateIESourceForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": "NCT00001159",
-                "version_id": 1,
+                "trial_id": 456,
                 "version_name": "Protocol v1.2",
                 "trial_display_name": "Drug X Diabetes Study",
                 "trial_title": "Phase III Study of Drug X in Type 2 Diabetes",
@@ -103,19 +101,16 @@ class UpdateIESourceForm(BaseModel):
 async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
     """
     Update an IESource (Inclusion/Exclusion criteria source).
-    Uses trial_id and version_id as natural key.
     """
     try:
         # -------------------------
         # Handle IESource
         # -------------------------
 
-        logger.info(f"Updating IESource for trial: {form.trial_id}, version: {form.version_id}")
-        
-        # Get existing IESource by natural key (trial_id, version_id)
+        logger.info(f"Updating IESource for trial: {form.trial_id}")
+
         ie_query = select(IESource).where(
-            IESource.trial_id == form.trial_id,
-            IESource.version_id == form.version_id
+            IESource.id == form.trial_id
         )
         ie_result = await db.execute(ie_query)
         ie_source = ie_result.scalar_one_or_none()
@@ -123,7 +118,7 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
         if ie_source is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"IESource not found for trial {form.trial_id} version {form.version_id}"
+                detail=f"IESource not found for trial {form.trial_id}"
             )
 
         # Update IESource fields
@@ -174,7 +169,7 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
             "version_id": ie_source.version_id
         }
         
-        message = f"IESource updated successfully for trial {form.trial_id} version {ie_source.version_id}"
+        message = f"IESource updated successfully for trial {form.trial_id}"
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -203,7 +198,6 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
 async def handler(form: UpdateIESourceForm, db: DBSession):
     """
     Update an IESource (Inclusion/Exclusion criteria source).
-    Uses trial_id (NCT ID) and version_id as the natural key.
     """
     return await update_ie_source(form, db)
 
@@ -214,8 +208,7 @@ if __name__ == "__main__":
     # Test updating an existing IESource
     request_update = UpdateIESourceForm(
         user_id=47,
-        trial_id="NCT00001159",
-        version_id=1,  # Specify version_id to update
+        trial_id=456,
         version_name="Protocol v1.3 - Updated",
         trial_title="Phase III Study of Drug X in Type 2 Diabetes - Updated",
         conditions=["Type 2 Diabetes", "Hyperglycemia", "Obesity"],

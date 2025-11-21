@@ -16,15 +16,13 @@ logger = logging.getLogger(__name__)
 class GetIESourceDetailsForm(BaseModel):
     """Request parameters for getting IESource details"""
     user_id: int = Field(..., description="User ID making the request")
-    trial_id: str = Field(..., description="Trial identifier (NCT ID, e.g., NCT00001159)")
-    version_id: int = Field(..., description="Version ID")
+    trial_id: int = Field(..., description="PK")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": "NCT00001159",
-                "version_id": 1
+                "trial_id": 456,
             }
         }
     }
@@ -40,13 +38,11 @@ class BasicCriterionResponse(BaseModel):
 async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
     """
     Get complete IESource (Inclusion/Exclusion criteria source) details.
-    Uses trial_id and version_id as natural key.
     """
     
     # Query IESource by natural key
     query = select(IESource).where(
-        IESource.trial_id == form.trial_id,
-        IESource.version_id == form.version_id
+        IESource.id == form.trial_id,
     )
     
     result = await db.execute(query)
@@ -55,7 +51,7 @@ async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
     if ie_source is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"IESource not found for trial {form.trial_id} version {form.version_id}"
+            detail=f"IESource not found for trial {form.trial_id}"
         )
     
     # Build basic criteria from IESource
@@ -110,14 +106,14 @@ async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
     
     return StandardResponse(
         status=ResponseStatus.SUCCESS,
-        message=f"IESource details retrieved successfully for trial {form.trial_id} version {form.version_id}",
+        message=f"IESource details retrieved successfully for trial {form.trial_id}",
         data=response_data
     )
 
 
 async def handler(form: GetIESourceDetailsForm, db: DBSession):
     """
-    Get complete IESource details by trial_id and version_id.
+    Get complete IESource details by PK.
     Returns all information about the inclusion/exclusion criteria source.
     """
     try:
@@ -144,8 +140,7 @@ if __name__ == "__main__":
 
     request = GetIESourceDetailsForm(
         user_id=47,
-        trial_id="NCT00001159",
-        version_id=1
+        trial_id=123,
     )
     
     result = test_handler(handler, request, stage='dev')

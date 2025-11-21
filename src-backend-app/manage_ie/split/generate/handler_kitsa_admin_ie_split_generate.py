@@ -23,8 +23,7 @@ logger = logging.getLogger(__name__)
 
 class IESplitGenerateRequestForm(BaseModel):
     user_id:    Optional[int]   = Field(None, description="Enter User ID")
-    trial_id:   Optional[str]   = Field(None, description="Trial ID of the trial")
-    version_id: Optional[int]   = Field(None, description="Version ID of the trial")
+    trial_id:   Optional[int]   = Field(None, description="PK")
     confirm:    Optional[bool]  = Field(False, description="Confirmation flag to proceed with splitting")
     source_criteria: str        = Field(..., description="Source inclusion/exclusion criteria text")
 
@@ -35,14 +34,13 @@ async def generate_split(form: IESplitGenerateRequestForm, db: DBSession) -> Dic
         raise Exception("Unauthorized: User does not have admin or superadmin privileges.")
 
     trial_id          = form.trial_id
-    version_id        = form.version_id
     source_criteria   = form.source_criteria
     confirm           = form.confirm
     stage             = get_settings().STAGE
 
     result = await db.execute(select(IESource, KitsaIESplit).outerjoin(
         KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
-    ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+    ).where(IESource.id==trial_id))
     
     rows = result.all()
     ie_source = rows[0][0]
@@ -176,8 +174,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = IESplitGenerateRequestForm(
         user_id         = 43,
-        trial_id        = "NCT06028230",
-        version_id      = 1,
+        trial_id        = 123,
         confirm         = True,
         source_criteria = """
         Inclusion Criteria:

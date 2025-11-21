@@ -1,14 +1,17 @@
 import logging 
 from typing                                      import Optional,Any, Dict
+
 from sqlalchemy                                  import select
+from fastapi                                     import HTTPException, status
 from pydantic                                    import BaseModel, Field
 from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode,IESource
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
-from common.utils.utils_smart_match              import get_ie_source_id
+
 
 logger = logging.getLogger(__name__)
+
 
 class IEInterimGlobalCodeRequestForm(BaseModel):
     user_id: int                  = Field(..., description="User ID making the request - Added by system")
@@ -31,7 +34,17 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
             )   
         
         trial_id        = form.trial_id
-        ie_id           = await get_ie_source_id(db, trial_id)
+        result = await db.execute(select(IESource).where(
+            IESource.id == trial_id,
+        ))
+        ie_source = result.scalar_one_or_none()
+
+        if ie_source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IESource not found for trial {trial_id}"
+            )
+
         query_title     = form.query_title
         query           = form.query
         query_display   = form.query_display
@@ -42,18 +55,18 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
         if query is None:
             return StandardResponse(status=ResponseStatus.ERROR, message="Query is required",data=None)
 
-        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.ie_source_id==ie_id))
+        item = await db.execute(select(IEInterimGlobalCode).where(IEInterimGlobalCode.ie_source_id==trial_id))
         item = item.scalars().first()   
         if item:
             await db.delete(item)
             await db.commit()
-        new_ie_interim_global_code = IEInterimGlobalCode(ie_source_id=ie_id,
+        new_ie_interim_global_code = IEInterimGlobalCode(ie_source_id=trial_id,
                                                             query_title=query_title,
                                                             query=query,
                                                             query_display=query_display)
         db.add(new_ie_interim_global_code)
 
-        ie_source = await db.execute(select(IESource).filter(IESource.id==ie_id))
+        ie_source = await db.execute(select(IESource).filter(IESource.id==trial_id))
         ie_source = ie_source.scalars().first()
         if ie_source:
             ie_source.interim_yn = True

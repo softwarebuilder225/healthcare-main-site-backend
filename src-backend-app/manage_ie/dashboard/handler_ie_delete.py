@@ -23,16 +23,14 @@ logger = logging.getLogger(__name__)
 class DeleteIESourceForm(BaseModel):
     """Request parameters for deleting an IESource"""
     user_id: int = Field(..., description="User ID making the request")
-    trial_id: str = Field(..., description="Trial identifier (NCT ID, e.g., NCT00001159)")
-    version_id: int = Field(..., description="Version ID to delete")
+    trial_id: int = Field(..., description="PK of IESource table")
     force: bool = Field(False, description="Force deletion even if prescreenings reference this IESource (will cascade delete)")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": "NCT00001159",
-                "version_id": 1,
+                "trial_id": 123,
                 "force": False
             }
         }
@@ -41,7 +39,7 @@ class DeleteIESourceForm(BaseModel):
 
 async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
     """
-    Delete an IESource (Inclusion/Exclusion criteria source) by trial_id and version_id.
+    Delete an IESource (Inclusion/Exclusion criteria source)
     
     **IMPORTANT CASCADE BEHAVIOR:**
     If MyPreScreening records reference this IESource (via trial_id_ie_source FK),
@@ -59,8 +57,7 @@ async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
     try:
         # Find the IESource
         ie_query = select(IESource).where(
-            IESource.trial_id == form.trial_id,
-            IESource.version_id == form.version_id
+            IESource.id == form.trial_id,
         )
         ie_result = await db.execute(ie_query)
         ie_source = ie_result.scalar_one_or_none()
@@ -68,7 +65,7 @@ async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
         if ie_source is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"IESource not found for trial {form.trial_id} version {form.version_id}"
+                detail=f"IESource not found for trial {form.trial_id}"
             )
         
         ie_source_id = ie_source.id
@@ -110,7 +107,7 @@ async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
             }
         }
         
-        message = f"Successfully deleted IESource for trial {form.trial_id} version {form.version_id}"
+        message = f"Successfully deleted IESource for trial {form.trial_id}"
         if prescreening_count > 0:
             message += f" (cascade deleted {prescreening_count} prescreening(s))"
         
@@ -140,7 +137,7 @@ async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
 
 async def handler(form: DeleteIESourceForm, db: DBSession):
     """
-    Delete an IESource by trial_id and version_id.
+    Delete an IESource
     
     **CASCADE WARNING:**
     If prescreenings reference this IESource, they will be cascade deleted along with
@@ -165,8 +162,7 @@ if __name__ == "__main__":
     # Test safe deletion (will fail if prescreenings exist)
     request_safe = DeleteIESourceForm(
         user_id=47,
-        trial_id="NCT00001159",
-        version_id=1,
+        trial_id=123,
         force=False  # Safe mode
     )
     
@@ -176,8 +172,7 @@ if __name__ == "__main__":
     # Test force deletion (will cascade delete prescreenings)
     request_force = DeleteIESourceForm(
         user_id=47,
-        trial_id="NCT00001159",
-        version_id=1,
+        trial_id=123,
         force=True  # Force mode - dangerous!
     )
     
