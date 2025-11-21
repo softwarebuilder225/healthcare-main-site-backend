@@ -73,8 +73,6 @@ from prescreening.dashboard.handler_prescreening_list     import handler as list
 from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
-from manage.ie.mange_ie_routes                            import manage_ie_router
-
 
 # Create router with prefix and tag
 manage_router = APIRouter()
@@ -1510,6 +1508,3 @@ async def delete_prescreenings(
     form.is_admin = True
 
     return await delete_prescreening_handler(form, db)
-
-
-manage_router.include_router(manage_ie_router,      prefix="/ie",       tags=["I/E Criteria"])
