@@ -1,4 +1,5 @@
 import logging
+from collections import defaultdict
 from sqlalchemy import select, func, or_, desc, and_
 from pydantic import BaseModel, Field
 from typing import Optional, List
@@ -60,13 +61,78 @@ class DetailedTrialResponse(BaseModel):
     is_visible: Optional[bool] = Field(None, description="Visibility setting from SiteDataCtGovTrials")
     start_date: Optional[str] = Field(None, description="Study start date")
     completion_date: Optional[str] = Field(None, description="Study completion date")
-    overall_status: Optional[str] = Field(None, description="User-friendly overall study status display")
+    overall_status: Optional[str] = Field(None, description="User-friendly overall status display")
     study_type: Optional[str] = Field(None, description="Type of study")
     phase: Optional[str] = Field(None, description="Study phase")
     conditions: Optional[List[str]] = Field(None, description="List of conditions")
     central_contacts: Optional[List[CentralContactResponse]] = Field(None, description="Central contacts for the trial")
     investigators: Optional[List[FacilityInvestigatorResponse]] = Field(None, description="Facility investigators")
     facility_contacts: Optional[List[FacilityContactResponse]] = Field(None, description="Facility contacts")
+
+
+def _build_trials_filter(site_id: int, nct_id: Optional[str], show_visible: Optional[bool]):
+    """Build the WHERE clause filter for trials queries.
+    
+    This is extracted to avoid duplication between count and main query.
+    """
+    return and_(
+        # Apply nct_id filter if provided
+        Studies.nct_id == nct_id if nct_id else True,
+        or_(
+            # Auto-mapped trials from ctgov (only show if show_visible is None or True, never for False)
+            and_(
+                KitsaCtGovSiteMapping.site_id == site_id,
+                or_(
+                    # No user override exists (only for show_visible=None or True)
+                    and_(
+                        SiteDataCtGovTrials.trial_id.is_(None),
+                        or_(
+                            show_visible is None,
+                            show_visible == True
+                        )
+                    ),
+                    # User override exists and is visible (for show_visible=True or None)
+                    and_(
+                        SiteDataCtGovTrials.site_id == site_id,
+                        or_(
+                            # If show_visible is True, only show visible overrides
+                            and_(
+                                show_visible == True,
+                                or_(
+                                    SiteDataCtGovTrials.is_visible == True,
+                                    SiteDataCtGovTrials.is_visible.is_(None)
+                                )
+                            ),
+                            # If show_visible is None, show all overrides
+                            show_visible is None
+                        )
+                    )
+                )
+            ),
+            # User-added trials (filter by show_visible)
+            and_(
+                SiteDataCtGovTrials.site_id == site_id,
+                # Apply visibility filter based on show_visible parameter
+                or_(
+                    # If show_visible is True, show only visible trials
+                    and_(
+                        show_visible == True,
+                        or_(
+                            SiteDataCtGovTrials.is_visible == True,
+                            SiteDataCtGovTrials.is_visible.is_(None)
+                        )
+                    ),
+                    # If show_visible is False, show only hidden trials
+                    and_(
+                        show_visible == False,
+                        SiteDataCtGovTrials.is_visible == False
+                    ),
+                    # If show_visible is None, show all trials
+                    show_visible is None
+                )
+            )
+        )
+    )
 
 
 async def handler(form: SiteDetailTrialsRequest, db: DBSession):
@@ -102,6 +168,9 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
     sort_dir = form.pagination.sort_dir
     
     try:
+        # Build the base query structure for reuse
+        trials_filter = _build_trials_filter(site_id, form.nct_id, form.show_visible)
+        
         # Step 1: Get the total count for pagination
         count_query = select(func.count(func.distinct(Studies.nct_id))).select_from(
             Studies
@@ -116,66 +185,7 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 Studies.nct_id == SiteDataCtGovTrials.trial_id,
                 SiteDataCtGovTrials.site_id == site_id
             )
-        ).where(
-            and_(
-                # Apply nct_id filter if provided
-                Studies.nct_id == form.nct_id if form.nct_id else True,
-                or_(
-                    # Auto-mapped trials from ctgov (only show if show_visible is None or True, never for False)
-                    and_(
-                        KitsaCtGovSiteMapping.site_id == site_id,
-                        or_(
-                            # No user override exists (only for show_visible=None or True)
-                            and_(
-                                SiteDataCtGovTrials.trial_id.is_(None),
-                                or_(
-                                    form.show_visible is None,
-                                    form.show_visible == True
-                                )
-                            ),
-                            # User override exists and is visible (for show_visible=True or None)
-                            and_(
-                                SiteDataCtGovTrials.site_id == site_id,
-                                or_(
-                                    # If show_visible is True, only show visible overrides
-                                    and_(
-                                        form.show_visible == True,
-                                        or_(
-                                            SiteDataCtGovTrials.is_visible == True,
-                                            SiteDataCtGovTrials.is_visible.is_(None)
-                                        )
-                                    ),
-                                    # If show_visible is None, show all overrides
-                                    form.show_visible is None
-                                )
-                            )
-                        )
-                    ),
-                    # User-added trials (filter by show_visible)
-                    and_(
-                        SiteDataCtGovTrials.site_id == site_id,
-                        # Apply visibility filter based on show_visible parameter
-                        or_(
-                            # If show_visible is True, show only visible trials
-                            and_(
-                                form.show_visible == True,
-                                or_(
-                                    SiteDataCtGovTrials.is_visible == True,
-                                    SiteDataCtGovTrials.is_visible.is_(None)
-                                )
-                            ),
-                            # If show_visible is False, show only hidden trials
-                            and_(
-                                form.show_visible == False,
-                                SiteDataCtGovTrials.is_visible == False
-                            ),
-                            # If show_visible is None, show all trials
-                            form.show_visible is None
-                        )
-                    )
-                )
-            )
-        )
+        ).where(trials_filter)
         
         count_result = await db.execute(count_query)
         total_count = count_result.scalar() or 0
@@ -221,7 +231,8 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             Studies.overall_status.label('overall_status'),
             Studies.study_type.label('study_type'),
             Studies.phase.label('phase'),
-            func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids')
+            func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids'),
+            func.array_agg(func.distinct(Facilities.status)).filter(KitsaCtGovSiteMapping.site_id == site_id).label('facility_statuses')
         ).select_from(
             Studies
         ).outerjoin(
@@ -239,66 +250,7 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             IdInformation, Studies.nct_id == IdInformation.nct_id
         ).outerjoin(
             Sponsors, Studies.nct_id == Sponsors.nct_id
-        ).where(
-            and_(
-                # Apply nct_id filter if provided
-                Studies.nct_id == form.nct_id if form.nct_id else True,
-                or_(
-                    # Auto-mapped trials from ctgov (only show if show_visible is None or True, never for False)
-                    and_(
-                        KitsaCtGovSiteMapping.site_id == site_id,
-                        or_(
-                            # No user override exists (only for show_visible=None or True)
-                            and_(
-                                SiteDataCtGovTrials.trial_id.is_(None),
-                                or_(
-                                    form.show_visible is None,
-                                    form.show_visible == True
-                                )
-                            ),
-                            # User override exists and is visible (for show_visible=True or None)
-                            and_(
-                                SiteDataCtGovTrials.site_id == site_id,
-                                or_(
-                                    # If show_visible is True, only show visible overrides
-                                    and_(
-                                        form.show_visible == True,
-                                        or_(
-                                            SiteDataCtGovTrials.is_visible == True,
-                                            SiteDataCtGovTrials.is_visible.is_(None)
-                                        )
-                                    ),
-                                    # If show_visible is None, show all overrides
-                                    form.show_visible is None
-                                )
-                            )
-                        )
-                    ),
-                    # User-added trials (filter by show_visible)
-                    and_(
-                        SiteDataCtGovTrials.site_id == site_id,
-                        # Apply visibility filter based on show_visible parameter
-                        or_(
-                            # If show_visible is True, show only visible trials
-                            and_(
-                                form.show_visible == True,
-                                or_(
-                                    SiteDataCtGovTrials.is_visible == True,
-                                    SiteDataCtGovTrials.is_visible.is_(None)
-                                )
-                            ),
-                            # If show_visible is False, show only hidden trials
-                            and_(
-                                form.show_visible == False,
-                                SiteDataCtGovTrials.is_visible == False
-                            ),
-                            # If show_visible is None, show all trials
-                            form.show_visible is None
-                        )
-                    )
-                )
-            )
-        ).group_by(
+        ).where(trials_filter).group_by(
             Studies.nct_id,
             Studies.official_title,
             Studies.brief_title,
@@ -315,14 +267,13 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         # Get all trial IDs and facility IDs for the additional queries
         all_trial_ids = [trial.nct_id for trial in trials]
         
-        # Extract all facility IDs from the trials (removing None values)
-        ctgov_facility_ids = set()
-        for trial in trials:
-            if trial.facility_ids:
-                for fid in trial.facility_ids:
-                    if fid is not None:
-                        ctgov_facility_ids.add(fid)
-        ctgov_facility_ids = list(ctgov_facility_ids)
+        # Extract all unique facility IDs efficiently
+        ctgov_facility_ids = list({
+            fid for trial in trials 
+            if trial.facility_ids 
+            for fid in trial.facility_ids 
+            if fid is not None
+        })
         
         # Step 3: Get override data from SiteDataCtGovTrials
         override_query = select(
@@ -354,10 +305,8 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             CentralContacts.nct_id.in_(all_trial_ids)
         )
         central_contacts_result = await db.execute(central_contacts_query)
-        central_contacts_dict = {}
+        central_contacts_dict = defaultdict(list)
         for contact in central_contacts_result.scalars().all():
-            if contact.nct_id not in central_contacts_dict:
-                central_contacts_dict[contact.nct_id] = []
             central_contacts_dict[contact.nct_id].append(CentralContactResponse(
                 contact_type=contact.contact_type,
                 name=contact.name,
@@ -366,42 +315,40 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 role=contact.role
             ))
         
-        # Step 6: Get facility investigators for all trials
-        investigators_query = select(FacilityInvestigators).where(
-            and_(
-                FacilityInvestigators.nct_id.in_(all_trial_ids),
-                FacilityInvestigators.facility_id.in_(ctgov_facility_ids) if ctgov_facility_ids else False
+        # Step 6: Get facility investigators (only if we have facility IDs)
+        investigators_dict = defaultdict(list)
+        if ctgov_facility_ids:
+            investigators_query = select(FacilityInvestigators).where(
+                and_(
+                    FacilityInvestigators.nct_id.in_(all_trial_ids),
+                    FacilityInvestigators.facility_id.in_(ctgov_facility_ids)
+                )
             )
-        )
-        investigators_result = await db.execute(investigators_query)
-        investigators_dict = {}
-        for investigator in investigators_result.scalars().all():
-            if investigator.nct_id not in investigators_dict:
-                investigators_dict[investigator.nct_id] = []
-            investigators_dict[investigator.nct_id].append(FacilityInvestigatorResponse(
-                role=investigator.role,
-                name=investigator.name
-            ))
+            investigators_result = await db.execute(investigators_query)
+            for investigator in investigators_result.scalars().all():
+                investigators_dict[investigator.nct_id].append(FacilityInvestigatorResponse(
+                    role=investigator.role,
+                    name=investigator.name
+                ))
         
-        # Step 7: Get facility contacts for all trials
-        facility_contacts_query = select(FacilityContacts).where(
-            and_(
-                FacilityContacts.nct_id.in_(all_trial_ids),
-                FacilityContacts.facility_id.in_(ctgov_facility_ids) if ctgov_facility_ids else False
+        # Step 7: Get facility contacts (only if we have facility IDs)
+        facility_contacts_dict = defaultdict(list)
+        if ctgov_facility_ids:
+            facility_contacts_query = select(FacilityContacts).where(
+                and_(
+                    FacilityContacts.nct_id.in_(all_trial_ids),
+                    FacilityContacts.facility_id.in_(ctgov_facility_ids)
+                )
             )
-        )
-        facility_contacts_result = await db.execute(facility_contacts_query)
-        facility_contacts_dict = {}
-        for contact in facility_contacts_result.scalars().all():
-            if contact.nct_id not in facility_contacts_dict:
-                facility_contacts_dict[contact.nct_id] = []
-            facility_contacts_dict[contact.nct_id].append(FacilityContactResponse(
-                contact_type=contact.contact_type,
-                name=contact.name,
-                email=contact.email,
-                phone=contact.phone,
-                phone_extension=contact.phone_extension
-            ))
+            facility_contacts_result = await db.execute(facility_contacts_query)
+            for contact in facility_contacts_result.scalars().all():
+                facility_contacts_dict[contact.nct_id].append(FacilityContactResponse(
+                    contact_type=contact.contact_type,
+                    name=contact.name,
+                    email=contact.email,
+                    phone=contact.phone,
+                    phone_extension=contact.phone_extension
+                ))
         
         # Step 8: Merge data with override logic
         data = []
@@ -410,7 +357,12 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             override_data = overrides.get(nct_id)
             
             # Apply override logic
-            recruitment_status = trial.overall_status  # Default from ctgov
+            # Default recruitment_status from facility status (site-specific), fallback to overall_status
+            # Get first non-None facility status from the array
+            facility_status = None
+            if trial.facility_statuses:
+                facility_status = next((s for s in trial.facility_statuses if s is not None), None)
+            recruitment_status = facility_status or trial.overall_status
             from_user = False  # Default
             is_visible = None  # Default (None means no override)
             
@@ -445,9 +397,9 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 "study_type": trial.study_type,
                 "phase": trial.phase,
                 "conditions": conditions_dict.get(nct_id, []),
-                "central_contacts": central_contacts_dict.get(nct_id, []),
-                "investigators": investigators_dict.get(nct_id, []),
-                "facility_contacts": facility_contacts_dict.get(nct_id, [])
+                "central_contacts": list(central_contacts_dict.get(nct_id, [])),
+                "investigators": list(investigators_dict.get(nct_id, [])),
+                "facility_contacts": list(facility_contacts_dict.get(nct_id, []))
             })
         
         pagination_dict = get_pagination_dict(
