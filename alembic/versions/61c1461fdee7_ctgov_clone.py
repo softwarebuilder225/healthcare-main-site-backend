@@ -417,6 +417,8 @@ def upgrade() -> None:
     create_index_if_not_exists('index_studies_on_study_first_submitted_date', 'studies', ['study_first_submitted_date'], 'ctgov')
     create_index_if_not_exists('index_studies_on_study_first_submitted_qc_date', 'studies', ['study_first_submitted_qc_date'], 'ctgov')
     create_index_if_not_exists('index_studies_on_study_type', 'studies', ['study_type'], 'ctgov')
+    create_index_if_not_exists('index_studies_on_start_date', 'studies', ['start_date'], 'ctgov')
+    create_index_if_not_exists('index_studies_on_completion_date', 'studies', ['completion_date'], 'ctgov')
     
     # Id information indexes
     create_index_if_not_exists('index_id_information_on_id_type', 'id_information', ['id_type'], 'ctgov')
