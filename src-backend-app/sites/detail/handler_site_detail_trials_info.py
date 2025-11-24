@@ -171,7 +171,7 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         # Build the base query structure for reuse
         trials_filter = _build_trials_filter(site_id, form.nct_id, form.show_visible)
         
-        # Step 1: Get the total count for pagination
+        # Step 1: Get the total count for pagination (optimized - no unnecessary joins)
         count_query = select(func.count(func.distinct(Studies.nct_id))).select_from(
             Studies
         ).outerjoin(
@@ -204,7 +204,8 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 }
             )
         
-        # Step 2: Get paginated trial details with proper joins and sorting
+        # Step 2: Get paginated trial details - OPTIMIZED query structure
+        # Get basic trial info first without expensive aggregations
         order_by_column = Studies.start_date  # Default
         if sort_by == "title":
             order_by_column = Studies.official_title
@@ -220,19 +221,16 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         if sort_dir.lower() == "desc":
             order_by_column = desc(order_by_column)
         
-        trials_query = select(
+        # First get the basic trial data sorted and paginated
+        base_trials_query = select(
             Studies.nct_id,
-            func.array_agg(func.distinct(IdInformation.id_value)).label('trial_identifier'),
-            func.array_agg(func.distinct(Sponsors.name)).label('sponsors'),
             Studies.official_title.label('title'),
             Studies.brief_title.label('brief_title'),
             Studies.start_date.label('start_date'),
             Studies.completion_date.label('completion_date'),
             Studies.overall_status.label('overall_status'),
             Studies.study_type.label('study_type'),
-            Studies.phase.label('phase'),
-            func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids'),
-            func.array_agg(func.distinct(Facilities.status)).filter(KitsaCtGovSiteMapping.site_id == site_id).label('facility_statuses')
+            Studies.phase.label('phase')
         ).select_from(
             Studies
         ).outerjoin(
@@ -246,10 +244,6 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 Studies.nct_id == SiteDataCtGovTrials.trial_id,
                 SiteDataCtGovTrials.site_id == site_id
             )
-        ).outerjoin(
-            IdInformation, Studies.nct_id == IdInformation.nct_id
-        ).outerjoin(
-            Sponsors, Studies.nct_id == Sponsors.nct_id
         ).where(trials_filter).group_by(
             Studies.nct_id,
             Studies.official_title,
@@ -261,17 +255,71 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             Studies.phase
         ).order_by(order_by_column).offset(page * limit).limit(limit)
         
-        trials_result = await db.execute(trials_query)
-        trials = trials_result.mappings().all()
+        base_trials_result = await db.execute(base_trials_query)
+        trials = base_trials_result.mappings().all()
         
-        # Get all trial IDs and facility IDs for the additional queries
+        # Get all trial IDs for the additional queries
         all_trial_ids = [trial.nct_id for trial in trials]
+        
+        if not all_trial_ids:
+            return StandardResponse(
+                status=ResponseStatus.SUCCESS,
+                message="No trials found for this site",
+                data={
+                    "trials": [],
+                    "pagination": get_pagination_dict(
+                        total_count=0,
+                        page=page,
+                        limit=limit
+                    )
+                }
+            )
+        
+        # Now fetch aggregated data separately for just these trial IDs
+        # Step 2a: Get trial identifiers
+        trial_ids_query = select(
+            IdInformation.nct_id,
+            func.array_agg(func.distinct(IdInformation.id_value)).label('trial_identifier')
+        ).where(
+            IdInformation.nct_id.in_(all_trial_ids)
+        ).group_by(IdInformation.nct_id)
+        trial_ids_result = await db.execute(trial_ids_query)
+        trial_ids_dict = {row.nct_id: row.trial_identifier for row in trial_ids_result.mappings().all()}
+        
+        # Step 2b: Get sponsors
+        sponsors_query = select(
+            Sponsors.nct_id,
+            func.array_agg(func.distinct(Sponsors.name)).label('sponsors')
+        ).where(
+            Sponsors.nct_id.in_(all_trial_ids)
+        ).group_by(Sponsors.nct_id)
+        sponsors_result = await db.execute(sponsors_query)
+        sponsors_dict = {row.nct_id: row.sponsors for row in sponsors_result.mappings().all()}
+        
+        # Step 2c: Get facility IDs and statuses for this site
+        facility_info_query = select(
+            Facilities.nct_id,
+            func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids'),
+            func.array_agg(func.distinct(Facilities.status)).label('facility_statuses')
+        ).select_from(
+            Facilities
+        ).join(
+            KitsaCtGovSiteMapping,
+            Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
+        ).where(
+            and_(
+                Facilities.nct_id.in_(all_trial_ids),
+                KitsaCtGovSiteMapping.site_id == site_id
+            )
+        ).group_by(Facilities.nct_id)
+        facility_info_result = await db.execute(facility_info_query)
+        facility_info_dict = {row.nct_id: row for row in facility_info_result.mappings().all()}
         
         # Extract all unique facility IDs efficiently
         ctgov_facility_ids = list({
-            fid for trial in trials 
-            if trial.facility_ids 
-            for fid in trial.facility_ids 
+            fid for row in facility_info_dict.values()
+            if row.facility_ids
+            for fid in row.facility_ids
             if fid is not None
         })
         
@@ -355,13 +403,14 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         for trial in trials:
             nct_id = trial.nct_id
             override_data = overrides.get(nct_id)
+            facility_info = facility_info_dict.get(nct_id)
             
             # Apply override logic
             # Default recruitment_status from facility status (site-specific), fallback to overall_status
             # Get first non-None facility status from the array
             facility_status = None
-            if trial.facility_statuses:
-                facility_status = next((s for s in trial.facility_statuses if s is not None), None)
+            if facility_info and facility_info.facility_statuses:
+                facility_status = next((s for s in facility_info.facility_statuses if s is not None), None)
             recruitment_status = facility_status or trial.overall_status
             from_user = False  # Default
             is_visible = None  # Default (None means no override)
@@ -384,8 +433,8 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             
             data.append({
                 "nct_id": nct_id,
-                "trial_identifier": trial.trial_identifier or [],
-                "sponsors": trial.sponsors or [],
+                "trial_identifier": trial_ids_dict.get(nct_id, []),
+                "sponsors": sponsors_dict.get(nct_id, []),
                 "title": trial.title or "",
                 "brief_title": trial.brief_title,
                 "recruitment_status": recruitment_status_display,
@@ -430,7 +479,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = SiteDetailTrialsRequest(
-        profile_id="175-retina-vitr-edmond-oklahoma-02b79c",
+        profile_id="care-united-res-forney-texas-d26c7d",
         pagination={"page": 0, "limit": 2}
     )
     result = test_handler(handler, request, stage='dev')
