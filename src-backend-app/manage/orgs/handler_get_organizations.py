@@ -96,6 +96,7 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
         org_dict = {
             "id": org.id,
             "org_uq_id": org.org_uq_id,
+            "profile_id": org.profile_id,
             "name": org.name,
             "org_type": org.org_type.value,
             "description": org.description,
