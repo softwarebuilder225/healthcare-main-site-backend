@@ -90,10 +90,7 @@ async def handler(request: OrgSitesListRequest, db: DBSession):
             OrganizationSiteAssociation.site_id == KitsaSite.id
         ).outerjoin(
             KitsaSiteNameLocation,
-            and_(
-                KitsaSite.id == KitsaSiteNameLocation.site_id,
-                KitsaSiteNameLocation.is_primary == True
-            )
+            KitsaSite.id == KitsaSiteNameLocation.site_id
         ).outerjoin(
             SiteMedia,
             and_(
@@ -227,7 +224,7 @@ if __name__ == "__main__":
     
     # Test retrieval
     request = OrgSitesListRequest(
-        profile_id="kitsa",
+        profile_id="ad9db4ea-2495-4c35-9e7e-93e8a19b4a99",
         page=0,
         limit=20,
         sort_by="name",
