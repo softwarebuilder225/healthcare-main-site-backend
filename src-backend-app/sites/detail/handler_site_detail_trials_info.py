@@ -1,4 +1,5 @@
 import logging
+import asyncio
 from collections import defaultdict
 from sqlalchemy import select, func, or_, desc, and_
 from pydantic import BaseModel, Field
@@ -206,20 +207,25 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         
         # Step 2: Get paginated trial details - OPTIMIZED query structure
         # Get basic trial info first without expensive aggregations
-        order_by_column = Studies.start_date  # Default
-        if sort_by == "title":
-            order_by_column = Studies.official_title
-        elif sort_by == "recruitment_status":
-            order_by_column = Studies.overall_status
-        elif sort_by == "start_date":
-            order_by_column = Studies.start_date
-        elif sort_by == "completion_date":
-            order_by_column = Studies.completion_date
-        elif sort_by == "phase":
-            order_by_column = Studies.phase
+        # Default sort: completion_date DESC, start_date DESC, then recruitment_status
+        order_by_columns = []
         
-        if sort_dir.lower() == "desc":
-            order_by_column = desc(order_by_column)
+        if sort_by == "title":
+            order_by_columns = [Studies.official_title if sort_dir.lower() == "asc" else desc(Studies.official_title)]
+        elif sort_by == "recruitment_status":
+            order_by_columns = [Studies.overall_status if sort_dir.lower() == "asc" else desc(Studies.overall_status)]
+        elif sort_by == "start_date":
+            order_by_columns = [Studies.start_date if sort_dir.lower() == "asc" else desc(Studies.start_date)]
+        elif sort_by == "completion_date":
+            order_by_columns = [Studies.completion_date if sort_dir.lower() == "asc" else desc(Studies.completion_date)]
+        elif sort_by == "phase":
+            order_by_columns = [Studies.phase if sort_dir.lower() == "asc" else desc(Studies.phase)]
+        else:
+            # Default: sort by completion_date DESC, then start_date DESC, then recruitment_status
+            order_by_columns = [
+                desc(Studies.start_date),
+                desc(Studies.completion_date)
+            ]
         
         # First get the basic trial data sorted and paginated
         base_trials_query = select(
@@ -253,7 +259,7 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             Studies.overall_status,
             Studies.study_type,
             Studies.phase
-        ).order_by(order_by_column).offset(page * limit).limit(limit)
+        ).order_by(*order_by_columns).offset(page * limit).limit(limit)
         
         base_trials_result = await db.execute(base_trials_query)
         trials = base_trials_result.mappings().all()
@@ -275,45 +281,112 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 }
             )
         
-        # Now fetch aggregated data separately for just these trial IDs
-        # Step 2a: Get trial identifiers
-        trial_ids_query = select(
-            IdInformation.nct_id,
-            func.array_agg(func.distinct(IdInformation.id_value)).label('trial_identifier')
-        ).where(
-            IdInformation.nct_id.in_(all_trial_ids)
-        ).group_by(IdInformation.nct_id)
-        trial_ids_result = await db.execute(trial_ids_query)
-        trial_ids_dict = {row.nct_id: row.trial_identifier for row in trial_ids_result.mappings().all()}
+        # Now fetch aggregated data IN PARALLEL for just these trial IDs
+        # This is a major performance optimization - all these queries are independent
         
-        # Step 2b: Get sponsors
-        sponsors_query = select(
-            Sponsors.nct_id,
-            func.array_agg(func.distinct(Sponsors.name)).label('sponsors')
-        ).where(
-            Sponsors.nct_id.in_(all_trial_ids)
-        ).group_by(Sponsors.nct_id)
-        sponsors_result = await db.execute(sponsors_query)
-        sponsors_dict = {row.nct_id: row.sponsors for row in sponsors_result.mappings().all()}
+        async def get_trial_identifiers():
+            query = select(
+                IdInformation.nct_id,
+                func.array_agg(func.distinct(IdInformation.id_value)).label('trial_identifier')
+            ).where(
+                IdInformation.nct_id.in_(all_trial_ids)
+            ).group_by(IdInformation.nct_id)
+            result = await db.execute(query)
+            return {row.nct_id: row.trial_identifier for row in result.mappings().all()}
         
-        # Step 2c: Get facility IDs and statuses for this site
-        facility_info_query = select(
-            Facilities.nct_id,
-            func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids'),
-            func.array_agg(func.distinct(Facilities.status)).label('facility_statuses')
-        ).select_from(
-            Facilities
-        ).join(
-            KitsaCtGovSiteMapping,
-            Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
-        ).where(
-            and_(
-                Facilities.nct_id.in_(all_trial_ids),
-                KitsaCtGovSiteMapping.site_id == site_id
+        async def get_sponsors():
+            query = select(
+                Sponsors.nct_id,
+                func.array_agg(func.distinct(Sponsors.name)).label('sponsors')
+            ).where(
+                Sponsors.nct_id.in_(all_trial_ids)
+            ).group_by(Sponsors.nct_id)
+            result = await db.execute(query)
+            return {row.nct_id: row.sponsors for row in result.mappings().all()}
+        
+        async def get_facility_info():
+            query = select(
+                Facilities.nct_id,
+                func.array_agg(func.distinct(KitsaCtGovSiteMapping.ctgov_facility_id)).label('facility_ids'),
+                func.array_agg(func.distinct(Facilities.status)).label('facility_statuses')
+            ).select_from(
+                Facilities
+            ).join(
+                KitsaCtGovSiteMapping,
+                Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
+            ).where(
+                and_(
+                    Facilities.nct_id.in_(all_trial_ids),
+                    KitsaCtGovSiteMapping.site_id == site_id
+                )
+            ).group_by(Facilities.nct_id)
+            result = await db.execute(query)
+            return {row.nct_id: row for row in result.mappings().all()}
+        
+        async def get_overrides():
+            query = select(
+                SiteDataCtGovTrials.trial_id,
+                SiteDataCtGovTrials.recruitment_status,
+                SiteDataCtGovTrials.from_user,
+                SiteDataCtGovTrials.is_visible
+            ).where(
+                and_(
+                    SiteDataCtGovTrials.site_id == site_id,
+                    SiteDataCtGovTrials.trial_id.in_(all_trial_ids)
+                )
             )
-        ).group_by(Facilities.nct_id)
-        facility_info_result = await db.execute(facility_info_query)
-        facility_info_dict = {row.nct_id: row for row in facility_info_result.mappings().all()}
+            result = await db.execute(query)
+            return {row.trial_id: row for row in result.mappings().all()}
+        
+        async def get_conditions():
+            query = select(
+                Conditions.nct_id,
+                func.array_agg(Conditions.name).label('conditions')
+            ).where(
+                Conditions.nct_id.in_(all_trial_ids)
+            ).group_by(Conditions.nct_id)
+            result = await db.execute(query)
+            return {row.nct_id: row.conditions for row in result.mappings().all()}
+        
+        async def get_central_contacts():
+            query = select(
+                CentralContacts.nct_id,
+                CentralContacts.contact_type,
+                CentralContacts.name,
+                CentralContacts.phone,
+                CentralContacts.email,
+                CentralContacts.role
+            ).where(
+                CentralContacts.nct_id.in_(all_trial_ids)
+            )
+            result = await db.execute(query)
+            contacts_dict = defaultdict(list)
+            for row in result.mappings().all():
+                contacts_dict[row.nct_id].append(CentralContactResponse(
+                    contact_type=row.contact_type,
+                    name=row.name,
+                    phone=row.phone,
+                    email=row.email,
+                    role=row.role
+                ))
+            return contacts_dict
+        
+        # Execute all queries in parallel - MAJOR PERFORMANCE BOOST
+        (
+            trial_ids_dict,
+            sponsors_dict,
+            facility_info_dict,
+            overrides,
+            conditions_dict,
+            central_contacts_dict
+        ) = await asyncio.gather(
+            get_trial_identifiers(),
+            get_sponsors(),
+            get_facility_info(),
+            get_overrides(),
+            get_conditions(),
+            get_central_contacts()
+        )
         
         # Extract all unique facility IDs efficiently
         ctgov_facility_ids = list({
@@ -323,82 +396,64 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             if fid is not None
         })
         
-        # Step 3: Get override data from SiteDataCtGovTrials
-        override_query = select(
-            SiteDataCtGovTrials.trial_id,
-            SiteDataCtGovTrials.recruitment_status,
-            SiteDataCtGovTrials.from_user,
-            SiteDataCtGovTrials.is_visible
-        ).where(
-            and_(
-                SiteDataCtGovTrials.site_id == site_id,
-                SiteDataCtGovTrials.trial_id.in_(all_trial_ids)
-            )
-        )
-        override_result = await db.execute(override_query)
-        overrides = {row.trial_id: row for row in override_result.mappings().all()}
-        
-        # Step 4: Get conditions for all trials
-        conditions_query = select(
-            Conditions.nct_id,
-            func.array_agg(Conditions.name).label('conditions')
-        ).where(
-            Conditions.nct_id.in_(all_trial_ids)
-        ).group_by(Conditions.nct_id)
-        conditions_result = await db.execute(conditions_query)
-        conditions_dict = {row.nct_id: row.conditions for row in conditions_result.mappings().all()}
-        
-        # Step 5: Get central contacts for all trials
-        central_contacts_query = select(CentralContacts).where(
-            CentralContacts.nct_id.in_(all_trial_ids)
-        )
-        central_contacts_result = await db.execute(central_contacts_query)
-        central_contacts_dict = defaultdict(list)
-        for contact in central_contacts_result.scalars().all():
-            central_contacts_dict[contact.nct_id].append(CentralContactResponse(
-                contact_type=contact.contact_type,
-                name=contact.name,
-                phone=contact.phone,
-                email=contact.email,
-                role=contact.role
-            ))
-        
-        # Step 6: Get facility investigators (only if we have facility IDs)
+        # Fetch facility-specific data in parallel (only if we have facility IDs)
         investigators_dict = defaultdict(list)
-        if ctgov_facility_ids:
-            investigators_query = select(FacilityInvestigators).where(
-                and_(
-                    FacilityInvestigators.nct_id.in_(all_trial_ids),
-                    FacilityInvestigators.facility_id.in_(ctgov_facility_ids)
-                )
-            )
-            investigators_result = await db.execute(investigators_query)
-            for investigator in investigators_result.scalars().all():
-                investigators_dict[investigator.nct_id].append(FacilityInvestigatorResponse(
-                    role=investigator.role,
-                    name=investigator.name
-                ))
-        
-        # Step 7: Get facility contacts (only if we have facility IDs)
         facility_contacts_dict = defaultdict(list)
-        if ctgov_facility_ids:
-            facility_contacts_query = select(FacilityContacts).where(
-                and_(
-                    FacilityContacts.nct_id.in_(all_trial_ids),
-                    FacilityContacts.facility_id.in_(ctgov_facility_ids)
-                )
-            )
-            facility_contacts_result = await db.execute(facility_contacts_query)
-            for contact in facility_contacts_result.scalars().all():
-                facility_contacts_dict[contact.nct_id].append(FacilityContactResponse(
-                    contact_type=contact.contact_type,
-                    name=contact.name,
-                    email=contact.email,
-                    phone=contact.phone,
-                    phone_extension=contact.phone_extension
-                ))
         
-        # Step 8: Merge data with override logic
+        if ctgov_facility_ids:
+            async def get_investigators():
+                query = select(
+                    FacilityInvestigators.nct_id,
+                    FacilityInvestigators.role,
+                    FacilityInvestigators.name
+                ).where(
+                    and_(
+                        FacilityInvestigators.nct_id.in_(all_trial_ids),
+                        FacilityInvestigators.facility_id.in_(ctgov_facility_ids)
+                    )
+                )
+                result = await db.execute(query)
+                inv_dict = defaultdict(list)
+                for row in result.mappings().all():
+                    inv_dict[row.nct_id].append(FacilityInvestigatorResponse(
+                        role=row.role,
+                        name=row.name
+                    ))
+                return inv_dict
+            
+            async def get_facility_contacts():
+                query = select(
+                    FacilityContacts.nct_id,
+                    FacilityContacts.contact_type,
+                    FacilityContacts.name,
+                    FacilityContacts.email,
+                    FacilityContacts.phone,
+                    FacilityContacts.phone_extension
+                ).where(
+                    and_(
+                        FacilityContacts.nct_id.in_(all_trial_ids),
+                        FacilityContacts.facility_id.in_(ctgov_facility_ids)
+                    )
+                )
+                result = await db.execute(query)
+                contacts_dict = defaultdict(list)
+                for row in result.mappings().all():
+                    contacts_dict[row.nct_id].append(FacilityContactResponse(
+                        contact_type=row.contact_type,
+                        name=row.name,
+                        email=row.email,
+                        phone=row.phone,
+                        phone_extension=row.phone_extension
+                    ))
+                return contacts_dict
+            
+            # Execute facility queries in parallel
+            investigators_dict, facility_contacts_dict = await asyncio.gather(
+                get_investigators(),
+                get_facility_contacts()
+            )
+        
+        # Merge all data with override logic (all data already fetched in parallel)
         data = []
         for trial in trials:
             nct_id = trial.nct_id
