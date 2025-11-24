@@ -467,6 +467,22 @@ def upgrade() -> None:
                               ['id', 'nct_id'], 'ctgov')
     create_index_if_not_exists('idx_ctgov_studies_nct_id', 'studies', 
                               ['nct_id'], 'ctgov')
+    
+    # --------------------------------------------
+    # CRITICAL: CTGov Performance Indexes for Site Detail Trials
+    # --------------------------------------------
+    
+    # Composite indexes for facility investigators lookups (nct_id + facility_id filtering)
+    create_index_if_not_exists('idx_facility_investigators_nct_facility', 'facility_investigators', 
+                              ['nct_id', 'facility_id'], 'ctgov')
+    
+    # Composite indexes for facility contacts lookups (nct_id + facility_id filtering)
+    create_index_if_not_exists('idx_facility_contacts_nct_facility', 'facility_contacts', 
+                              ['nct_id', 'facility_id'], 'ctgov')
+    
+    # Composite index for site_data_ctgov_trials override lookups
+    create_index_if_not_exists('idx_site_data_ctgov_trials_site_trial', 'site_data_ctgov_trials', 
+                              ['site_id', 'trial_id'], 'sites')
 
     # --------------------------------------------
     # Indexes for Trial Finder Materialized View
