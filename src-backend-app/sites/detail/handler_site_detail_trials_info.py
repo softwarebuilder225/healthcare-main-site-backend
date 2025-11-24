@@ -172,14 +172,22 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
         # Build the base query structure for reuse
         trials_filter = _build_trials_filter(site_id, form.nct_id, form.show_visible)
         
-        # Step 1: Get the total count for pagination (optimized - no unnecessary joins)
+        # PERFORMANCE OPTIMIZATION: Start from site mapping instead of all trials
+        # This dramatically reduces the join size from 4M facilities to ~100-1000 facilities per site
+        # OLD: Studies (400K) → Facilities (4M) → Mapping → Filter by site_id
+        # NEW: Mapping (site_id) → Facilities (~1K) → Studies (~100)
+        
+        # Step 1: Get the total count for pagination (optimized - start from site)
         count_query = select(func.count(func.distinct(Studies.nct_id))).select_from(
-            Studies
-        ).outerjoin(
-            Facilities, Studies.nct_id == Facilities.nct_id
-        ).outerjoin(
-            KitsaCtGovSiteMapping, 
-            Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
+            KitsaCtGovSiteMapping
+        ).where(
+            KitsaCtGovSiteMapping.site_id == site_id
+        ).join(
+            Facilities, 
+            KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id
+        ).join(
+            Studies, 
+            Facilities.nct_id == Studies.nct_id
         ).outerjoin(
             SiteDataCtGovTrials,
             and_(
@@ -228,6 +236,7 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             ]
         
         # First get the basic trial data sorted and paginated
+        # PERFORMANCE: Start from site mapping to minimize join size
         base_trials_query = select(
             Studies.nct_id,
             Studies.official_title.label('title'),
@@ -238,12 +247,15 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
             Studies.study_type.label('study_type'),
             Studies.phase.label('phase')
         ).select_from(
-            Studies
-        ).outerjoin(
-            Facilities, Studies.nct_id == Facilities.nct_id
-        ).outerjoin(
-            KitsaCtGovSiteMapping, 
-            Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
+            KitsaCtGovSiteMapping
+        ).where(
+            KitsaCtGovSiteMapping.site_id == site_id
+        ).join(
+            Facilities, 
+            KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id
+        ).join(
+            Studies,
+            Facilities.nct_id == Studies.nct_id
         ).outerjoin(
             SiteDataCtGovTrials,
             and_(
