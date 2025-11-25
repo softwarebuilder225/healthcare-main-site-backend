@@ -45,6 +45,7 @@ class KitsaAdminIEDashboardForm(BaseModel):
 
 
 class IEDashboardItem(BaseModel):
+    id: int
     trial_id: str
     version_id: int
     version_name: Optional[str]
@@ -123,6 +124,7 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
 
         # SQLAlchemy query with JSON aggregation using the filtered subquery
         query = select(
+            filtered_sources.c.id,
             filtered_sources.c.trial_id,
             filtered_sources.c.version_id,
             filtered_sources.c.version_name,
@@ -159,6 +161,7 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
 
         # Group by IESource fields (including notes and tags from filtered_sources)
         query = query.group_by(
+            filtered_sources.c.id,
             filtered_sources.c.trial_id,
             filtered_sources.c.version_id,
             filtered_sources.c.version_name,
@@ -187,6 +190,7 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
         data = []
         for row in results:
             row_dict = IEDashboardItem(
+                id=row.id,
                 trial_id=row.trial_id,
                 version_id=row.version_id,
                 version_name=row.version_name,
