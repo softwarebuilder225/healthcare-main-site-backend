@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class AddSiteTrialForm(BaseModel):
-    site_id: int = Field(..., description="ID of the site to which the trial will be added")
+    profile_id: str = Field(..., description="Profile ID of the site to which the trial will be added")
     nct_id: str = Field(..., description="NCT ID of the trial to be added")
     is_visible: Optional[bool] = Field(None, description="Visibility setting for the trial")
     recruitment_status: Optional[str] = Field(None, description="Custom recruitment status for the trial")
@@ -30,20 +30,20 @@ class AddSiteTrialResponse(BaseModel):
 
 
 
-async def _validate_site_information(db: DBSession, site_id: int) -> KitsaSite:
-    """Validate and retrieve site information for the given site ID."""
-    stmt = select(KitsaSite.id).where(KitsaSite.id == site_id)
+async def _validate_site_information(db: DBSession, profile_id: str) -> KitsaSite:
+    """Validate and retrieve site information for the given profile ID."""
+    stmt = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
     result = await db.execute(stmt)
     
     site_info = result.scalar_one_or_none()
     if not site_info:
-        logger.warning(f"No site information found for site ID: {site_id}")
+        logger.warning(f"No site information found for profile_id: {profile_id}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message="Site Information not found",
             data=None
         )
-    logger.info(f"Site information validated for site ID: {site_id}")
+    logger.info(f"Site information validated for profile_id: {profile_id}")
     return site_info
 
 
@@ -59,17 +59,19 @@ async def handler(form: AddSiteTrialForm, db: DBSession) -> StandardResponse:
     - from_user = False: Trial IS in ctgov mapping for this site (from ctgov data)
     
     Args:
-        form: Contains site_id, nct_id, and optional is_visible and recruitment_status
+        form: Contains profile_id, nct_id, and optional is_visible and recruitment_status
         db: Database session
         
     Returns:
         StandardResponse with operation result and trial details
     """
     try:
-        # Validate site information
-        response = await _validate_site_information(db, form.site_id)
-        if type(response) is StandardResponse:
-            return response
+        # Validate site information and get site
+        site = await _validate_site_information(db, form.profile_id)
+        if type(site) is StandardResponse:
+            return site
+        
+        site_id = site.id
         
         # Check if this trial is already in ctgov mapping for this site
         # If it exists in ctgov, from_user should be False
@@ -79,7 +81,7 @@ async def handler(form: AddSiteTrialForm, db: DBSession) -> StandardResponse:
         ).join(
             Facilities, KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id
         ).where(
-            KitsaCtGovSiteMapping.site_id == form.site_id,
+            KitsaCtGovSiteMapping.site_id == site_id,
             Facilities.nct_id == form.nct_id
         )
         
@@ -91,7 +93,7 @@ async def handler(form: AddSiteTrialForm, db: DBSession) -> StandardResponse:
         
         # Prepare values for upsert
         insert_values = {
-            'site_id': form.site_id,
+            'site_id': site_id,
             'trial_id': form.nct_id,
             'from_user': from_user_value,
         }

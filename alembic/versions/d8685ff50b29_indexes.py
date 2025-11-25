@@ -25,7 +25,6 @@ def upgrade() -> None:
 
     print("IMPORTANT: RUN THIS MANUALLY -- alembic/create_concurrent_indexes.py")
     
-
     list_uq_idx = get_unique_constraints_and_indexes()
 
     # --------------------------------------------
@@ -532,26 +531,32 @@ def upgrade() -> None:
                               ['nct_id', 'id', 'status'], 'ctgov')
 
     # --------------------------------------------
-    # Indexes for Trial Finder Materialized View
+    # Indexes for Trial Finder Dashboard (Materialized View)
     # --------------------------------------------
     
-    # Primary search and filter indexes for trial finder dashboard
+    # Primary column indexes for filtering and sorting
     create_index_if_not_exists('idx_trial_finder_nct_id', 'kitsa_trial_finder_dashboard', ['nct_id'], 'kitsa')
-    create_index_if_not_exists('idx_trial_finder_phase', 'kitsa_trial_finder_dashboard', ['phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_study_type', 'kitsa_trial_finder_dashboard', ['study_type'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_phase', 'kitsa_trial_finder_dashboard', ['phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_overall_status', 'kitsa_trial_finder_dashboard', ['overall_status'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_start_date', 'kitsa_trial_finder_dashboard', ['start_date'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_gender', 'kitsa_trial_finder_dashboard', ['gender'], 'kitsa')
-    
-    # Boolean eligibility indexes (used in age range filtering)
     create_index_if_not_exists('idx_trial_finder_adult', 'kitsa_trial_finder_dashboard', ['adult'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_child', 'kitsa_trial_finder_dashboard', ['child'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_older_adult', 'kitsa_trial_finder_dashboard', ['older_adult'], 'kitsa')
     
-    # Array column GIN indexes for text search performance
+    # Array column GIN indexes for array containment queries (critical for performance)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_gin 
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (conditions)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_countries_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_countries)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_gin 
@@ -562,10 +567,6 @@ def upgrade() -> None:
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (keywords)
     """)
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
-    """)
-    op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_dashboard_gin 
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_dashboard)
     """)
@@ -574,7 +575,13 @@ def upgrade() -> None:
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (trial_identifier)
     """)
     
-    # Composite indexes for common filter combinations
+    # CRITICAL: Composite indexes for common multi-filter patterns (MAJOR PERFORMANCE BOOST)
+    create_index_if_not_exists('idx_trial_finder_status_type_phase', 'kitsa_trial_finder_dashboard',
+                              ['overall_status', 'study_type', 'phase'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_status_gender_adult', 'kitsa_trial_finder_dashboard',
+                              ['overall_status', 'gender', 'adult'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_date_status_phase', 'kitsa_trial_finder_dashboard',
+                              ['start_date', 'overall_status', 'phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_status_phase', 'kitsa_trial_finder_dashboard', 
                               ['overall_status', 'phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_start_date_status', 'kitsa_trial_finder_dashboard', 

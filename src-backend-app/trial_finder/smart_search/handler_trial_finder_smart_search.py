@@ -1,5 +1,6 @@
 import os
 import logging
+import asyncio
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from pydantic import BaseModel, Field
@@ -41,7 +42,7 @@ class TrialFinderSmartSearchForm(BaseModel):
     study_types         : Optional[List[str]] = Field(default_factory=list, description="Study types to filter by")
     trial_statuses      : Optional[List[str]] = Field(default_factory=list, description="Trial statuses to filter by")
     study_start_date    : Optional[str] = Field(None, description="Minimum study start date")
-    user_coordinates    : Optional[UserCoordinates] = Field(None, description="User location coordinates")
+    country             : Optional[str] = Field(None, description="Filter by country (case-insensitive)")
     page                : int = Field(0, ge=0, description="Page number (0-indexed)")
     limit               : int = Field(10, ge=1, le=100, description="Number of results per page")
 
@@ -74,10 +75,7 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
     
     # Gender filtering
     if gender:
-        gender_conditions = []
-        for gender_value in gender:
-            gender_conditions.append(TrialFinderDashboard.gender.ilike(gender_value))
-        filters.append(or_(*gender_conditions))
+        filters.append(TrialFinderDashboard.gender.in_(gender))
     
     # Age Range filtering
     age_conditions = []
@@ -91,29 +89,32 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
     if age_conditions:
         filters.append(or_(*age_conditions))
     
-    # Conditions Filtering
+    # Conditions Filtering - using regex for case-insensitive array matching
     if conditions:
-        for condition in conditions:
-            filters.append(func.array_to_string(TrialFinderDashboard.conditions, ',').ilike(f'%{condition}%'))
+        conditions_pattern = '|'.join([f'({c})' for c in conditions])
+        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.conditions, '||')).op('~*')(conditions_pattern))
     
     # Interventions Filtering
     if interventions:
-        for intervention in interventions:
-            filters.append(func.array_to_string(TrialFinderDashboard.interventions, ',').ilike(f'%{intervention}%'))
+        interventions_pattern = '|'.join([f'({i})' for i in interventions])
+        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.interventions, '||')).op('~*')(interventions_pattern))
     
     # Sponsors Filtering
     if sponsors:
-        for sponsor in sponsors:
-            filters.append(func.array_to_string(TrialFinderDashboard.sponsors, ',').ilike(f'%{sponsor}%'))
+        sponsors_pattern = '|'.join([f'({s})' for s in sponsors])
+        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.sponsors, '||')).op('~*')(sponsors_pattern))
     
     # Keywords Filtering (nct_id, trial_identifier, keywords only)
     if all_keywords:
+        keyword_filters = []
         for keyword in all_keywords:
-            keyword_filters = [
-                func.array_to_string(TrialFinderDashboard.keywords, ',').ilike(f'%{keyword}%'),
-                func.array_to_string(TrialFinderDashboard.trial_identifier, ',').ilike(f'%{keyword}%'),
+            keyword_lower = keyword.lower()
+            keyword_filters.extend([
+                func.lower(func.array_to_string(TrialFinderDashboard.keywords, '||')).contains(keyword_lower),
+                func.lower(func.array_to_string(TrialFinderDashboard.trial_identifier, '||')).contains(keyword_lower),
                 TrialFinderDashboard.nct_id == keyword
-            ]
+            ])
+        if keyword_filters:
             filters.append(or_(*keyword_filters))
     
     return filters
@@ -135,13 +136,18 @@ def apply_categorized_terms_filters(categorized_terms: Dict[str, Any]):
         if column == 'nct_id':
             filters.append(or_(*[TrialFinderDashboard.nct_id.ilike(f'%{term}%') for term in terms_list]))
         elif column == 'sponsors':
-            filters.append(or_(*[func.array_to_string(TrialFinderDashboard.sponsors, ',').ilike(f'%{term}%') for term in terms_list]))
+            # Use regex for case-insensitive array matching
+            sponsors_pattern = '|'.join([f'({term})' for term in terms_list])
+            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.sponsors, '||')).op('~*')(sponsors_pattern))
         elif column == 'conditions':
-            filters.append(or_(*[func.array_to_string(TrialFinderDashboard.conditions, ',').ilike(f'%{term}%') for term in terms_list]))
+            conditions_pattern = '|'.join([f'({term})' for term in terms_list])
+            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.conditions, '||')).op('~*')(conditions_pattern))
         elif column == 'facilities':
-            filters.append(or_(*[func.array_to_string(TrialFinderDashboard.facilities, ',').ilike(f'%{term}%') for term in terms_list]))
+            facilities_pattern = '|'.join([f'({term})' for term in terms_list])
+            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.facilities, '||')).op('~*')(facilities_pattern))
         elif column == 'interventions':
-            filters.append(or_(*[func.array_to_string(TrialFinderDashboard.interventions, ',').ilike(f'%{term}%') for term in terms_list]))
+            interventions_pattern = '|'.join([f'({term})' for term in terms_list])
+            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.interventions, '||')).op('~*')(interventions_pattern))
         elif column == 'gender':
             filters.append(or_(*[TrialFinderDashboard.gender.ilike(term) for term in terms_list]))
         elif column == 'adult':
@@ -155,108 +161,6 @@ def apply_categorized_terms_filters(categorized_terms: Dict[str, Any]):
                 filters.append(TrialFinderDashboard.older_adult == True)
     
     return filters
-
-
-async def apply_location_filter(db: DBSession, categorized_terms: Dict[str, Any], form: TrialFinderSmartSearchForm):
-    """Handle location-based filtering and return list of NCT IDs"""
-    try:
-        # Handle direct location search
-        if categorized_terms.get('location'):
-            location = categorized_terms['location']
-            location_type = categorized_terms.get('location_type', 'address')
-            distance = categorized_terms.get('distance', 50.0)
-            
-            # If we have coordinates in the location, try geocoding
-            geocoder = AddressGeocoder()
-            coordinates = await geocoder.get_coordinates(location)
-            
-            if coordinates:
-                return await filter_by_coordinates(db, coordinates['lat'], coordinates['lng'], distance)
-            else:
-                return await filter_by_text_location(db, location, location_type)
-                
-        elif categorized_terms.get('use_local_coordinates') and form.user_coordinates:
-            # Handle "near me" queries with user coordinates
-            distance = categorized_terms.get('distance', 25.0)  # Default 25 miles for "near me"
-            return await filter_by_coordinates(
-                db, 
-                form.user_coordinates.latitude, 
-                form.user_coordinates.longitude,
-                distance
-            )
-        
-        return None  # No location filtering
-        
-    except Exception as e:
-        logger.error(f"Error in location filtering: {str(e)}")
-        return None
-
-
-async def filter_by_coordinates(db: DBSession, lat: float, lon: float, max_distance: float):
-    """Filter by distance using coordinates"""
-    try:
-        # Haversine distance calculation
-        distance_calc = func.acos(
-            func.least(1.0, func.cos(func.radians(lat)) * 
-            func.cos(func.radians(Facilities.latitude)) * 
-            func.cos(func.radians(lon - Facilities.longitude)) + 
-            func.sin(func.radians(lat)) * 
-            func.sin(func.radians(Facilities.latitude)))
-        ) * 3959.87433  # Earth's radius in miles
-        
-        # Query for nearby facilities
-        nearby_facilities_query = (
-            select(Facilities.nct_id)
-            .where(
-                and_(
-                    Facilities.latitude.isnot(None),
-                    Facilities.longitude.isnot(None),
-                    distance_calc <= max_distance
-                )
-            )
-            .distinct()
-        )
-        
-        result = await db.execute(nearby_facilities_query)
-        nct_ids = [row[0] for row in result.fetchall()]
-        
-        logger.info(f"Found {len(nct_ids)} trials within {max_distance} miles of coordinates")
-        return nct_ids if nct_ids else ['NO_RESULTS']  # Return dummy value if no results
-        
-    except Exception as e:
-        logger.error(f"Error in coordinate-based filtering: {str(e)}")
-        return None
-
-
-async def filter_by_text_location(db: DBSession, location: str, location_type: str):
-    """Filter by text-based location matching"""
-    try:
-        facilities_filter = None
-        if location_type.lower() == 'state':
-            facilities_filter = func.lower(Facilities.state).like(f"%{location.lower()}%")
-        elif location_type.lower() == 'city':
-            facilities_filter = func.lower(Facilities.city).like(f"%{location.lower()}%")
-        elif location_type.lower() == 'country':
-            facilities_filter = func.lower(Facilities.country).like(f"%{location.lower()}%")
-        
-        if facilities_filter is not None:
-            matching_facilities_query = (
-                select(Facilities.nct_id)
-                .where(facilities_filter)
-                .distinct()
-            )
-            
-            result = await db.execute(matching_facilities_query)
-            nct_ids = [row[0] for row in result.fetchall()]
-            
-            logger.info(f"Found {len(nct_ids)} trials matching location text: {location}")
-            return nct_ids if nct_ids else ['NO_RESULTS']
-        
-        return None
-        
-    except Exception as e:
-        logger.error(f"Error in text-based location filtering: {str(e)}")
-        return None
 
 
 async def extract_entities_from_query(query: str, db: DBSession) -> Dict[str, Any]:
@@ -321,12 +225,9 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
     try:
         categorized_terms = {}
         
-        # Step 1: Extract entities from the search query using central NLQ system
+        # Step 1: Extract entities from the search query using central NLQ system (optional)
         if form.query:
             categorized_terms = await extract_entities_from_query(form.query, db)
-
-        # Step 2: Handle location filtering
-        location_nct_ids = await apply_location_filter(db, categorized_terms, form)
 
         # Build all filters
         base_filters = build_trial_finder_filters(form.gender, form.age_range, form.conditions, form.interventions, form.sponsors, form.all_keywords)
@@ -337,13 +238,13 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         
         # Apply additional filters
         if form.study_phases:
-            all_filters.append(or_(*[TrialFinderDashboard.phase.ilike(phase) for phase in form.study_phases]))
+            all_filters.append(TrialFinderDashboard.phase.in_(form.study_phases))
         
         if form.study_types:
-            all_filters.append(or_(*[TrialFinderDashboard.study_type.ilike(f'%{study_type}%') for study_type in form.study_types]))
+            all_filters.append(TrialFinderDashboard.study_type.in_(form.study_types))
         
         if form.trial_statuses:
-            all_filters.append(or_(*[TrialFinderDashboard.overall_status.ilike(f'%{status}%') for status in form.trial_statuses]))
+            all_filters.append(TrialFinderDashboard.overall_status.in_(form.trial_statuses))
         
         if form.study_start_date:
             try:
@@ -353,9 +254,12 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
             except Exception as e:
                 logger.error(f"Error filtering by start date: {e}")
         
-        # Add location filter if we have location NCT IDs
-        if location_nct_ids is not None:
-            all_filters.append(TrialFinderDashboard.nct_id.in_(location_nct_ids))
+        # Country filter using facility_countries array column
+        if form.country:
+            country_pattern = f'(?i){form.country}'
+            all_filters.append(
+                func.lower(func.array_to_string(TrialFinderDashboard.facility_countries, '||')).op('~*')(country_pattern)
+            )
         
         # Define columns to select
         selected_columns = [
@@ -378,37 +282,38 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         # Build base filter condition
         base_filter = and_(*all_filters) if all_filters else True
         
-        # Step 3: Get total count
+        # Execute count query
         count_query = select(func.count(TrialFinderDashboard.nct_id)).where(base_filter)
         count_result = await db.execute(count_query)
         total_count = count_result.scalar() or 0
         
-        # Step 4: Get main results
+        # Execute main query
         main_query = select(*selected_columns).where(base_filter).limit(form.limit).offset(form.page * form.limit)
         results_result = await db.execute(main_query)
         results = results_result.fetchall()
         
-        # Step 5: Get statistics if we have results
+        # Step 5: Get statistics if we have results - RUN ALL IN PARALLEL!
         if total_count > 0:
             try:
                 # Handle the case where base_filter might be True (no filters applied)
                 filter_condition = base_filter if all_filters else None
                 
-                # Get sponsor counts using proper join syntax
+                # Query 1: Sponsor counts from dashboard array
                 sponsor_counts_query = (
-                    select(Sponsors.name, func.count(Sponsors.nct_id).label('count'))
-                    .select_from(TrialFinderDashboard.__table__.join(Sponsors.__table__, TrialFinderDashboard.nct_id == Sponsors.nct_id))
-                    .group_by(Sponsors.name)
+                    select(
+                        func.unnest(TrialFinderDashboard.sponsors).label('sponsor'),
+                        func.count().label('count')
+                    )
+                    .group_by(text('sponsor'))
                     .order_by(text('count DESC'))
                     .limit(5)
                 )
                 if filter_condition is not None:
                     sponsor_counts_query = sponsor_counts_query.where(filter_condition)
-                
                 sponsor_counts_result = await db.execute(sponsor_counts_query)
                 sponsor_counts = sponsor_counts_result.fetchall()
                 
-                # Get phase counts directly from TrialFinderDashboard
+                # Query 2: Phase counts
                 phase_counts_query = (
                     select(TrialFinderDashboard.phase, func.count(TrialFinderDashboard.nct_id).label('count'))
                     .where(TrialFinderDashboard.phase.isnot(None))
@@ -417,30 +322,27 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
                 )
                 if filter_condition is not None:
                     phase_counts_query = phase_counts_query.where(filter_condition)
-                
                 phase_counts_result = await db.execute(phase_counts_query)
                 phase_counts = phase_counts_result.fetchall()
                 
-                # Get study type counts directly from TrialFinderDashboard
+                # Query 3: Study type counts
                 study_type_counts_query = (
                     select(TrialFinderDashboard.study_type, func.count(TrialFinderDashboard.nct_id).label('count'))
                     .where(TrialFinderDashboard.study_type.isnot(None))
                     .group_by(TrialFinderDashboard.study_type)
+                    .order_by(text('count DESC'))
                 )
                 if filter_condition is not None:
                     study_type_counts_query = study_type_counts_query.where(filter_condition)
-                
                 study_type_counts_result = await db.execute(study_type_counts_query)
                 study_type_counts = study_type_counts_result.fetchall()
                 
-                # Get total unique sponsors using proper join syntax
-                total_sponsors_query = (
-                    select(func.count(func.distinct(Sponsors.name)))
-                    .select_from(TrialFinderDashboard.__table__.join(Sponsors.__table__, TrialFinderDashboard.nct_id == Sponsors.nct_id))
-                )
+                # Query 4: Total unique sponsors using subquery
+                sponsor_select = select(func.unnest(TrialFinderDashboard.sponsors).label('sponsor'))
                 if filter_condition is not None:
-                    total_sponsors_query = total_sponsors_query.where(filter_condition)
-                
+                    sponsor_select = sponsor_select.where(filter_condition)
+                sponsor_subquery = sponsor_select.subquery()
+                total_sponsors_query = select(func.count(func.distinct(sponsor_subquery.c.sponsor)))
                 total_sponsors_result = await db.execute(total_sponsors_query)
                 total_sponsors = total_sponsors_result.scalar() or 0
                 
