@@ -1,13 +1,14 @@
-import logging 
+import logging
+
 from typing                                      import Optional,Any, Dict
 from sqlalchemy                                  import select
 from pydantic                                    import BaseModel, Field
-from common.db.dependencies                      import DBSession
-from common.models.api_models                    import StandardResponse, ResponseStatus, PaginationRequest
-from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode
-from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
-from common.utils.utils_smart_match              import get_ie_source_id
+from fastapi                                     import HTTPException, status
 
+from common.db.dependencies                      import DBSession
+from common.models.api_models                    import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IESource
+from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
 
 logger = logging.getLogger(__name__)
@@ -34,9 +35,19 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
                 message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
             )   
         trial_id = form.trial_id
-        ie_id = await get_ie_source_id(db, trial_id)
+        result = await db.execute(select(IESource).where(
+            IESource.id == trial_id,
+        ))
+        ie_source = result.scalar_one_or_none()
+
+        if ie_source is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"IESource not found for trial {trial_id}"
+            )
+
         result = await db.execute(select(IEInterimGlobalCode).where(
-                                                    IEInterimGlobalCode.ie_source_id==ie_id))
+                                                    IEInterimGlobalCode.ie_source_id==trial_id))
         ie_interim_global_code = result.scalars().first()
         output = {}
         if ie_interim_global_code:

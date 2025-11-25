@@ -2,8 +2,10 @@ import re
 import json
 import concurrent.futures
 from typing                                  import Dict, Optional
-from prompt_generate_queries                 import get_prompt
+
 from common.utils.utils_litellm              import LiteLLMClient
+
+from manage_ie.criteria_query_map.generate.prompt_generate_queries import get_prompt
 
 
 MODEL_NAME    = "claude-3-7-sonnet-20250219"

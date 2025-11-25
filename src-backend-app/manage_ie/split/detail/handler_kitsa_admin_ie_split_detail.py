@@ -15,21 +15,20 @@ logger = logging.getLogger(__name__)
 
 class KitsaAdminIESplitDetailForm(BaseModel):
     user_id:    int = Field(..., description="User ID making the request - Added by system")
-    trial_id:   str = Field(..., description="Trial ID of the trial")
-    version_id: int = Field(..., description="Version ID of the trial")
+    trial_id:   int = Field(..., description="PK")
     
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "trial_id": "NCT01234567",
-                "version_id": 0
+                "trial_id":123
             }
         }
     }
 
 
 class IEsource_data(BaseModel):
+    trial_id:        str
     gender:          Optional[str]
     minimum_age:     Optional[int]
     maximum_age:     Optional[int]
@@ -64,11 +63,10 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
             )
 
         trial_id      = form.trial_id
-        version_id  = form.version_id
 
         result = await db.execute(select(IESource, KitsaIESplit).outerjoin(
             KitsaIESplit, IESource.id == KitsaIESplit.ie_source_id
-        ).where(IESource.trial_id==trial_id, IESource.version_id==version_id))
+        ).where(IESource.id==trial_id))
 
         rows = result.all()
         if not rows:
@@ -82,6 +80,7 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         ie_splits = [row[1] for row in rows if row[1] is not None]
 
         ie_source_data = IEsource_data(
+            trial_id=ie_source.trial_id,
             gender=ie_source.gender,
             minimum_age=ie_source.minimum_age,
             maximum_age=ie_source.maximum_age,
@@ -120,8 +119,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = KitsaAdminIESplitDetailForm(
         user_id = 43,
-        trial_id = "NCT06028230",
-        version_id = 1
+        trial_id = 123
     )
     result = test_handler(handler, request, stage = 'dev')
     print(result)
