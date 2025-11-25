@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, Query
 from typing import Optional, Annotated, List
 
 from common.db.dependencies     import DBSession
+from common.cache.redis_dependencies import RedisSession
 from common.auth.dependencies   import CurrentUserContext
+from common.cache.route_cache   import with_cache_invalidation
 
 from manage_sites.list.handler_manage_sites_list                                import handler as handler_manage_sites_list, GetOrgSitesForm
 from manage_sites.update_trials.handler_manage_sites_update_trials_add          import handler as handler_trial_addition,AddSiteTrialForm
@@ -99,9 +101,11 @@ async def get_managed_sites(
 
 
 @manage_sites_router.post("/trials/add", summary="Add a trial to a site")
+@with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
 async def add_site_trial(
     form: AddSiteTrialForm,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     This endpoint handles the addition of a new trial to an existing site by processing
@@ -122,9 +126,11 @@ async def add_site_trial(
     return await handler_trial_addition(form, db)
 
 @manage_sites_router.post("/trials/delete", summary="Delete a trial from a site")
+@with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
 async def delete_site_trial(
     form: DeleteSiteTrialForm,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     This endpoint handles the deletion of a trial from an existing site by processing
@@ -146,7 +152,7 @@ async def delete_site_trial(
 @manage_sites_router.get("/trials/list", summary="List trials from a site")
 async def list_trials_from_site(
     db: DBSession,
-    site_id: int = Query(..., description="ID of the site to list trials for"),
+    profile_id: str = Query(..., description="Profile ID of the site to list trials for"),
     page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
     sort_by: Optional[str] = Query("start_date", description="Field to sort by"),
@@ -156,7 +162,7 @@ async def list_trials_from_site(
     This endpoint retrieves a list of trials associated with a specific site.
     
     Args:
-        site_id: ID of the site to list trials for
+        profile_id: Profile ID of the site to list trials for
         page: Page number (0-based indexing)
         limit: Number of items per page
         db: Database session for handling database operations
@@ -169,7 +175,7 @@ async def list_trials_from_site(
     """
     # Create the form request
     form = ListTrialsForm(
-        site_id=site_id,
+        profile_id=profile_id,
         pagination={
             "page": page,
             "limit": limit,
@@ -180,12 +186,14 @@ async def list_trials_from_site(
     return await handler_list_trials(form, db)
 
 
-@manage_sites_router.put("/profile/{site_id}", summary="Update site profile_id")
+@manage_sites_router.put("/profile/{profile_id}", summary="Update site profile_id")
+@with_cache_invalidation(keys=["site_trials", "site_detail_info", "site_team_members", "site_qa", "site_simplified_detail", "site_photos"], invalidation_keys=["profile_id"])
 async def update_site_profile(
-    site_id: int,
+    profile_id: str,
     profile_data: UpdateSiteProfileForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     Update profile_id (URL slug) for a site managed by the active organization.
@@ -195,7 +203,7 @@ async def update_site_profile(
     - OR must be a Kitsa admin/superadmin
     
     **Parameters:**
-    - **site_id**: ID of the site to update profile_id for
+    - **profile_id**: Current profile ID of the site to update
     - **profile_data**: New profile_id value
     
     **Profile ID:**
@@ -215,18 +223,20 @@ async def update_site_profile(
     
     # Set system fields
     profile_data.user_id = user_id
-    profile_data.site_id = site_id
+    profile_data.current_profile_id = profile_id  # Pass current profile_id
     profile_data.active_org_id = active_org_id
     
     return await handler_update_site_profile_id(profile_data, db)
 
 
-@manage_sites_router.put("/contact/{site_id}", summary="Update site contact information")
+@manage_sites_router.put("/contact/{profile_id}", summary="Update site contact information")
+@with_cache_invalidation(keys=["site_detail_info", "site_simplified_detail"], invalidation_keys=["profile_id"])
 async def update_site_contact(
-    site_id: int,
+    profile_id: str,
     contact_data: UpdateSiteContactForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     Update contact information for a site managed by the active organization.
@@ -235,7 +245,7 @@ async def update_site_contact(
     - Must be an admin or superadmin of the organization that manages the site
     
     **Parameters:**
-    - **site_id**: ID of the site to update contact information for
+    - **profile_id**: Profile ID of the site to update contact information for
     - **contact_data**: Contact information to update
     
     **Contact Fields (all optional, can be set to null):**
@@ -259,7 +269,7 @@ async def update_site_contact(
     
     # Set system fields
     contact_data.user_id = user_id
-    contact_data.site_id = site_id
+    contact_data.profile_id = profile_id
     contact_data.active_org_id = active_org_id
     
     return await handler_update_site_contact(contact_data, db)
@@ -289,12 +299,14 @@ async def get_qa_definitions(
     return await handler_get_qa_definitions(request, db)
 
 
-@manage_sites_router.put("/qa/{site_id}", summary="Update site Q&A information")
+@manage_sites_router.put("/qa/{profile_id}", summary="Update site Q&A information")
+@with_cache_invalidation(keys=["site_qa", "site_detail_info"], invalidation_keys=["profile_id"])
 async def update_site_qa(
-    site_id: int,
+    profile_id: str,
     qa_data: UpdateSiteQAForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     Update Q&A information for a site managed by the active organization.
@@ -347,16 +359,18 @@ async def update_site_qa(
     
     # Set system fields
     qa_data.user_id = user_id
-    qa_data.site_id = site_id
+    qa_data.profile_id = profile_id
     qa_data.active_org_id = active_org_id
     
     return await handler_update_site_qa(qa_data, db)
 
 @manage_sites_router.post("/team-members/create", summary="Create a new site team member")
+@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
 async def create_site_team_member(
     form: CreateSiteMemberForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     Create a new team member for a site managed by the active organization.
@@ -410,11 +424,14 @@ async def create_site_team_member(
     return await handler_create_site_team_member(form, db)
 
 @manage_sites_router.put("/team-members/{member_id}", summary="Update an existing site team member")
+@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
 async def update_site_team_member(
     member_id: int,
     update_data: UpdateSiteMemberForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession,
+    profile_id: str = Query(..., description="Profile ID of the site (for cache invalidation)")
 ):
     """
     Update information for an existing site team member.
@@ -468,10 +485,13 @@ async def update_site_team_member(
     return await handler_update_site_team_member(update_data, db)
 
 @manage_sites_router.delete("/team-members/{member_id}", summary="Delete a site team member")
+@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
 async def delete_site_team_member(
     member_id: int,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession,
+    profile_id: str = Query(..., description="Profile ID of the site (for cache invalidation)")
 ):
     """
     Delete a team member from a site.
@@ -511,6 +531,8 @@ async def delete_site_team_member(
         active_org_id=user_context['active_org_id'],
     )
 
+    # Execute the handler and return result
+    # Cache invalidation handled automatically by decorator
     return await handler_delete_site_team_member(form, db)
 
 
@@ -536,10 +558,12 @@ async def get_location_data_google_maps(
 
 
 @manage_sites_router.post("/google-maps/sync-site-data", summary="Sync site data with Google Maps information")
+@with_cache_invalidation(keys=["site_detail_info", "site_simplified_detail", "site_qa"], invalidation_keys=["profile_id"])
 async def sync_site_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db: DBSession,
+    redis: RedisSession
 ):
     """
     Sync site data in the system with information retrieved from Google Maps.
