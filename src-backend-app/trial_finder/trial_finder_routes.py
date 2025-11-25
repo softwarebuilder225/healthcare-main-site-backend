@@ -5,7 +5,6 @@ from typing import Dict, Any, List, Optional, Annotated
 from common.db.dependencies import DBSession
 from common.auth.dependencies import OptionalUserContext
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.cache.redis_dependencies import RedisSession
 from common.cache.route_cache import with_cache
 
 # Import handlers
@@ -22,7 +21,6 @@ trial_finder_router = APIRouter()
 @trial_finder_router.get("/dashboard", summary="Get Trial Finder Dashboard")
 @with_cache(key="trial_finder_dashboard", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_finder_dashboard(
-    redis: RedisSession,
     user_context: OptionalUserContext,
     db: DBSession,
     all_keywords: Optional[str] = Query(None, description="Keywords to search across conditions, interventions, keywords, and NCT ID"),
@@ -73,7 +71,6 @@ async def get_trial_finder_dashboard(
 @trial_finder_router.get("/statistics", summary="Get Trial Finder Statistics")
 @with_cache(key="trial_finder_statistics", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_finder_statistics(
-    redis: RedisSession,
     user_context: OptionalUserContext,
     db: DBSession,
     all_keywords: Optional[str] = Query(None, description="Keywords to search across conditions, interventions, keywords, and NCT ID"),
@@ -125,7 +122,6 @@ async def get_trial_finder_statistics(
 @trial_finder_router.get("/smart_search", summary="Smart Search Clinical Trials")
 @with_cache(key="trial_finder_smart_search", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def smart_search_trials(
-    redis: RedisSession,
     user_context: OptionalUserContext,
     db: DBSession,
     query: str = Query(..., description="Natural language search query"),
@@ -203,7 +199,6 @@ async def smart_search_trials(
 @trial_finder_router.get("/detail/{nct_id}", summary="Get Trial Details")
 @with_cache(key="trial_finder_detail", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_detail(
-    redis: RedisSession,
     user_context: OptionalUserContext,
     db: DBSession,
     nct_id: str = Path(..., description="NCT ID of the trial to retrieve details for")
