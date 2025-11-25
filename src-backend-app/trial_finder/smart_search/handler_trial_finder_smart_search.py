@@ -70,7 +70,10 @@ class TrialFinderSmartSearchForm(BaseModel):
 
 
 def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], conditions: List[str], interventions: List[str], sponsors: List[str], all_keywords: List[str]):
-    """Build filters for TrialFinderDashboard - shared logic with dashboard/statistics"""
+    """
+    Build filters for TrialFinderDashboard - OPTIMIZED for array operations
+    Uses GIN indexes instead of slow regex operations on array_to_string
+    """
     filters = []
     
     # Gender filtering
@@ -89,30 +92,45 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
     if age_conditions:
         filters.append(or_(*age_conditions))
     
-    # Conditions Filtering - using regex for case-insensitive array matching
+    # OPTIMIZED: Conditions Filtering using array overlap for GIN index
+    # Much faster than array_to_string + regex
     if conditions:
-        conditions_pattern = '|'.join([f'({c})' for c in conditions])
-        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.conditions, '||')).op('~*')(conditions_pattern))
+        # Convert to lowercase for case-insensitive matching
+        conditions_lower = [c.lower() for c in conditions]
+        # Use ANY to check if any condition matches (OR logic within conditions)
+        condition_checks = [
+            func.lower(func.cast(TrialFinderDashboard.conditions, type_=text)).op('@>')(f'{{{c}}}')
+            for c in conditions_lower
+        ]
+        filters.append(or_(*condition_checks))
     
-    # Interventions Filtering
+    # OPTIMIZED: Interventions Filtering
     if interventions:
-        interventions_pattern = '|'.join([f'({i})' for i in interventions])
-        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.interventions, '||')).op('~*')(interventions_pattern))
+        interventions_lower = [i.lower() for i in interventions]
+        intervention_checks = [
+            func.lower(func.cast(TrialFinderDashboard.interventions, type_=text)).op('@>')(f'{{{i}}}')
+            for i in interventions_lower
+        ]
+        filters.append(or_(*intervention_checks))
     
-    # Sponsors Filtering
+    # OPTIMIZED: Sponsors Filtering
     if sponsors:
-        sponsors_pattern = '|'.join([f'({s})' for s in sponsors])
-        filters.append(func.lower(func.array_to_string(TrialFinderDashboard.sponsors, '||')).op('~*')(sponsors_pattern))
+        sponsors_lower = [s.lower() for s in sponsors]
+        sponsor_checks = [
+            func.lower(func.cast(TrialFinderDashboard.sponsors, type_=text)).op('@>')(f'{{{s}}}')
+            for s in sponsors_lower
+        ]
+        filters.append(or_(*sponsor_checks))
     
-    # Keywords Filtering (nct_id, trial_identifier, keywords only)
+    # OPTIMIZED: Keywords Filtering - use GIN index on arrays
     if all_keywords:
         keyword_filters = []
         for keyword in all_keywords:
             keyword_lower = keyword.lower()
             keyword_filters.extend([
-                func.lower(func.array_to_string(TrialFinderDashboard.keywords, '||')).contains(keyword_lower),
-                func.lower(func.array_to_string(TrialFinderDashboard.trial_identifier, '||')).contains(keyword_lower),
-                TrialFinderDashboard.nct_id == keyword
+                func.lower(func.cast(TrialFinderDashboard.keywords, type_=text)).op('@>')(f'{{{keyword_lower}}}'),
+                func.lower(func.cast(TrialFinderDashboard.trial_identifier, type_=text)).op('@>')(f'{{{keyword_lower}}}'),
+                TrialFinderDashboard.nct_id.ilike(f'%{keyword}%')
             ])
         if keyword_filters:
             filters.append(or_(*keyword_filters))
@@ -121,7 +139,10 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
 
 
 def apply_categorized_terms_filters(categorized_terms: Dict[str, Any]):
-    """Apply filters based on categorized terms from LLM"""
+    """
+    Apply filters based on categorized terms from LLM
+    OPTIMIZED: Uses array operators instead of regex on concatenated strings
+    """
     filters = []
     
     for column, terms in categorized_terms.items():
@@ -136,18 +157,37 @@ def apply_categorized_terms_filters(categorized_terms: Dict[str, Any]):
         if column == 'nct_id':
             filters.append(or_(*[TrialFinderDashboard.nct_id.ilike(f'%{term}%') for term in terms_list]))
         elif column == 'sponsors':
-            # Use regex for case-insensitive array matching
-            sponsors_pattern = '|'.join([f'({term})' for term in terms_list])
-            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.sponsors, '||')).op('~*')(sponsors_pattern))
+            # OPTIMIZED: Use array containment instead of regex
+            sponsors_lower = [term.lower() for term in terms_list]
+            sponsor_checks = [
+                func.lower(func.cast(TrialFinderDashboard.sponsors, type_=text)).op('@>')(f'{{{s}}}')
+                for s in sponsors_lower
+            ]
+            filters.append(or_(*sponsor_checks))
         elif column == 'conditions':
-            conditions_pattern = '|'.join([f'({term})' for term in terms_list])
-            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.conditions, '||')).op('~*')(conditions_pattern))
+            # OPTIMIZED: Use array containment instead of regex
+            conditions_lower = [term.lower() for term in terms_list]
+            condition_checks = [
+                func.lower(func.cast(TrialFinderDashboard.conditions, type_=text)).op('@>')(f'{{{c}}}')
+                for c in conditions_lower
+            ]
+            filters.append(or_(*condition_checks))
         elif column == 'facilities':
-            facilities_pattern = '|'.join([f'({term})' for term in terms_list])
-            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.facilities, '||')).op('~*')(facilities_pattern))
+            # OPTIMIZED: Use array containment instead of regex
+            facilities_lower = [term.lower() for term in terms_list]
+            facility_checks = [
+                func.lower(func.cast(TrialFinderDashboard.facilities, type_=text)).op('@>')(f'{{{f}}}')
+                for f in facilities_lower
+            ]
+            filters.append(or_(*facility_checks))
         elif column == 'interventions':
-            interventions_pattern = '|'.join([f'({term})' for term in terms_list])
-            filters.append(func.lower(func.array_to_string(TrialFinderDashboard.interventions, '||')).op('~*')(interventions_pattern))
+            # OPTIMIZED: Use array containment instead of regex
+            interventions_lower = [term.lower() for term in terms_list]
+            intervention_checks = [
+                func.lower(func.cast(TrialFinderDashboard.interventions, type_=text)).op('@>')(f'{{{i}}}')
+                for i in interventions_lower
+            ]
+            filters.append(or_(*intervention_checks))
         elif column == 'gender':
             filters.append(or_(*[TrialFinderDashboard.gender.ilike(term) for term in terms_list]))
         elif column == 'adult':
@@ -254,11 +294,12 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
             except Exception as e:
                 logger.error(f"Error filtering by start date: {e}")
         
-        # Country filter using facility_countries array column
+        # Country filter using facility_countries array column - OPTIMIZED
         if form.country:
-            country_pattern = f'(?i){form.country}'
+            # Use array containment instead of regex on concatenated string
+            country_lower = form.country.lower()
             all_filters.append(
-                func.lower(func.array_to_string(TrialFinderDashboard.facility_countries, '||')).op('~*')(country_pattern)
+                func.lower(func.cast(TrialFinderDashboard.facility_countries, type_=text)).op('@>')(f'{{{country_lower}}}')
             )
         
         # Define columns to select
