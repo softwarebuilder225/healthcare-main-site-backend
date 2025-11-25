@@ -98,6 +98,11 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
             ))
         ie_query = ie_query.all()
         output = {
+            "ie_source": {
+                "trial_id": ie_source.trial_id,
+                "split_yn": ie_source.split_yn,
+                "query_mapped_yn": ie_source.query_mapped_yn,
+            },
             "inclusion": [],
             "exclusion": []
         }
