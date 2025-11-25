@@ -882,7 +882,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
             )
         elif success_count < total_count:
             return StandardResponse(
-                status=ResponseStatus.PARTIAL_SUCCESS,
+                status=ResponseStatus.SUCCESS,
                 message=f"Partially synced data: {success_count}/{total_count} operations successful",
                 data=results
             )
