@@ -766,19 +766,10 @@ async def send_message(
                 asyncio.create_task(handler_send_split_ws_message(form, db, connection_id))
 
             elif action == 'map':
-                if not client_message.get('criteria_id_list'):
-                    await websocket_manager.send_message(
-                        connection_id,
-                        Message(
-                            type='error',
-                            message="criteria_id_list is required for map action"
-                        )
-                    )
-
                 form = IECQMGenerateRequestForm(
                     user_id=current_user['sub'],
                     trial_id=trial_id,
-                    criteria_id_list=client_message['criteria_id_list'],
+                    criteria_id_list=client_message.get('criteria_id_list'),
                     generate_all=client_message.get('generate_all', False),
                     batch_size=client_message.get('batch_size', 10),
                     max_workers=client_message.get('max_workers', 5),
