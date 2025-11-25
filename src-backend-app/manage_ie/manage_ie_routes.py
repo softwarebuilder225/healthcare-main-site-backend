@@ -23,7 +23,7 @@ from manage_ie.split.generate.handler_kitsa_admin_ie_split_generate import handl
 from manage_ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
 from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail      import handler as handler_ie_query_map_details, IECQMDetailRequest
-from manage_ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm
+from manage_ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm, handler_send_map_ws_message
 from manage_ie.criteria_query_map.edit.handler_kitsa_admin_ie_cqm_edit          import handler as handler_ie_query_map_edit, CriteriaQueryMapEditRequest
 
 manage_ie_router = APIRouter()
@@ -643,10 +643,21 @@ async def edit_ie_split(
 async def get_ie_query_map_details(
     db : DBSession,
     user_context: KitsaAdminContext,
+    request: Request,
     trial_id: int = Path(..., description="PK of IE Source table"),
     inclusion: Optional[List[int]] = Query(None, description="inclusion criteria IDs"),
     exclusion: Optional[List[int]] = Query(None, description="exclusion criteria IDs"),
 ):
+    query_params = dict(request.query_params)
+
+    if 'inclusion[]' in query_params and not inclusion:
+        inclusion_values = request.query_params.getlist('inclusion[]')
+        inclusion = inclusion_values if inclusion_values else None
+
+    if 'exclusion[]' in query_params and not exclusion:
+        exclusion_values = request.query_params.getlist('exclusion[]')
+        exclusion = exclusion_values if exclusion_values else None
+
     form = IECQMDetailRequest(
         user_id=user_context['user_id'],
         trial_id=trial_id,
@@ -753,6 +764,28 @@ async def send_message(
 
                 # Process the message (this creates a background task)
                 asyncio.create_task(handler_send_split_ws_message(form, db, connection_id))
+
+            elif action == 'map':
+                if not client_message.get('criteria_id_list'):
+                    await websocket_manager.send_message(
+                        connection_id,
+                        Message(
+                            type='error',
+                            message="criteria_id_list is required for map action"
+                        )
+                    )
+
+                form = IECQMGenerateRequestForm(
+                    user_id=current_user['sub'],
+                    trial_id=trial_id,
+                    criteria_id_list=client_message['criteria_id_list'],
+                    generate_all=client_message.get('generate_all', False),
+                    batch_size=client_message.get('batch_size', 10),
+                    max_workers=client_message.get('max_workers', 5),
+                )
+
+                # Process the message (this creates a background task)
+                asyncio.create_task(handler_send_map_ws_message(form, db, connection_id))
             else:
                 await websocket_manager.send_message(
                     connection_id,
