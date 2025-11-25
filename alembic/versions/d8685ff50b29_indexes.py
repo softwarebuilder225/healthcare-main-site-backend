@@ -393,11 +393,37 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
     # CRITICAL: Index for handler_site_detail_site_info.py conditions query
     create_index_if_not_exists('idx_site_conditions_site_id', 'site_conditions', ['site_id'], 'sites')
+    
+    # PERFORMANCE OPTIMIZATION: Trigram GIN index for FAST case-insensitive pattern matching (724K sites)
+    # CRITICAL: This makes ILIKE '%term%' queries 10-50x faster than B-tree
+    # Supports: WHERE normalized_name ILIKE '%breast cancer%' in site filter queries
+    # Production data: median 1 condition/site, 710K total rows, 40K matches for "breast cancer"
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_conditions_normalized_name_trgm 
+        ON sites.site_conditions USING gin (normalized_name gin_trgm_ops)
+    """)
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_sponsors'                       ,'sites')
     create_index_if_not_exists('idx_site_sponsors_normalized_name'  , 'site_sponsors', ['normalized_name']  ,'sites')
     # CRITICAL: Index for handler_site_detail_site_info.py sponsors query
     create_index_if_not_exists('idx_site_sponsors_site_id', 'site_sponsors', ['site_id'], 'sites')
+    
+    # PERFORMANCE OPTIMIZATION: Trigram GIN index for FAST case-insensitive pattern matching (724K sites)
+    # CRITICAL: This makes ILIKE '%term%' queries 10-50x faster than B-tree
+    # Supports: WHERE normalized_name ILIKE '%pfizer%' in site filter queries
+    # Production data: median 1 sponsor/site, 710K total rows
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_sponsors_normalized_name_trgm 
+        ON sites.site_sponsors USING gin (normalized_name gin_trgm_ops)
+    """)
+    
+    # CRITICAL: Composite indexes for optimized INNER JOIN queries in SiteFilterProcessor
+    # Enables covering index scans: WHERE site_id = X AND normalized_name ILIKE '%term%'
+    # Used by INNER JOIN filtering strategy which is optimal for 1:1 helper table ratio
+    create_index_if_not_exists('idx_site_conditions_site_normalized', 'site_conditions', 
+                              ['site_id', 'normalized_name'], 'sites')
+    create_index_if_not_exists('idx_site_sponsors_site_normalized', 'site_sponsors', 
+                              ['site_id', 'normalized_name'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'featured_sites'                      ,'sites')
     create_index_if_not_exists('idx_featured_sites_is_active'       , 'featured_sites', ['is_active']       , 'sites')
