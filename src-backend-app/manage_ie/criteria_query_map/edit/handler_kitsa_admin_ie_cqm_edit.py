@@ -33,9 +33,9 @@ class CriteriaItem(BaseModel):
     query_mapping_relation  : Optional[str] = None
 
 class CriteriaQueryMapEditRequest(BaseModel):
-    user_id                 : int = Field(..., description='Enter User ID')
-    trial_id                : int = Field(..., description='Enter Trial ID')
-    criteria                : List[CriteriaItem] = Field(..., min_items=1)
+    user_id     : Optional[int] = Field(None, description='Enter User ID')
+    trial_id    : Optional[int] = Field(None, description='Enter Trial ID')
+    criteria    : List[CriteriaItem] = Field(..., min_items=1)
 
     model_config = {
         "json_schema_extra": {
@@ -125,7 +125,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
 
                 delete_result = await db.execute(select(IEQueryMapping).where(
                     and_(
-                        IEQueryMapping.trial_id          == trial_id,
+                        IEQueryMapping.ie_source_id      == trial_id,
                         IEQueryMapping.criteria_id       == criteria_id,
                         IEQueryMapping.criteria_type     == criteria_type,
                         IEQueryMapping.query_id          == query_id
@@ -157,7 +157,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                         )
 
                 query_criteria_result = await db.execute(select(KitsaIESplit).where(and_(
-                    KitsaIESplit.trial_id      == trial_id,
+                    KitsaIESplit.ie_source_id  == trial_id,
                     KitsaIESplit.criteria_id   == criteria_id,
                     KitsaIESplit.criteria_type == criteria_type,
                 )))
@@ -195,7 +195,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                         update(IEQueryMapping)
                         .where(
                             and_(
-                                IEQueryMapping.trial_id == trial_id,
+                                IEQueryMapping.ie_source_id == trial_id,
                                 IEQueryMapping.criteria_type == criteria_type,
                                 IEQueryMapping.criteria_id == criteria_id,
                                 IEQueryMapping.query_id == query_id
@@ -223,7 +223,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 find_query_ids_query_result = await db.execute(select(IEQueryMapping.query_id,
                                                             IEQueryMapping.query_heading
                                                             ).where(and_(
-                                                        IEQueryMapping.trial_id        == trial_id,
+                                                        IEQueryMapping.ie_source_id    == trial_id,
                                                         IEQueryMapping.criteria_id     == criteria_id,
                                                         IEQueryMapping.criteria_type   == criteria_type
                                                     ))
@@ -257,7 +257,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 
 
                 # Build a properly spaced version of the relation for better readability
-                tokens = re.findall(r'\b\d+\b|AND|OR|NOT|\(|\)', query_mapping_relation, re.IGNORECASE)    
+                tokens = re.findall(r'\b\d+\b|AND|OR|NOT|\(|\)', query_mapping_relation, re.IGNORECASE)
                 spaced_relation = " ".join(tokens)
                 query_mapping_description = spaced_relation
 
@@ -270,7 +270,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                     update(KitsaIESplit)
                     .where(
                         and_(
-                            KitsaIESplit.trial_id == trial_id,
+                            KitsaIESplit.ie_source_id == trial_id,
                             KitsaIESplit.criteria_type == criteria_type,
                             KitsaIESplit.criteria_id == criteria_id
                         )

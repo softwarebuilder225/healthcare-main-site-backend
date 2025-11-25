@@ -230,8 +230,8 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 "description": updated_org.description,
                 "website": updated_contact.website_url if updated_contact else None,
                 "logo_url": (
-                    settings.s3_key_to_datastore_url(updated_org.profile_photo_thumbnail_url)
-                    if updated_org.profile_photo_thumbnail_url else updated_org.logo_url
+                    settings.s3_key_to_datastore_url(updated_org.profile_photo_medium_url)
+                    if updated_org.profile_photo_medium_url else updated_org.logo_url
                 ),
                 "address": {
                     "address1": updated_org.address1,

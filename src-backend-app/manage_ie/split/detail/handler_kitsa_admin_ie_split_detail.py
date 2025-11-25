@@ -28,6 +28,7 @@ class KitsaAdminIESplitDetailForm(BaseModel):
 
 
 class IEsource_data(BaseModel):
+    trial_id:        str
     gender:          Optional[str]
     minimum_age:     Optional[int]
     maximum_age:     Optional[int]
@@ -79,6 +80,7 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
         ie_splits = [row[1] for row in rows if row[1] is not None]
 
         ie_source_data = IEsource_data(
+            trial_id=ie_source.trial_id,
             gender=ie_source.gender,
             minimum_age=ie_source.minimum_age,
             maximum_age=ie_source.maximum_age,

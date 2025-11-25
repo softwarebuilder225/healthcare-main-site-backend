@@ -46,11 +46,7 @@ async def generate_split(form: IESplitGenerateRequestForm, db: DBSession) -> Dic
     ie_source = rows[0][0]
     ie_splits = [row[1] for row in rows]
     if ie_source is None:
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message="IE Source Not Found",
-            data=None
-        )    
+        raise Exception("IE Source Not Found")    
 
     existing_records = ie_splits
 
