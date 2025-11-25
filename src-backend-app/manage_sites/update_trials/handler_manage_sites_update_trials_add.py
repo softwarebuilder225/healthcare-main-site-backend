@@ -128,7 +128,7 @@ async def handler(form: AddSiteTrialForm, db: DBSession) -> StandardResponse:
         # Determine if this was an insert or update
         # Note: PostgreSQL doesn't directly tell us, but we can infer from the context
         
-        logger.info(f"Trial upserted successfully for site ID: {form.site_id}, NCT ID: {form.nct_id}, from_user: {from_user_value}, exists_in_ctgov: {exists_in_ctgov}")
+        logger.info(f"Trial upserted successfully for profile ID: {form.profile_id}, NCT ID: {form.nct_id}, from_user: {from_user_value}, exists_in_ctgov: {exists_in_ctgov}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
