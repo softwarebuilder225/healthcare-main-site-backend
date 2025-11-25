@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, Query
 from typing import Optional, Annotated, List
 
 from common.db.dependencies     import DBSession
-from common.cache.redis_dependencies import RedisSession
 from common.auth.dependencies   import CurrentUserContext
 from common.cache.route_cache   import with_cache_invalidation
 
@@ -104,8 +103,7 @@ async def get_managed_sites(
 @with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
 async def add_site_trial(
     form: AddSiteTrialForm,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     This endpoint handles the addition of a new trial to an existing site by processing
@@ -129,8 +127,7 @@ async def add_site_trial(
 @with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
 async def delete_site_trial(
     form: DeleteSiteTrialForm,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     This endpoint handles the deletion of a trial from an existing site by processing
@@ -192,8 +189,7 @@ async def update_site_profile(
     profile_id: str,
     profile_data: UpdateSiteProfileForm,
     user_context: CurrentUserContext,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     Update profile_id (URL slug) for a site managed by the active organization.
@@ -235,8 +231,7 @@ async def update_site_contact(
     profile_id: str,
     contact_data: UpdateSiteContactForm,
     user_context: CurrentUserContext,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     Update contact information for a site managed by the active organization.
@@ -305,8 +300,7 @@ async def update_site_qa(
     profile_id: str,
     qa_data: UpdateSiteQAForm,
     user_context: CurrentUserContext,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     Update Q&A information for a site managed by the active organization.
@@ -369,8 +363,7 @@ async def update_site_qa(
 async def create_site_team_member(
     form: CreateSiteMemberForm,
     user_context: CurrentUserContext,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     Create a new team member for a site managed by the active organization.
@@ -430,7 +423,6 @@ async def update_site_team_member(
     update_data: UpdateSiteMemberForm,
     user_context: CurrentUserContext,
     db: DBSession,
-    redis: RedisSession,
     profile_id: str = Query(..., description="Profile ID of the site (for cache invalidation)")
 ):
     """
@@ -490,7 +482,6 @@ async def delete_site_team_member(
     member_id: int,
     user_context: CurrentUserContext,
     db: DBSession,
-    redis: RedisSession,
     profile_id: str = Query(..., description="Profile ID of the site (for cache invalidation)")
 ):
     """
@@ -562,8 +553,7 @@ async def get_location_data_google_maps(
 async def sync_site_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,
-    db: DBSession,
-    redis: RedisSession
+    db: DBSession
 ):
     """
     Sync site data in the system with information retrieved from Google Maps.
