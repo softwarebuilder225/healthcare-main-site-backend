@@ -1,17 +1,20 @@
-from typing                                            import Any, Dict, List, Optional
-from sqlalchemy                                        import desc, and_, or_, select, func, update
-import re, logging
-from pydantic                                          import BaseModel, Field
-from enum import Enum
-from fastapi                                           import HTTPException, status
+import re
+import logging
+
+from enum           import Enum
+from typing         import Any, Dict, List, Optional
+from fastapi        import HTTPException, status
+from pydantic       import BaseModel, Field
+from sqlalchemy     import and_, select, func, update
+
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.smart_match.ie           import KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 
 
-
 logger = logging.getLogger(__name__)
+
 
 class CriteriaOperation(str, Enum):
     DELETE                  = "delete"
@@ -19,9 +22,11 @@ class CriteriaOperation(str, Enum):
     UPDATE_TEXT             = "update_text"
     UPDATE_QUERY_RELATION   = "update_query_relation"
 
+
 class CriteriaType(str, Enum):
     INCLUSION               = "inclusion"
     EXCLUSION               = "exclusion"
+
 
 class CriteriaItem(BaseModel):
     criteria_type           : CriteriaType
@@ -97,8 +102,6 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
             )
         
         for item in criteria:
-            print("Processing Item: ", item, "\n", type(item))
-
             operation                   = item.operation
             criteria_type               = item.criteria_type
             criteria_id                 = item.criteria_id
@@ -115,7 +118,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 )
             
             if operation == "delete":
-                print("Deleting, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query ID: ", query_id)
+                logger.info("Deleting, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query ID: ", query_id)
                 if  criteria_id is None or criteria_type is None or query_id is None:
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
@@ -147,7 +150,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 max_id = result.scalar()
                 if max_id is None:
                     max_id = 0
-                print("Adding, Criteria Type: ", criteria_type, ",Criteria ID: ", criteria_id, "Query Heading: ", query_heading, " Query Text: ", query_text, " Query ID: ", max_id + 1)
+                logger.debug("Adding, Criteria Type: ", criteria_type, ",Criteria ID: ", criteria_id, "Query Heading: ", query_heading, " Query Text: ", query_text, " Query ID: ", max_id + 1)
 
                 if criteria_type is None or criteria_id is None or query_heading is None or query_text is None:
                     return StandardResponse(
@@ -171,7 +174,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
 
                 criteria_text = query_criteria_text.criteria_text
                 ie_split = IEQueryMapping(
-                        trial_id        = trial_id,
+                        ie_source_id    = trial_id,
                         criteria_type   = criteria_type,
                         criteria_id     = criteria_id,
                         criteria_text   = criteria_text,
@@ -182,7 +185,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 db.add(ie_split)
 
             if operation == "update_text":
-                print("Updating Text, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query Id: ", query_id, " Query Heading: ", query_heading, " Query Text: ", query_text)
+                logger.info("Updating Text, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query Id: ", query_id, " Query Heading: ", query_heading, " Query Text: ", query_text)
 
                 if criteria_id is None or criteria_type is None or query_id is None or query_heading is None or query_text is None:
                     return StandardResponse(
@@ -208,7 +211,7 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                     )
                 
             if operation == "update_query_relation":
-                print("Updating Query Relation, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query Mapping Relation: ", query_mapping_relation)
+                logger.info("Updating Query Relation, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query Mapping Relation: ", query_mapping_relation)
 
                 if criteria_id is None or criteria_type is None or query_mapping_relation is None:
                     return StandardResponse(
@@ -220,14 +223,14 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 find_query_ids_ie_split = re.findall(r'\b\d+\b', query_mapping_relation)    
                 query_ids_ie_split      = set(sorted(set(map(int, find_query_ids_ie_split))))
 
-                find_query_ids_query_result = await db.execute(select(IEQueryMapping.query_id,
-                                                            IEQueryMapping.query_heading
-                                                            ).where(and_(
-                                                        IEQueryMapping.ie_source_id    == trial_id,
-                                                        IEQueryMapping.criteria_id     == criteria_id,
-                                                        IEQueryMapping.criteria_type   == criteria_type
-                                                    ))
-                )
+                find_query_ids_query_result = await db.execute(
+                    select(IEQueryMapping.query_id, IEQueryMapping.query_heading).where(
+                        and_(
+                            IEQueryMapping.ie_source_id    == trial_id,
+                            IEQueryMapping.criteria_id     == criteria_id,
+                            IEQueryMapping.criteria_type   == criteria_type
+                        )
+                    ))
 
                 find_query_ids_query_map = find_query_ids_query_result.all()
                 query_ids_query_map = set()
