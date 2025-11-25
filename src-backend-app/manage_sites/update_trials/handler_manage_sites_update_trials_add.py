@@ -158,7 +158,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = AddSiteTrialForm(
-        site_id=21297,
+        profile_id='zydus-worldwide-sugarloaf-pennsylvania-a5f47e',
         nct_id="NCT04181684",
         is_visible=True,
         recruitment_status="NOT_YET_RECRUITING"
