@@ -292,19 +292,22 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         results_result = await db.execute(main_query)
         results = results_result.fetchall()
         
-        # Step 5: Get statistics if we have results - RUN ALL IN PARALLEL!
-        if total_count > 0:
+        # Step 5: Get statistics only if we have results AND filters are applied
+        # Skip expensive statistics queries for base/unfiltered queries
+        if total_count > 0 and all_filters:
             try:
                 # Handle the case where base_filter might be True (no filters applied)
                 filter_condition = base_filter if all_filters else None
                 
-                # Query 1: Sponsor counts from dashboard array
+                # Query 1: Sponsor counts - optimized to limit unnest operations
+                # Instead of unnesting all sponsors, use lead_sponsor for faster stats
                 sponsor_counts_query = (
                     select(
-                        func.unnest(TrialFinderDashboard.sponsors).label('sponsor'),
+                        TrialFinderDashboard.lead_sponsor.label('sponsor'),
                         func.count().label('count')
                     )
-                    .group_by(text('sponsor'))
+                    .where(TrialFinderDashboard.lead_sponsor.isnot(None))
+                    .group_by(TrialFinderDashboard.lead_sponsor)
                     .order_by(text('count DESC'))
                     .limit(5)
                 )
@@ -337,12 +340,12 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
                 study_type_counts_result = await db.execute(study_type_counts_query)
                 study_type_counts = study_type_counts_result.fetchall()
                 
-                # Query 4: Total unique sponsors using subquery
-                sponsor_select = select(func.unnest(TrialFinderDashboard.sponsors).label('sponsor'))
+                # Query 4: Total unique sponsors - use lead_sponsor instead of unnesting
+                total_sponsors_query = select(func.count(func.distinct(TrialFinderDashboard.lead_sponsor))).where(
+                    TrialFinderDashboard.lead_sponsor.isnot(None)
+                )
                 if filter_condition is not None:
-                    sponsor_select = sponsor_select.where(filter_condition)
-                sponsor_subquery = sponsor_select.subquery()
-                total_sponsors_query = select(func.count(func.distinct(sponsor_subquery.c.sponsor)))
+                    total_sponsors_query = total_sponsors_query.where(filter_condition)
                 total_sponsors_result = await db.execute(total_sponsors_query)
                 total_sponsors = total_sponsors_result.scalar() or 0
                 

@@ -93,7 +93,7 @@ async def get_site_list_mvt(
     user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
-    return await handler_map_site_list(form, db, redis)
+    return await handler_map_site_list(form, db)
 
 # New GeoJSON Route
 @sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
@@ -164,7 +164,7 @@ async def get_site_list_geojson(
     user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
-    return await handler_map_site_list(form, db, redis)
+    return await handler_map_site_list(form, db)
 
 
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
