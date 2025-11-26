@@ -21,15 +21,21 @@ from common.utils.config_settings import get_settings
 logger = logging.getLogger(__name__)
 
 
-def generate_profile_id(org_name: str, org_type: str) -> str:
-    """Generate a SEO-friendly profile ID from org name and type"""
-    # Clean and format the strings
-    clean_name = ''.join(char.lower() for char in org_name if char.isalnum() or char.isspace())
+def generate_profile_id(org_name: str, org_type: str = None, city: str = None, state: str = None) -> str:
+    """Generate a SEO-friendly profile ID from org name, city, and state"""
+    # Clean and format the strings - only keep ASCII alphanumeric characters and spaces
+    clean_name = ''.join(char.lower() for char in org_name if char.isascii() and (char.isalnum() or char.isspace()))
+    clean_city = ''.join(char.lower() for char in (city or '') if char.isascii() and (char.isalnum() or char.isspace()))
+    clean_state = ''.join(char.lower() for char in (state or '') if char.isascii() and (char.isalnum() or char.isspace()))
     
     # Replace spaces with hyphens and create profile ID
     profile_parts = []
     if clean_name.strip():
         profile_parts.append('-'.join(clean_name.strip().split()))
+    if clean_city.strip():
+        profile_parts.append('-'.join(clean_city.strip().split()))
+    elif clean_state.strip():  # Use state if city is missing
+        profile_parts.append('-'.join(clean_state.strip().split()))
     
     profile_id = '-'.join(profile_parts)
     
@@ -141,7 +147,7 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             )
         
         # Generate profile_id
-        profile_id = generate_profile_id(org_data.name, org_type.value)
+        profile_id = generate_profile_id(org_data.name, org_type.value, org_data.city, org_data.state)
         
         # Process profile photo if provided
         profile_photo_urls = {}

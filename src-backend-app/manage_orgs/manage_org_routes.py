@@ -28,19 +28,21 @@ manage_org_router = APIRouter()
 # -----------------------------------------
 # Organization Profile ID
 # -----------------------------------------
-@manage_org_router.put("/profile", summary="Update organization profile_id")
+@manage_org_router.put("/profile/{org_id}", summary="Update organization profile_id")
 async def update_organization_profile(
     user_context: CurrentUserContext,
+    org_id: int,
     profile_data: UpdateOrgProfileForm,
     db: DBSession
 ):
     """
-    Update profile_id (URL slug) for the active organization.
+    Update profile_id (URL slug) for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
     
     **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     - **profile_data**: New profile_id value
     
     **Profile ID:**
@@ -54,19 +56,19 @@ async def update_organization_profile(
     - Duplicate profile_id will be rejected with an error
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     profile_data.user_id = user_id
-    profile_data.org_id = active_org_id
+    profile_data.org_id = org_id
     return await handler_update_org_profile_id(profile_data, db)
 
 
 # -----------------------------------------
 # Organization Basic Information
 # -----------------------------------------
-@manage_org_router.put("/info", summary="Update organization basic information")
+@manage_org_router.put("/info/{org_id}", summary="Update organization basic information")
 async def update_organization_info(
     user_context: CurrentUserContext,
+    org_id: int,
     info_data: UpdateOrgInfoForm,
     db: DBSession
 ):
@@ -75,6 +77,9 @@ async def update_organization_info(
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Fields (all optional):**
     - **name**: Organization name
@@ -86,27 +91,30 @@ async def update_organization_info(
     Updated organization basic information
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     info_data.user_id = user_id
-    info_data.org_id = active_org_id
+    info_data.org_id = org_id
     return await handler_update_org_info(info_data, db)
 
 
 # -----------------------------------------
 # Organization Contact Information
 # -----------------------------------------
-@manage_org_router.put("/contact", summary="Update organization contact information")
+@manage_org_router.put("/contact/{org_id}", summary="Update organization contact information")
 async def update_organization_contact(
     user_context: CurrentUserContext,
+    org_id: int,
     contact_data: UpdateOrgContactForm,
     db: DBSession
 ):
     """
-    Update contact information for the active organization.
+    Update contact information for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Contact Fields (all optional, can be set to null):**
     - **website_url**: Organization website URL
@@ -123,19 +131,19 @@ async def update_organization_contact(
     - All fields can be explicitly set to null by omitting them from the request
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     contact_data.user_id = user_id
-    contact_data.org_id = active_org_id
+    contact_data.org_id = org_id
     return await handler_update_org_contact(contact_data, db)
 
 
 # -----------------------------------------
 # Organization Location Management
 # -----------------------------------------
-@manage_org_router.put("/location", summary="Update organization location")
+@manage_org_router.put("/location/{org_id}", summary="Update organization location")
 async def update_organization_location(
     user_context: CurrentUserContext,
+    org_id: int,
     location_data: UpdateOrgLocationForm,
     db: DBSession
 ):
@@ -144,6 +152,9 @@ async def update_organization_location(
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Location Fields (all optional):**
     - **address1**: Street address line 1
@@ -159,24 +170,27 @@ async def update_organization_location(
     Updated location information
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     location_data.user_id = user_id
-    location_data.org_id = active_org_id
+    location_data.org_id = org_id
     return await handler_update_org_location(location_data, db)
 
 
 # -----------------------------------------
 # Organization Q&A Management
 # -----------------------------------------
-@manage_org_router.get("/qa/definitions", summary="Get question definitions for organization Q&A form")
+@manage_org_router.get("/qa/definitions/{org_id}", summary="Get question definitions for organization Q&A form")
 async def get_org_qa_definitions(
     user_context: CurrentUserContext,
+    org_id: int,
     db: DBSession,
     include_inactive: bool = Query(False, description="Include inactive questions")
 ):
     """
     Get all question definitions for populating the organization Q&A edit form.
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Returns:**
     Question definitions organized by groups with their configuration:
@@ -193,17 +207,21 @@ async def get_org_qa_definitions(
     return await handler_get_org_qa_definitions(request, db)
 
 
-@manage_org_router.put("/qa", summary="Update organization Q&A information")
+@manage_org_router.put("/qa/{org_id}", summary="Update organization Q&A information")
 async def update_organization_qa(
     user_context: CurrentUserContext,
+    org_id: int,
     qa_data: UpdateOrgQAForm,
     db: DBSession
 ):
     """
-    Update Q&A information for the active organization.
+    Update Q&A information for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Request Format:**
     ```json
@@ -239,27 +257,30 @@ async def update_organization_qa(
     Confirmation of updated questions with validation warnings if any
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     qa_data.user_id = user_id
-    qa_data.org_id = active_org_id
+    qa_data.org_id = org_id
     return await handler_update_org_qa(qa_data, db)
 
 
 # -----------------------------------------
 # Organization Photo Management
 # -----------------------------------------
-@manage_org_router.post("/photos/upload", summary="Upload organization photos")
+@manage_org_router.post("/photos/upload/{org_id}", summary="Upload organization photos")
 async def upload_organization_photos(
     user_context: CurrentUserContext,
+    org_id: int,
     request: Request,
     db: DBSession
 ):
     """
-    Upload multiple photos for the active organization.
+    Upload multiple photos for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Request:**
     - Multipart form data with photo files
@@ -269,17 +290,17 @@ async def upload_organization_photos(
     List of uploaded photos with their URLs and metadata
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     # Parse the multipart form data
     photo_data = await parse_org_photo_upload_form(request)
-    photo_data.org_id = active_org_id
+    photo_data.org_id = org_id
     
     return await handler_upload_org_photo(photo_data, db)
 
 
-@manage_org_router.get("/photos/{profile_id}", summary="List organization photos")
+@manage_org_router.get("/photos/{org_id}/{profile_id}", summary="List organization photos")
 async def list_organization_photos(
+    org_id: int,
     profile_id: str,
     db: DBSession
 ):
@@ -287,6 +308,7 @@ async def list_organization_photos(
     List all photos for an organization by profile_id.
     
     **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     - **profile_id**: Organization profile_id (URL slug)
     
     **Returns:**
@@ -296,9 +318,10 @@ async def list_organization_photos(
     return await handler_list_org_photos(list_request, db)
 
 
-@manage_org_router.delete("/photos/{photo_id}", summary="Delete organization photo")
+@manage_org_router.delete("/photos/{org_id}/{photo_id}", summary="Delete organization photo")
 async def delete_organization_photo(
     user_context: CurrentUserContext,
+    org_id: int,
     photo_id: int,
     db: DBSession
 ):
@@ -309,23 +332,23 @@ async def delete_organization_photo(
     - Must be an admin or superadmin of the organization
     
     **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     - **photo_id**: ID of the photo to delete
     
     **Returns:**
     Confirmation of deletion
     """
-    active_org_id = user_context["active_org_id"]
-    
     delete_request = OrgPhotoDeleteRequest(
-        org_id=active_org_id,
+        org_id=org_id,
         photo_id=photo_id
     )
     return await handler_delete_org_photo(delete_request, db)
 
 
-@manage_org_router.delete("/photos", summary="Delete all organization photos")
+@manage_org_router.delete("/photos/{org_id}", summary="Delete all organization photos")
 async def delete_all_organization_photos(
     user_context: CurrentUserContext,
+    org_id: int,
     db: DBSession
 ):
     """
@@ -334,19 +357,21 @@ async def delete_all_organization_photos(
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
     
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
+    
     **Warning:**
     This will delete ALL photos for the organization. This action cannot be undone.
     
     **Returns:**
     Confirmation of deletion with count of deleted photos
     """
-    active_org_id = user_context["active_org_id"]
-    
-    delete_all_request = OrgPhotosDeleteAllRequest(org_id=active_org_id)
+    delete_all_request = OrgPhotosDeleteAllRequest(org_id=org_id)
     return await delete_all_org_photos_handler(delete_all_request, db)
 
-@manage_org_router.get("/profile-photos/{profile_id}", summary="List organization profile photos")
+@manage_org_router.get("/profile-photos/{org_id}/{profile_id}", summary="List organization profile photos")
 async def list_organization_profile_photos(
+    org_id: int,
     profile_id: str,
     db: DBSession
 ):
@@ -354,6 +379,7 @@ async def list_organization_profile_photos(
     List profile photo information for an organization by profile_id.
     
     **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     - **profile_id**: Organization profile_id (URL slug)
     
     **Returns:**
@@ -362,53 +388,57 @@ async def list_organization_profile_photos(
     list_request = OrgProfilePhotosListRequest(profile_id=profile_id)
     return await handler_list_org_profile_photos(list_request, db)
 
-@manage_org_router.put("/photos/profile_photo/upload", summary="Update organization profile photo")
+@manage_org_router.put("/photos/profile_photo/upload/{org_id}", summary="Update organization profile photo")
 async def update_organization_profile_photo(
     user_context: CurrentUserContext,
+    org_id: int,
     request: Request,
     db: DBSession
 ):
     """
-    Update the profile photo for the active organization.
+    Update the profile photo for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
     
     **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     - **profile_photo**: New profile photo file (image)
     
     **Returns:**
     Confirmation with the new profile photo URL and metadata
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     # Parse the multipart form data
     profile_photo_data = await parse_org_profile_photo_upload_form(request)
     profile_photo_data.user_id = user_id
-    profile_photo_data.org_id = active_org_id
+    profile_photo_data.org_id = org_id
     
     return await handler_update_org_profile_photo_upload(profile_photo_data, db)
 
-@manage_org_router.delete("/photos/profile_photo/delete", summary="Delete organization profile photo")
+@manage_org_router.delete("/photos/profile_photo/delete/{org_id}", summary="Delete organization profile photo")
 async def delete_organization_profile_photo(
     user_context: CurrentUserContext,
+    org_id: int,
     db: DBSession
 ):
     """
-    Delete the profile photo for the active organization.
+    Delete the profile photo for the organization.
     
     **Permissions Required:**
     - Must be an admin or superadmin of the organization
+    
+    **Parameters:**
+    - **org_id**: Organization ID (path parameter)
     
     **Returns:**
     Confirmation of deletion
     """
     user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
     
     delete_request = OrgProfilePhotosDeleteRequest(
-        org_id=active_org_id,
+        org_id=org_id,
         user_id=user_id
     )
     return await handler_delete_org_profile_photo(delete_request, db)

@@ -3,7 +3,7 @@ from fastapi import APIRouter, Path, Query, Depends
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import OptionalUserContext
-from common.cache.redis_dependencies import RedisSession
+from common.cache.route_cache import with_cache, with_cache_invalidation
 
 
 # Import handlers
@@ -29,7 +29,6 @@ sites_router = APIRouter()
 async def get_site_list_mvt(
     user_context: OptionalUserContext,
     db: DBSession,
-    redis: RedisSession,
     z: int = Path(..., ge=0, le=22), 
     x: int = Path(..., ge=0), 
     y: int = Path(..., ge=0),
@@ -94,14 +93,13 @@ async def get_site_list_mvt(
     user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
-    return await handler_map_site_list(form, db, redis)
+    return await handler_map_site_list(form, db)
 
 # New GeoJSON Route
 @sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
 async def get_site_list_geojson(
     user_context: OptionalUserContext,
     db: DBSession,
-    redis: RedisSession,
     z: int = Path(..., ge=0, le=22), 
     x: int = Path(..., ge=0), 
     y: int = Path(..., ge=0),
@@ -166,7 +164,7 @@ async def get_site_list_geojson(
     user_id = user_context["user_id"] if user_context else None
         
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
-    return await handler_map_site_list(form, db, redis)
+    return await handler_map_site_list(form, db)
 
 
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
@@ -304,6 +302,7 @@ async def get_featured_sites(
 
 # Site Detail Info Route
 @sites_router.get("/detail/info", summary="Get Detailed Site Information")
+@with_cache(key="site_detail_info", invalidation_keys=["profile_id"])
 async def site_detail_info(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
@@ -318,6 +317,7 @@ async def site_detail_info(
     return await handler_site_detail(request, db)
 
 @sites_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Site")
+@with_cache(key="site_team_members", invalidation_keys=["profile_id"])
 async def site_detail_team_members(
     db: DBSession,
     profile_id: str,
@@ -336,6 +336,7 @@ async def site_detail_team_members(
 
 # Site Q&A Data Route
 @sites_router.get("/detail/qa", summary="Get Site Question/Answer Data")
+@with_cache(key="site_qa", invalidation_keys=["profile_id"])
 async def site_detail_qa(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve Q&A data for")
@@ -372,6 +373,7 @@ async def site_detail_qa(
 
 # Site Photo Management Routes
 @sites_router.post("/photos/upload", summary="Upload Site Photos")
+@with_cache_invalidation(keys=["site_detail_info", "site_photos"], invalidation_keys=["profile_id"])
 async def upload_site_photos(
     db: DBSession,
     photo_data: SitePhotoUploadForm = Depends(parse_site_photo_upload_form)
@@ -397,6 +399,7 @@ async def upload_site_photos(
 
 
 @sites_router.get("/photos", summary="List Site Photos")
+@with_cache(key="site_photos", invalidation_keys=["profile_id"])
 async def list_site_photos(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to list photos for")
@@ -413,6 +416,7 @@ async def list_site_photos(
 
 
 @sites_router.delete("/photos/{photo_id}", summary="Delete Site Photo")
+@with_cache_invalidation(keys=["site_detail_info", "site_photos"], invalidation_keys=["profile_id"])
 async def delete_site_photo(
     db: DBSession,
     photo_id: int = Path(..., description="Photo ID to delete"),
@@ -431,6 +435,7 @@ async def delete_site_photo(
 
 
 @sites_router.delete("/photos", summary="Delete All Site Photos")
+@with_cache_invalidation(keys=["site_detail_info", "site_photos"], invalidation_keys=["profile_id"])
 async def delete_all_site_photos(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to delete all photos for")
@@ -448,6 +453,7 @@ async def delete_all_site_photos(
 
 # Site Detail Trials Route
 @sites_router.get("/detail/trials", summary="Get Detailed Site Trials Information")
+@with_cache(key="site_trials", invalidation_keys=["profile_id"])
 async def site_detail_trials(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve trials for"),
@@ -489,6 +495,7 @@ async def site_detail_trials(
 
 
 @sites_router.get("/simplified_detail", summary="Get Simplified Site Information")
+@with_cache(key="site_simplified_detail", invalidation_keys=["profile_id"])
 async def site_simplified_detail(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")

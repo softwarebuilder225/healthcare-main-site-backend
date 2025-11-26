@@ -23,104 +23,64 @@ def upgrade():
 DROP MATERIALIZED VIEW IF EXISTS kitsa.kitsa_trial_finder_dashboard;
 CREATE MATERIALIZED VIEW kitsa.kitsa_trial_finder_dashboard AS
 SELECT 
-    a.nct_id,
-    a.brief_title,
-    a.study_type,
-    a.phase,
-    a.overall_status,
-    a.start_date,
-    b.lead_sponsor,
-    c.conditions,
-    d.facility_dashboard,
-    e.sponsors,
-    f.facilities,
-    g.interventions,
-    h.keywords,
-    i.gender,
-    i.adult,
-    i.child,
-    i.older_adult,
-    j.trial_identifier,
-	NOW() AS created_at,
-	0 as created_by,
-	NOW() AS updated_at,
-	0 as updated_by		
-FROM ctgov.studies a
-LEFT JOIN (
-    -- Get lead sponsors
-    SELECT DISTINCT 
-        nct_id, 
-        string_agg(name, ', ') AS lead_sponsor
-    FROM ctgov.sponsors
-    WHERE lead_or_collaborator = 'lead'
-    GROUP BY nct_id
-) b ON a.nct_id = b.nct_id
-LEFT JOIN (
-    -- Get conditions as array
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT name) AS conditions
-    FROM ctgov.conditions
-    GROUP BY nct_id
-) c ON a.nct_id = c.nct_id
-LEFT JOIN (
-    -- Get facility locations for dashboard display
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT CONCAT_WS(', ', city, state, country)) AS facility_dashboard
-    FROM ctgov.facilities 
-    GROUP BY nct_id
-) d ON a.nct_id = d.nct_id
-LEFT JOIN (
-    -- Get all sponsors as array
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT name) AS sponsors
-    FROM ctgov.sponsors
-    GROUP BY nct_id
-) e ON a.nct_id = e.nct_id
-LEFT JOIN (
-    -- Get facilities with full details
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT CONCAT_WS(', ', name, city, state, country)) AS facilities
-    FROM ctgov.facilities
-    GROUP BY nct_id
-) f ON a.nct_id = f.nct_id
-LEFT JOIN (
-    -- Get interventions
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT name) AS interventions
-    FROM ctgov.interventions
-    GROUP BY nct_id
-) g ON a.nct_id = g.nct_id
-LEFT JOIN (
-    -- Get keywords
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT name) AS keywords
-    FROM ctgov.keywords
-    GROUP BY nct_id
-) h ON a.nct_id = h.nct_id
-LEFT JOIN (
-    -- Get eligibility criteria
-    SELECT DISTINCT 
-        nct_id, 
-        gender, 
-        adult::boolean, 
-        child::boolean, 
-        older_adult::boolean
-    FROM ctgov.eligibilities
-) i ON a.nct_id = i.nct_id
-LEFT JOIN (
-    -- Get trial identifiers from id_information
-    SELECT 
-        nct_id, 
-        array_agg(DISTINCT id_value) AS trial_identifier
-    FROM ctgov.id_information
-    GROUP BY nct_id
-) j ON a.nct_id = j.nct_id;
+    s.nct_id,
+    s.brief_title,
+    s.study_type,
+    s.phase,
+    s.overall_status,
+    s.start_date,
+    e.gender,
+    e.adult::boolean,
+    e.child::boolean,
+    e.older_adult::boolean,
+    
+    -- Aggregated lead sponsor (single value)
+    (SELECT name 
+     FROM ctgov.sponsors 
+     WHERE nct_id = s.nct_id 
+       AND lead_or_collaborator = 'lead' 
+     LIMIT 1) AS lead_sponsor,
+    
+    -- Array aggregations - Using DISTINCT for deduplication
+    COALESCE((SELECT array_agg(DISTINCT name) 
+              FROM ctgov.conditions 
+              WHERE nct_id = s.nct_id), '{}') AS conditions,
+    
+    COALESCE((SELECT array_agg(DISTINCT CONCAT_WS(', ', city, state, country)) 
+              FROM ctgov.facilities 
+              WHERE nct_id = s.nct_id), '{}') AS facility_dashboard,
+    
+    COALESCE((SELECT array_agg(DISTINCT country) 
+              FROM ctgov.facilities 
+              WHERE nct_id = s.nct_id 
+                AND country IS NOT NULL), '{}') AS facility_countries,
+    
+    COALESCE((SELECT array_agg(DISTINCT name) 
+              FROM ctgov.sponsors 
+              WHERE nct_id = s.nct_id), '{}') AS sponsors,
+    
+    COALESCE((SELECT array_agg(DISTINCT CONCAT_WS(', ', name, city, state, country)) 
+              FROM ctgov.facilities 
+              WHERE nct_id = s.nct_id), '{}') AS facilities,
+    
+    COALESCE((SELECT array_agg(DISTINCT name) 
+              FROM ctgov.interventions 
+              WHERE nct_id = s.nct_id), '{}') AS interventions,
+    
+    COALESCE((SELECT array_agg(DISTINCT name) 
+              FROM ctgov.keywords 
+              WHERE nct_id = s.nct_id), '{}') AS keywords,
+    
+    COALESCE((SELECT array_agg(DISTINCT id_value) 
+              FROM ctgov.id_information 
+              WHERE nct_id = s.nct_id), '{}') AS trial_identifier,
+    
+    NOW() AS created_at,
+    0 AS created_by,
+    NOW() AS updated_at,
+    0 AS updated_by
+FROM ctgov.studies s
+LEFT JOIN ctgov.eligibilities e ON s.nct_id = e.nct_id;
     """)
 
 
