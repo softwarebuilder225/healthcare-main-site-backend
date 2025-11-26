@@ -26,6 +26,10 @@ from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail      
 from manage_ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm, handler_send_map_ws_message
 from manage_ie.criteria_query_map.edit.handler_kitsa_admin_ie_cqm_edit          import handler as handler_ie_query_map_edit, CriteriaQueryMapEditRequest
 
+from manage_ie.queries.glob.dashboard.handler_ie_queries_global_dashboard       import handler as handler_ie_global_query_details, IEInterimGlobalQueryDetailsForm
+from manage_ie.queries.glob.save.handler_ie_queries_global_save                 import handler as handler_ie_global_query_update, IEInterimGlobalQueryUpdateForm
+
+
 manage_ie_router = APIRouter()
 
 
@@ -696,6 +700,33 @@ async def edit_ie_split(
     return await handler_ie_query_map_edit(form, db)
 
 
+@manage_ie_router.get('/{trial_id}/interim/details', description="Retrieve the Criteria Interim Query details")
+async def get_ie_interim_query_details(
+    db : DBSession,
+    user_context: KitsaAdminContext,
+    trial_id: int = Path(..., description="PK of IE Source table"),
+):
+    form = IEInterimGlobalQueryDetailsForm(
+        user_id=user_context['user_id'],
+        trial_id=trial_id,
+    )
+
+    return await handler_ie_global_query_details(form, db)
+
+
+@manage_ie_router.patch('/{trial_id}/interim/edit', description="Edit the IE Interim global query")
+async def edit_ie_split(
+    db      : DBSession,
+    user_context: KitsaAdminContext,
+    form: IEInterimGlobalQueryUpdateForm,
+    trial_id: int = Path(..., description="PK of IE Source table"),
+):
+    form.user_id = user_context['user_id']
+    form.trial_id = trial_id
+
+    return await handler_ie_global_query_update(form, db)
+
+
 @manage_ie_router.websocket('/{trial_id}/ws')
 async def send_message(
     trial_id: int,
@@ -766,19 +797,10 @@ async def send_message(
                 asyncio.create_task(handler_send_split_ws_message(form, db, connection_id))
 
             elif action == 'map':
-                if not client_message.get('criteria_id_list'):
-                    await websocket_manager.send_message(
-                        connection_id,
-                        Message(
-                            type='error',
-                            message="criteria_id_list is required for map action"
-                        )
-                    )
-
                 form = IECQMGenerateRequestForm(
                     user_id=current_user['sub'],
                     trial_id=trial_id,
-                    criteria_id_list=client_message['criteria_id_list'],
+                    criteria_id_list=client_message.get('criteria_id_list'),
                     generate_all=client_message.get('generate_all', False),
                     batch_size=client_message.get('batch_size', 10),
                     max_workers=client_message.get('max_workers', 5),

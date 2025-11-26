@@ -36,6 +36,91 @@ class IECQMDetailRequest(BaseModel):
     }
 
 
+async def get_criteria_query_map_details(db: DBSession, ie_source: IESource, criteria_id_list: Dict[str, List[int]] = {}) -> Dict[str, Any]:
+    # Base filters
+    query_filters = [
+        KitsaIESplit.ie_source_id     == ie_source.id,
+    ]
+
+    # Add criteria ID filters if 
+    criteria_type_filters = []
+    
+    # Create filters for each criteria type
+    for criteria_type in ["inclusion", "exclusion"]:
+        criteria_ids = criteria_id_list.get(criteria_type, [])
+        if criteria_ids:
+            criteria_type_filters.append(
+                and_(
+                    KitsaIESplit.criteria_type == criteria_type,
+                    KitsaIESplit.criteria_id.in_(criteria_ids)
+                )
+            )        
+    # If we have criteria filters, add them with OR
+    if criteria_type_filters:
+        query_filters.append(or_(*criteria_type_filters))
+
+    ie_query = await db.execute(
+        select(KitsaIESplit, IEQueryMapping).outerjoin(
+            IEQueryMapping, and_(
+                KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
+                KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
+                KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
+            )
+        ).filter(*query_filters
+        ).order_by(
+            KitsaIESplit.criteria_type,
+            KitsaIESplit.criteria_id
+        ))
+    ie_query = ie_query.all()
+    output = {
+        "ie_source": {
+            "trial_id": ie_source.trial_id,
+            "split_yn": ie_source.split_yn,
+            "query_mapped_yn": ie_source.query_mapped_yn,
+        },
+        "inclusion": [],
+        "exclusion": []
+    }
+    
+    # Group by criteria_type and criteria_id
+    criteria_dict = {}
+    
+    for ie_split, criteria_query_map in ie_query:
+        key = (ie_split.criteria_type, ie_split.criteria_id)
+        
+        if key not in criteria_dict:
+            criteria_entry = {
+                "criteria_id"               : ie_split.criteria_id,
+                "criteria_text"             : ie_split.criteria_text,
+                "query_mapping_relation"    : ie_split.query_mapping_relation,
+                "query_mapping_description" : ie_split.query_mapping_description,
+                "query_mapped"              : True if criteria_query_map is not None else False,
+                "queries"                   : []
+            }
+            criteria_dict[key] = criteria_entry
+        
+        if criteria_query_map is not None:
+            query_item = {
+                "query_id"      : criteria_query_map.query_id,
+                "query_heading" : criteria_query_map.query_heading,
+                "query_text"    : criteria_query_map.query_text
+            }
+            criteria_dict[key]["queries"].append(query_item)
+
+    # Validate query_mapping_relation and add flag if needed
+    for key, criteria_entry in criteria_dict.items():
+        query_id_set                    = set([query.get("query_id") for query in criteria_entry.get("queries")])
+        query_mapping_relation          = criteria_entry.get("query_mapping_relation") or " "
+        query_mapping_relation_set      = set([int(id_) for id_ in re.findall(r'\b\d+\b', query_mapping_relation)])
+        criteria_entry["query_mapped"]  = query_mapping_relation_set == query_id_set and query_mapping_relation_set != set()
+
+    # Organize outputs by criteria_type (inclusion/exclusion)
+    for (criteria_type, _), criteria_entry in criteria_dict.items():
+        output[criteria_type].append(criteria_entry)
+
+    return output
+
+
 async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
 
     try:
@@ -60,88 +145,7 @@ async def handler(request: IECQMDetailRequest, db: DBSession) -> Dict[str, Any]:
                 detail=f"IESource not found for trial {trial_id}"
             )
 
-        criteria_id_list = request.criteria_id_list
-
-        # Base filters
-        query_filters = [
-            KitsaIESplit.ie_source_id     == trial_id,
-        ]
-
-        # Add criteria ID filters if 
-        criteria_type_filters = []
-        
-        # Create filters for each criteria type
-        for criteria_type in ["inclusion", "exclusion"]:
-            criteria_ids = criteria_id_list.get(criteria_type, [])
-            if criteria_ids:
-                criteria_type_filters.append(
-                    and_(
-                        KitsaIESplit.criteria_type == criteria_type,
-                        KitsaIESplit.criteria_id.in_(criteria_ids)
-                    )
-                )        
-        # If we have criteria filters, add them with OR
-        if criteria_type_filters:
-            query_filters.append(or_(*criteria_type_filters))
-
-        ie_query = await db.execute(
-            select(KitsaIESplit, IEQueryMapping).outerjoin(
-                IEQueryMapping, and_(
-                    KitsaIESplit.ie_source_id   == IEQueryMapping.ie_source_id,
-                    KitsaIESplit.criteria_type  == IEQueryMapping.criteria_type,
-                    KitsaIESplit.criteria_id    == IEQueryMapping.criteria_id
-                )
-            ).filter(*query_filters
-            ).order_by(
-                KitsaIESplit.criteria_type,
-                KitsaIESplit.criteria_id
-            ))
-        ie_query = ie_query.all()
-        output = {
-            "ie_source": {
-                "trial_id": ie_source.trial_id,
-                "split_yn": ie_source.split_yn,
-                "query_mapped_yn": ie_source.query_mapped_yn,
-            },
-            "inclusion": [],
-            "exclusion": []
-        }
-        
-        # Group by criteria_type and criteria_id
-        criteria_dict = {}
-        
-        for ie_split, criteria_query_map in ie_query:
-            key = (ie_split.criteria_type, ie_split.criteria_id)
-            
-            if key not in criteria_dict:
-                criteria_entry = {
-                    "criteria_id"               : ie_split.criteria_id,
-                    "criteria_text"             : ie_split.criteria_text,
-                    "query_mapping_relation"    : ie_split.query_mapping_relation,
-                    "query_mapping_description" : ie_split.query_mapping_description,
-                    "query_mapped"              : True if criteria_query_map is not None else False,
-                    "queries"                   : []
-                }
-                criteria_dict[key] = criteria_entry
-            
-            if criteria_query_map is not None:
-                query_item = {
-                    "query_id"      : criteria_query_map.query_id,
-                    "query_heading" : criteria_query_map.query_heading,
-                    "query_text"    : criteria_query_map.query_text
-                }
-                criteria_dict[key]["queries"].append(query_item)
-
-        # Validate query_mapping_relation and add flag if needed
-        for key, criteria_entry in criteria_dict.items():
-            query_id_set                    = set([query.get("query_id") for query in criteria_entry.get("queries")])
-            query_mapping_relation          = criteria_entry.get("query_mapping_relation") or " "
-            query_mapping_relation_set      = set([int(id_) for id_ in re.findall(r'\b\d+\b', query_mapping_relation)])
-            criteria_entry["query_mapped"]  = query_mapping_relation_set == query_id_set and query_mapping_relation_set != set()
-
-        # Organize outputs by criteria_type (inclusion/exclusion)
-        for (criteria_type, _), criteria_entry in criteria_dict.items():
-            output[criteria_type].append(criteria_entry)
+        output = await get_criteria_query_map_details(db, ie_source, request.criteria_id_list)
 
         return StandardResponse(
                 status=ResponseStatus.SUCCESS,

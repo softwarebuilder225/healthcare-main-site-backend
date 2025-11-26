@@ -15,6 +15,7 @@ from common.utils.util_general                         import get_ssm_parameter_
 
 from manage_ie.criteria_query_map.generate.insert_queries   import insert_queries
 from manage_ie.criteria_query_map.generate.generate_queries import generate_queries
+from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail import get_criteria_query_map_details
 from manage_ie.utils.utils_websocket                        import websocket_manager, Message
 
 
@@ -59,7 +60,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
     # Get Criteria ID to generate the query mappings
     # -----------------------------------------------
 
-    logger.info("NOTE: Getting existing IE criteria for trial_id: ", trial_id)
+    logger.info(f"NOTE: Getting existing IE criteria for trial_id: {trial_id}")
 
     # Find all existing ie criteria for the given trial_id and queries if any
     query = select(
@@ -112,7 +113,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
     query_result = await db.execute(query)
     results = query_result.all()
 
-    logger.info("NOTE: Total criteria found for generating queries: ", len(results))
+    logger.info(f"NOTE: Total criteria found for generating queries: {len(results)}")
 
     final_criteria_ids = {}
     for criteria_type, criteria_id, criteria_text  in results:
@@ -145,7 +146,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
         # Deleting existing entries from IEQueryMapping
         # -----------------------------------------------
 
-        logger.info("NOTE: Deleting existing entries from IEQueryMapping for trial_id: ", trial_id)
+        logger.info(f"NOTE: Deleting existing entries from IEQueryMapping for trial_id: {trial_id}")
 
         delete_filters = []
         for criteria_type, criteria_list in final_criteria_ids.items():
@@ -168,7 +169,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
             entries_to_delete = delete_result.scalars().all()
 
             if entries_to_delete:
-                logger.info("Entries to delete: ", entries_to_delete)
+                logger.info(f"Deleting {len(entries_to_delete)} entries.." )
                 for entry in entries_to_delete:
                     await db.delete(entry)
 
@@ -176,15 +177,16 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
         # Insert New Queries
         # -----------------------------------------------
 
-        logger.info("NOTE: Inserting new queries for trial_id: ", trial_id)
+        logger.info(f"NOTE: Inserting new queries for trial_id: {trial_id}")
 
-        response = await insert_queries(db, trial_id, queries)
-        if not response:
+        success = await insert_queries(db, trial_id, queries)
+        if not success:
             raise Exception(f"Error in response from Inserting queries for trial id: {trial_id}")
 
         ie_source.query_mapped_yn = True
         await db.commit()
-        return response
+
+        return await get_criteria_query_map_details(db, ie_source, criteria_id_list)
 
 
 async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, Any]:
@@ -219,7 +221,7 @@ async def handler_send_map_ws_message(
         
         await websocket_manager.send_message(
             connection_id, 
-            Message(type='data', message=json.dumps({"status": response}))
+            Message(type='data', message=json.dumps(response))
         )
 
     except Exception as e:

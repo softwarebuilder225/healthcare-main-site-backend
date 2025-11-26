@@ -13,15 +13,19 @@ from common.utils.util_user_permissions          import check_kitsa_admin_supera
 
 logger = logging.getLogger(__name__)
 
-class IEInterimGlobalCodeRequestForm(BaseModel):
-    user_id: int    = Field(..., description="User ID making the request - Added by system")
-    trial_id: str   = Field(..., description="The NCT ID of the trial.")
+
+class IEInterimGlobalQueryDetailsForm(BaseModel):
+    user_id:    Optional[int]   = Field(None, description="User ID making the request - Added by system")
+    trial_id:   Optional[int]   = Field(None, description="The PK of the trial.")
+
 
 class IEInterimGlobalCodeResponse(BaseModel):
+    trial_id:   str                 = Field(..., description="The Trial ID.")
     query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
     query: Optional[Dict[str, Any]] = Field(None, description="The IE Interim Global Code query.")
 
-async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[str, Any]:
+
+async def handler(form: IEInterimGlobalQueryDetailsForm, db: DBSession) -> Dict[str, Any]:
 
     try:
         admin_user_id = form.user_id
@@ -46,14 +50,26 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
                 detail=f"IESource not found for trial {trial_id}"
             )
 
-        result = await db.execute(select(IEInterimGlobalCode).where(
-                                                    IEInterimGlobalCode.ie_source_id==trial_id))
+        result = await db.execute(
+            select(IEInterimGlobalCode).where(IEInterimGlobalCode.ie_source_id==trial_id))
         ie_interim_global_code = result.scalars().first()
-        output = {}
+
         if ie_interim_global_code:
             output = {
+                'trial_id'    : ie_source.trial_id,
                 'query_title' : ie_interim_global_code.query_title,
                 'query'       : ie_interim_global_code.query
+            }
+        else:
+            output = {
+                'trial_id'    : ie_source.trial_id,
+                'query_title' : "",
+                'query'       : {
+                    'conditions': [],
+                    'leftBrackets': [],
+                    'rightBrackets': [],
+                    'operators': [],
+                }
             }
 
         return StandardResponse(
@@ -70,6 +86,6 @@ async def handler(form: IEInterimGlobalCodeRequestForm, db: DBSession) -> Dict[s
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    form = IEInterimGlobalCodeRequestForm(user_id=43,trial_id="NCT06028230")
+    form = IEInterimGlobalQueryDetailsForm(user_id=43,trial_id="NCT06028230")
     result = test_handler(handler, form, stage = 'dev')
     print(result)
