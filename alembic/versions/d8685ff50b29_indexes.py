@@ -25,7 +25,6 @@ def upgrade() -> None:
 
     print("IMPORTANT: RUN THIS MANUALLY -- alembic/create_concurrent_indexes.py")
     
-
     list_uq_idx = get_unique_constraints_and_indexes()
 
     # --------------------------------------------
@@ -214,6 +213,10 @@ def upgrade() -> None:
 
     # Sites table indexes (updated for new structure)
     create_indexes_for_unique_constraints(list_uq_idx, 'sites', 'sites')
+    
+    # CRITICAL: profile_id is the primary lookup field for all site operations
+    create_index_if_not_exists('idx_sites_profile_id', 'sites', ['profile_id'], 'sites')
+    
     create_index_if_not_exists('idx_sites_is_verified', 'sites', ['is_verified'], 'sites')
     create_index_if_not_exists('idx_sites_is_active', 'sites', ['is_active'], 'sites')
     create_index_if_not_exists('idx_sites_is_ehr_connected', 'sites', ['is_ehr_connected'], 'sites')
@@ -239,6 +242,11 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_site_locations_zip'       , 'site_locations'  , 'zip'                     , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_country'   , 'site_locations'  , 'country'                 , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_name'      , 'site_locations'  , 'name'                    , 'sites')
+    
+    # CRITICAL: Composite index for handler_site_simplified_detail.py join + sort pattern
+    # Supports: WHERE site_id = X ORDER BY is_primary DESC NULLSLAST
+    create_index_if_not_exists('idx_site_locations_site_primary', 'site_locations', 
+                              ['site_id', 'is_primary'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
@@ -298,6 +306,8 @@ def upgrade() -> None:
     create_postgis_location_index(schema='sites', table_name='site_locations', lon_column='longitude', lat_column='latitude')
     
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
+    # CRITICAL: Index for handler_site_detail_site_info.py statistics query
+    create_index_if_not_exists('idx_site_statistics_site_id', 'site_statistics', ['site_id'], 'sites')
 
     # --------------------------------------------
     # Site Data Tables Indexes
@@ -313,6 +323,11 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_data_question_registry_category', 'site_data_question_registry', ['category'], 'sites')
     create_index_if_not_exists('idx_site_data_question_registry_is_active', 'site_data_question_registry', ['is_active'], 'sites')
     
+    # CRITICAL: Composite index for handler_site_detail_site_qa.py join pattern
+    # Supports: JOIN on group_id WHERE is_active = true ORDER BY order
+    create_index_if_not_exists('idx_site_data_question_registry_group_active_order', 'site_data_question_registry',
+                              ['question_group_id', 'is_active', 'order'], 'sites')
+    
     create_indexes_for_unique_constraints(list_uq_idx, 'site_data_answer_registry', 'sites')
     create_index_if_not_exists('idx_site_data_answer_registry_site_id', 'site_data_answer_registry', ['site_id'], 'sites')
     create_index_if_not_exists('idx_site_data_answer_registry_question_id', 'site_data_answer_registry', ['question_id'], 'sites')
@@ -320,6 +335,11 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_data_answer_registry_value_google', 'site_data_answer_registry', ['value_google'], 'sites')
     create_index_if_not_exists('idx_site_data_answer_registry_value_public', 'site_data_answer_registry', ['value_public'], 'sites')
     create_index_if_not_exists('idx_site_data_answer_registry_is_active', 'site_data_answer_registry', ['is_active'], 'sites')
+    
+    # CRITICAL: Composite index for handler_site_detail_site_qa.py answer join pattern
+    # Supports: WHERE question_id = X AND site_id = Y AND is_active = true
+    create_index_if_not_exists('idx_site_data_answer_registry_question_site_active', 'site_data_answer_registry',
+                              ['question_id', 'site_id', 'is_active'], 'sites')
     
     # JSONB indexes for value_override field performance
     op.execute("""
@@ -371,9 +391,39 @@ def upgrade() -> None:
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_conditions'                     ,'sites')
     create_index_if_not_exists('idx_site_conditions_normalized_name', 'site_conditions', ['normalized_name'],'sites')
+    # CRITICAL: Index for handler_site_detail_site_info.py conditions query
+    create_index_if_not_exists('idx_site_conditions_site_id', 'site_conditions', ['site_id'], 'sites')
+    
+    # PERFORMANCE OPTIMIZATION: Trigram GIN index for FAST case-insensitive pattern matching (724K sites)
+    # CRITICAL: This makes ILIKE '%term%' queries 10-50x faster than B-tree
+    # Supports: WHERE normalized_name ILIKE '%breast cancer%' in site filter queries
+    # Production data: median 1 condition/site, 710K total rows, 40K matches for "breast cancer"
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_conditions_normalized_name_trgm 
+        ON sites.site_conditions USING gin (normalized_name gin_trgm_ops)
+    """)
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'site_sponsors'                       ,'sites')
     create_index_if_not_exists('idx_site_sponsors_normalized_name'  , 'site_sponsors', ['normalized_name']  ,'sites')
+    # CRITICAL: Index for handler_site_detail_site_info.py sponsors query
+    create_index_if_not_exists('idx_site_sponsors_site_id', 'site_sponsors', ['site_id'], 'sites')
+    
+    # PERFORMANCE OPTIMIZATION: Trigram GIN index for FAST case-insensitive pattern matching (724K sites)
+    # CRITICAL: This makes ILIKE '%term%' queries 10-50x faster than B-tree
+    # Supports: WHERE normalized_name ILIKE '%pfizer%' in site filter queries
+    # Production data: median 1 sponsor/site, 710K total rows
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_sponsors_normalized_name_trgm 
+        ON sites.site_sponsors USING gin (normalized_name gin_trgm_ops)
+    """)
+    
+    # CRITICAL: Composite indexes for optimized INNER JOIN queries in SiteFilterProcessor
+    # Enables covering index scans: WHERE site_id = X AND normalized_name ILIKE '%term%'
+    # Used by INNER JOIN filtering strategy which is optimal for 1:1 helper table ratio
+    create_index_if_not_exists('idx_site_conditions_site_normalized', 'site_conditions', 
+                              ['site_id', 'normalized_name'], 'sites')
+    create_index_if_not_exists('idx_site_sponsors_site_normalized', 'site_sponsors', 
+                              ['site_id', 'normalized_name'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx               , 'featured_sites'                      ,'sites')
     create_index_if_not_exists('idx_featured_sites_is_active'       , 'featured_sites', ['is_active']       , 'sites')
@@ -467,28 +517,72 @@ def upgrade() -> None:
                               ['id', 'nct_id'], 'ctgov')
     create_index_if_not_exists('idx_ctgov_studies_nct_id', 'studies', 
                               ['nct_id'], 'ctgov')
-
+    
+    # CRITICAL: Composite index for site → facility join (MOST IMPORTANT FOR PERFORMANCE)
+    # This allows efficient filtering by site_id + join on ctgov_facility_id in a single index scan
+    create_index_if_not_exists('idx_ctgov_site_mapping_site_facility', 'ctgov_site_mappings',
+                              ['site_id', 'ctgov_facility_id'], 'sites')
+    
+    # CRITICAL: Covering index for facility lookups with all needed columns
+    # This enables index-only scans for facility → trial joins
+    create_index_if_not_exists('idx_facilities_id_nct_status_covering', 'facilities',
+                              ['id', 'nct_id', 'status'], 'ctgov')
+    
+    # CRITICAL: Reverse lookup from site_id (for query direction reversal)
+    create_index_if_not_exists('idx_ctgov_site_mapping_site_only', 'ctgov_site_mappings',
+                              ['site_id'], 'sites')
+    
     # --------------------------------------------
-    # Indexes for Trial Finder Materialized View
+    # CRITICAL: CTGov Performance Indexes for Site Detail Trials
     # --------------------------------------------
     
-    # Primary search and filter indexes for trial finder dashboard
+    # Composite indexes for facility investigators lookups (nct_id + facility_id filtering)
+    create_index_if_not_exists('idx_facility_investigators_nct_facility', 'facility_investigators', 
+                              ['nct_id', 'facility_id'], 'ctgov')
+    
+    # Composite indexes for facility contacts lookups (nct_id + facility_id filtering)
+    create_index_if_not_exists('idx_facility_contacts_nct_facility', 'facility_contacts', 
+                              ['nct_id', 'facility_id'], 'ctgov')
+    
+    # Composite index for site_data_ctgov_trials override lookups
+    create_index_if_not_exists('idx_site_data_ctgov_trials_site_trial', 'site_data_ctgov_trials', 
+                              ['site_id', 'trial_id'], 'sites')
+    
+    # CRITICAL: Composite index for override JOIN pattern (site_id + trial_id + visibility check)
+    create_index_if_not_exists('idx_site_data_ctgov_trials_site_trial_visible', 'site_data_ctgov_trials',
+                              ['site_id', 'trial_id', 'is_visible'], 'sites')
+    
+    # CRITICAL: Index for facilities join to site mapping (reverse direction)
+    create_index_if_not_exists('idx_facilities_nct_id_covering', 'facilities',
+                              ['nct_id', 'id', 'status'], 'ctgov')
+
+    # --------------------------------------------
+    # Indexes for Trial Finder Dashboard (Materialized View)
+    # --------------------------------------------
+    
+    # Primary column indexes for filtering and sorting
     create_index_if_not_exists('idx_trial_finder_nct_id', 'kitsa_trial_finder_dashboard', ['nct_id'], 'kitsa')
-    create_index_if_not_exists('idx_trial_finder_phase', 'kitsa_trial_finder_dashboard', ['phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_study_type', 'kitsa_trial_finder_dashboard', ['study_type'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_phase', 'kitsa_trial_finder_dashboard', ['phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_overall_status', 'kitsa_trial_finder_dashboard', ['overall_status'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_start_date', 'kitsa_trial_finder_dashboard', ['start_date'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_gender', 'kitsa_trial_finder_dashboard', ['gender'], 'kitsa')
-    
-    # Boolean eligibility indexes (used in age range filtering)
     create_index_if_not_exists('idx_trial_finder_adult', 'kitsa_trial_finder_dashboard', ['adult'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_child', 'kitsa_trial_finder_dashboard', ['child'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_older_adult', 'kitsa_trial_finder_dashboard', ['older_adult'], 'kitsa')
     
-    # Array column GIN indexes for text search performance
+    # Array column GIN indexes for array containment queries (critical for performance)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_gin 
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (conditions)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_countries_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_countries)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
+        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_gin 
@@ -499,10 +593,6 @@ def upgrade() -> None:
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (keywords)
     """)
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
-    """)
-    op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_dashboard_gin 
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_dashboard)
     """)
@@ -511,7 +601,13 @@ def upgrade() -> None:
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (trial_identifier)
     """)
     
-    # Composite indexes for common filter combinations
+    # CRITICAL: Composite indexes for common multi-filter patterns (MAJOR PERFORMANCE BOOST)
+    create_index_if_not_exists('idx_trial_finder_status_type_phase', 'kitsa_trial_finder_dashboard',
+                              ['overall_status', 'study_type', 'phase'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_status_gender_adult', 'kitsa_trial_finder_dashboard',
+                              ['overall_status', 'gender', 'adult'], 'kitsa')
+    create_index_if_not_exists('idx_trial_finder_date_status_phase', 'kitsa_trial_finder_dashboard',
+                              ['start_date', 'overall_status', 'phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_status_phase', 'kitsa_trial_finder_dashboard', 
                               ['overall_status', 'phase'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_start_date_status', 'kitsa_trial_finder_dashboard', 

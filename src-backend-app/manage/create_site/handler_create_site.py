@@ -19,11 +19,12 @@ from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 logger = logging.getLogger(__name__)
 
 
-def generate_profile_id(site_name: str, city: str) -> str:
-    """Generate a SEO-friendly profile ID from site name and city"""
-    # Clean and format the strings
-    clean_name = ''.join(char.lower() for char in site_name if char.isalnum() or char.isspace())
-    clean_city = ''.join(char.lower() for char in city if char.isalnum() or char.isspace())
+def generate_profile_id(site_name: str, city: str = None, state: str = None) -> str:
+    """Generate a SEO-friendly profile ID from site name, city, and state"""
+    # Clean and format the strings - only keep ASCII alphanumeric characters and spaces
+    clean_name = ''.join(char.lower() for char in site_name if char.isascii() and (char.isalnum() or char.isspace()))
+    clean_city = ''.join(char.lower() for char in (city or '') if char.isascii() and (char.isalnum() or char.isspace()))
+    clean_state = ''.join(char.lower() for char in (state or '') if char.isascii() and (char.isalnum() or char.isspace()))
     
     # Replace spaces with hyphens and create profile ID
     profile_parts = []
@@ -31,6 +32,8 @@ def generate_profile_id(site_name: str, city: str) -> str:
         profile_parts.append('-'.join(clean_name.strip().split()))
     if clean_city.strip():
         profile_parts.append('-'.join(clean_city.strip().split()))
+    elif clean_state.strip():  # Use state if city is missing
+        profile_parts.append('-'.join(clean_state.strip().split()))
     
     profile_id = '-'.join(profile_parts)
     
@@ -111,7 +114,7 @@ async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
             )
 
         # 2. Create entries in sites.sites
-        profile_id = generate_profile_id(form.site_name, form.site_city)
+        profile_id = generate_profile_id(form.site_name, form.site_city, form.site_state)
 
         kitsa_site = KitsaSite(
             kitsa_id=KitsaSite.generate_kitsa_id(),

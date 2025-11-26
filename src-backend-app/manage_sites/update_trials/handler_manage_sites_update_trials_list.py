@@ -6,7 +6,7 @@ from typing import Optional
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.sqlalchemy_models.sites.site_data import SiteDataCtGovTrials
-from common.sqlalchemy_models.sites.site import KitsaCtGovSiteMapping
+from common.sqlalchemy_models.sites.site import KitsaCtGovSiteMapping, KitsaSite
 from common.sqlalchemy_models.ctgov_clone import IdInformation, Sponsors, Studies, Facilities
 from common.utils.pagination import get_pagination_dict
 from common.models.site_models import StatusDisplayManager
@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 
 
 class ListTrialsForm(BaseModel):
-    site_id: int = Field(..., description="ID of the site to which the trial will be added")
+    profile_id: str = Field(..., description="Profile ID of the site to list trials for")
     pagination: PaginationRequest = Field(default_factory=PaginationRequest, description="Pagination parameters")
 
 class ListTrialsResponse(BaseModel):
@@ -32,6 +32,18 @@ class ListTrialsResponse(BaseModel):
 
 async def handler(form: ListTrialsForm, db: DBSession):
     """List trials for a site from both SiteDataCtGovTrials and ctgov sources."""
+    
+    # Get site_id from profile_id
+    site_query = select(KitsaSite.id).where(KitsaSite.profile_id == form.profile_id)
+    site_result = await db.execute(site_query)
+    site_id = site_result.scalar_one_or_none()
+    
+    if not site_id:
+        return StandardResponse(
+            status=ResponseStatus.ERROR,
+            message=f"Site not found for profile_id: {form.profile_id}",
+            data=None
+        )
     
     # Get pagination parameters
     page = form.pagination.page
@@ -52,12 +64,12 @@ async def handler(form: ListTrialsForm, db: DBSession):
             SiteDataCtGovTrials,
             and_(
                 Studies.nct_id == SiteDataCtGovTrials.trial_id,
-                SiteDataCtGovTrials.site_id == form.site_id
+                SiteDataCtGovTrials.site_id == site_id
             )
         ).where(
             or_(
-                KitsaCtGovSiteMapping.site_id == form.site_id,
-                SiteDataCtGovTrials.site_id == form.site_id
+                KitsaCtGovSiteMapping.site_id == site_id,
+                SiteDataCtGovTrials.site_id == site_id
             )
         )
         
@@ -109,7 +121,7 @@ async def handler(form: ListTrialsForm, db: DBSession):
             SiteDataCtGovTrials,
             and_(
                 Studies.nct_id == SiteDataCtGovTrials.trial_id,
-                SiteDataCtGovTrials.site_id == form.site_id
+                SiteDataCtGovTrials.site_id == site_id
             )
         ).outerjoin(
             IdInformation, Studies.nct_id == IdInformation.nct_id
@@ -118,8 +130,8 @@ async def handler(form: ListTrialsForm, db: DBSession):
         ).where(
             # Include trials that are either in ctgov mappings OR in SiteDataCtGovTrials
             or_(
-                KitsaCtGovSiteMapping.site_id == form.site_id,
-                SiteDataCtGovTrials.site_id == form.site_id
+                KitsaCtGovSiteMapping.site_id == site_id,
+                SiteDataCtGovTrials.site_id == site_id
             )
         ).group_by(
             Studies.nct_id,
@@ -142,7 +154,7 @@ async def handler(form: ListTrialsForm, db: DBSession):
             SiteDataCtGovTrials.is_visible
         ).where(
             and_(
-                SiteDataCtGovTrials.site_id == form.site_id,
+                SiteDataCtGovTrials.site_id == site_id,
                 SiteDataCtGovTrials.trial_id.in_(all_trial_ids)
             )
         )

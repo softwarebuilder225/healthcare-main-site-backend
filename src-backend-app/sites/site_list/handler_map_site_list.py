@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from shapely.geometry import Point
 
 from common.db.dependencies import DBSession
-from common.cache.redis_dependencies import RedisSession
+from common.cache.redis_config import get_redis_client
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
@@ -296,8 +296,15 @@ async def _apply_saved_status_to_geojson(geojson_str: str, saved_sites: set) -> 
         return geojson_str
 
 async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filters: Optional[Dict[str, Any]], 
-                          format: str, db: DBSession, redis: RedisSession) -> Tuple[any, bool, Dict[str, Any]]:
+                          format: str, db: DBSession) -> Tuple[any, bool, Dict[str, Any]]:
     """Get data from Redis cache or generate it if not cached (supports both MVT and GeoJSON)"""
+    
+    # Get Redis client
+    try:
+        redis = await get_redis_client()
+    except Exception as e:
+        logger.warning(f"Failed to get Redis client: {e}. Caching disabled.")
+        redis = None
     logger.info(f"Getting {format} z={z}, x={x}, y={y}, user_id={user_id}, filters={filters}")
     
     # Generate cache key WITHOUT user_id but WITH format
@@ -308,30 +315,31 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
     processed_filters = None
     data = None
     
-    # Try to get from cache first
-    try:
-        cached_data = await redis.get(cache_key)
-        if cached_data:
-            # Handle bytes response (decode_responses=False in Redis config)
-            if isinstance(cached_data, bytes):
-                cached_data = cached_data.decode('utf-8')
-            
-            # Deserialize the cached data
-            cached_dict = json.loads(cached_data)
-            data = cached_dict.get('data')
-            processed_filters = cached_dict.get('processed_filters')
-            
-            # For MVT, decode from base64
-            if format == "mvt":
-                import base64
-                data = base64.b64decode(data)
-            
-            logger.info(f"Cache hit for {format} z={z}, x={x}, y={y}")
-            is_cache_hit = True
-        else:
-            logger.info(f"Cache miss for {format} z={z}, x={x}, y={y}")
-    except Exception as e:
-        logger.warning(f"Redis cache unavailable, falling back to direct generation: {str(e)}")
+    # Try to get from cache first (only if redis is available)
+    if redis:
+        try:
+            cached_data = await redis.get(cache_key)
+            if cached_data:
+                # Handle bytes response (decode_responses=False in Redis config)
+                if isinstance(cached_data, bytes):
+                    cached_data = cached_data.decode('utf-8')
+                
+                # Deserialize the cached data
+                cached_dict = json.loads(cached_data)
+                data = cached_dict.get('data')
+                processed_filters = cached_dict.get('processed_filters')
+                
+                # For MVT, decode from base64
+                if format == "mvt":
+                    import base64
+                    data = base64.b64decode(data)
+                
+                logger.info(f"Cache hit for {format} z={z}, x={x}, y={y}")
+                is_cache_hit = True
+            else:
+                logger.info(f"Cache miss for {format} z={z}, x={x}, y={y}")
+        except Exception as e:
+            logger.warning(f"Redis cache unavailable, falling back to direct generation: {str(e)}")
     
     # If not in cache or Redis unavailable, generate the data
     if not is_cache_hit:
@@ -372,27 +380,28 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
             else:  # geojson
                 data = await _generate_geojson(z, x, y, sites)
             
-            # Store in Redis cache with expiry time
-            try:
-                cache_value = {
-                    'processed_filters': processed_filters
-                }
-                
-                # For MVT, encode as base64
-                if format == "mvt":
-                    import base64
-                    cache_value['data'] = base64.b64encode(data).decode('utf-8')
-                else:
-                    cache_value['data'] = data
+            # Store in Redis cache with expiry time (only if redis is available)
+            if redis:
+                try:
+                    cache_value = {
+                        'processed_filters': processed_filters
+                    }
                     
-                await redis.setex(
-                    cache_key,
-                    CACHE_TTL,
-                    json.dumps(cache_value).encode('utf-8')  # Encode to bytes
-                )
-                logger.info(f"Stored {format} in cache: {cache_key}")
-            except Exception as e:
-                logger.warning(f"Could not store {format} in Redis cache: {str(e)}")
+                    # For MVT, encode as base64
+                    if format == "mvt":
+                        import base64
+                        cache_value['data'] = base64.b64encode(data).decode('utf-8')
+                    else:
+                        cache_value['data'] = data
+                        
+                    await redis.setex(
+                        cache_key,
+                        CACHE_TTL,
+                        json.dumps(cache_value).encode('utf-8')  # Encode to bytes
+                    )
+                    logger.info(f"Stored {format} in cache: {cache_key}")
+                except Exception as e:
+                    logger.warning(f"Could not store {format} in Redis cache: {str(e)}")
                 
         except Exception as e:
             logger.error(f"Error generating {format}: {str(e)}", exc_info=True)
@@ -415,12 +424,12 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
     
     return data, is_cache_hit, processed_filters
 
-async def handler(form: MapSiteListForm, db: DBSession, redis: RedisSession):
+async def handler(form: MapSiteListForm, db: DBSession):
     """Generate Mapbox Vector Tile (MVT) or GeoJSON for map display with Redis caching"""
     try:
         # Get the data from cache or generate it
         data, is_cache_hit, processed_filters = await _get_cached_data(
-            form.z, form.x, form.y, form.user_id, form.filters, form.format, db, redis
+            form.z, form.x, form.y, form.user_id, form.filters, form.format, db
         )
         
         # Set response headers

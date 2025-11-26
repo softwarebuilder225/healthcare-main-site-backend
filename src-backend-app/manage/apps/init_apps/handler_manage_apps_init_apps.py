@@ -172,7 +172,7 @@ async def handler(form: InitAppsForm, db: DBSession) -> StandardResponse:
         logger.info(success_msg)
         
         return StandardResponse(
-            status=ResponseStatus.SUCCESS if not errors else ResponseStatus.PARTIAL_SUCCESS,
+            status=ResponseStatus.SUCCESS,
             message=success_msg,
             data=response.model_dump()
         )

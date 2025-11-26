@@ -1,6 +1,7 @@
 import logging
+import re
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -19,6 +20,17 @@ logger = logging.getLogger(__name__)
 class UpdateOrgProfileForm(BaseModel):
     """Organization profile_id update request model"""
     profile_id: str = Field(..., min_length=1, max_length=255, description="Organization profile ID (URL slug)")
+    
+    @field_validator('profile_id')
+    @classmethod
+    def validate_profile_id(cls, v: str) -> str:
+        """Validate that profile_id contains only alphanumeric characters, hyphens, and underscores"""
+        if not re.match(r'^[a-zA-Z0-9_-]+$', v):
+            raise ValueError(
+                "Profile ID can only contain alphanumeric characters (a-z, A-Z, 0-9), hyphens (-), and underscores (_). "
+                "Special characters and Unicode characters are not allowed."
+            )
+        return v
     
     # System fields - will be set by the route handler
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
