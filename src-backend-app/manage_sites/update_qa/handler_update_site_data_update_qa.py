@@ -28,6 +28,7 @@ class UpdateSiteQAForm(BaseModel):
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
     site_id: Optional[int] = Field(None, description="Site ID to update Q&A for - Added by system")
     active_org_id: Optional[int] = Field(None, description="Active organization ID - Added by system")
+    profile_id: Optional[str] = Field(None, description="Profile ID of the site to update Q&A for - Added by system")
     
     model_config = {
         "from_attributes": True,
@@ -182,18 +183,18 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
     """
     try:
         user_id = qa_data.user_id
-        site_id = qa_data.site_id
+        profile_id = qa_data.profile_id
         active_org_id = qa_data.active_org_id
 
         # 1. Check if site exists
-        site_query = select(KitsaSite).where(KitsaSite.id == site_id)
+        site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
         site_result = await db.execute(site_query)
         site = site_result.scalars().first()
         
         if not site:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site with ID {site_id} not found",
+                message=f"Site with profile ID {profile_id} not found",
                 data=None
             )
 
@@ -205,7 +206,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             org_site_query = select(OrganizationSiteAssociation).where(
                 and_(
                     OrganizationSiteAssociation.org_id == active_org_id,
-                    OrganizationSiteAssociation.site_id == site_id
+                    OrganizationSiteAssociation.site_id == site.id
                 )
             )
             org_site_result = await db.execute(org_site_query)
@@ -214,7 +215,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             if not org_site_association:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Organization does not have access to site with ID {site_id}",
+                    message=f"Organization does not have access to site with ID {site.id}",
                     data=None
                 )
 
@@ -233,7 +234,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message="No answers provided to update",
-                data={"site_id": site_id, "updated_question_count": 0}
+                data={"site_id": site.id, "updated_question_count": 0}
             )
         
         # Get full question details for validation
@@ -271,7 +272,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             
             # Use PostgreSQL UPSERT
             upsert_stmt = insert(SiteDataAnswerRegistry).values(
-                site_id=site_id,
+                site_id=site.id,
                 question_id=question.id,
                 value_override=formatted_value,
                 is_active=True
@@ -296,7 +297,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Site Q&A information updated successfully",
             data={
-                "site_id": site_id,
+                "site_id": site.id,
                 "profile_id": site.profile_id,
                 "updated_question_count": len(updated_answers),
                 "updated_questions": updated_answers,
