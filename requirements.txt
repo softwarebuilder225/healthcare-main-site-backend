@@ -31,3 +31,4 @@ geoalchemy2
 pgvector
 openpyxl
 Pillow
+websockets
