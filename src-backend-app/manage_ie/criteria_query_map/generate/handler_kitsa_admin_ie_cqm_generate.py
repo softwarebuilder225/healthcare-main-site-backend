@@ -29,7 +29,7 @@ class IECQMGenerateRequestForm(BaseModel):
     batch_size:         Optional[int]           = Field(10, description='Batch size for processing')
     max_workers:        Optional[int]           = Field(5, description='Maximum number of workers for parallel processing')
 
-    criteria_id_list:   Optional[Dict[str, List[int]]]  = Field(None, description='Enter inclusion and exclusion criteria id list')
+    criteria_id_list:   Optional[Dict[str, List[int]]]  = Field({}, description='Enter inclusion and exclusion criteria id list')
 
 
 async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, Any]:
@@ -186,7 +186,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
         ie_source.query_mapped_yn = True
         await db.commit()
 
-        return await get_criteria_query_map_details(db, ie_source, criteria_id_list)
+        return await get_criteria_query_map_details(db, ie_source, criteria_id_list or {})
 
 
 async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, Any]:
