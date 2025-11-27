@@ -1,41 +1,39 @@
 import logging
-from sqlalchemy                             import func, and_, update, select
-from typing                                 import Any, Dict, List, Tuple
-from sqlalchemy.dialects.postgresql         import insert
-from collections                            import defaultdict
-import concurrent.futures
-from concurrent.futures                     import ThreadPoolExecutor, as_completed
+from typing     import Any, Dict, List, Optional
+from pydantic   import BaseModel, Field
+from sqlalchemy import and_, select
 
-from common.db.dependencies         import DBSession  
-from common.sqlalchemy_models.smart_match        import KitsaIESplit, IEQueryMapping, IESource, SmartMatchDetails, SmartMatch, PreScreeningEligibilitiesWeight, MyPreScreening
-from common.utils.util_general                         import get_criteria_weight_mapping, get_criteria_weight_category
-from common.models.api_models import StandardResponse, ResponseStatus
-from pydantic import BaseModel, Field
-from typing import Optional
+from common.db.dependencies                 import DBSession  
+from common.utils.util_general              import get_criteria_weight_category
+from common.models.api_models               import StandardResponse, ResponseStatus
+from common.sqlalchemy_models.smart_match   import KitsaIESplit, IEQueryMapping, IESource, PreScreeningEligibilitiesWeight, MyPreScreening
+
 
 logger = logging.getLogger(__name__)
 
 
-class ListCriteria(BaseModel):
-    user_id:            int = Field(..., description="User ID making the request")
-    org_id:             int = Field(..., description="Organization ID")
-    trial_id:           int = Field(...,description=  "Trial ID")
+class ListCriteriaForm(BaseModel):
+    user_id:    Optional[int] = Field(None, description="User ID making the request")
+    org_id:     Optional[int] = Field(None, description="Organization ID")
+    trial_id:   Optional[int] = Field(None,description=  "Trial ID")
+
 
 class ListCriteriaResponse(BaseModel):
     inclusion:          List[Dict[str, Any]] = Field(..., description="List of inclusion criteria")
     exclusion:          List[Dict[str, Any]] = Field(..., description="List of exclusion criteria")
 
     
-async def handler(form: ListCriteria, db :DBSession) -> Dict[str, Any]:
+async def handler(form: ListCriteriaForm, db :DBSession) -> Dict[str, Any]:
 
     try:
         org_id                  = form.org_id
         trial_id                = form.trial_id
 
-        result = await db.execute(select(
-                                        KitsaIESplit, 
-                                        PreScreeningEligibilitiesWeight, 
-                                        IEQueryMapping
+        result = await db.execute(
+            select(
+                KitsaIESplit, 
+                PreScreeningEligibilitiesWeight, 
+                IEQueryMapping
             ).join(IESource,
                 IESource.id == KitsaIESplit.ie_source_id
             ).join(IEQueryMapping,
@@ -119,10 +117,11 @@ async def handler(form: ListCriteria, db :DBSession) -> Dict[str, Any]:
             message=f"Error listing criteria: {str(e)}"
         )
 
+
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    request = ListCriteria(
+    request = ListCriteriaForm(
         user_id=43,
         org_id=105,
         trial_id=1

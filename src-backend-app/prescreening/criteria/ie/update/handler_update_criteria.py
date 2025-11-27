@@ -1,68 +1,68 @@
 import logging
-from sqlalchemy                             import func, and_, update, select
-from typing                                 import Any, Dict, List, Tuple
-from sqlalchemy.dialects.postgresql         import insert
-from collections                            import defaultdict
-import concurrent.futures
-from concurrent.futures                     import ThreadPoolExecutor, as_completed
+from typing                         import Any, Dict, List, Tuple, Optional
+from collections                    import defaultdict
+from concurrent.futures             import ThreadPoolExecutor, as_completed
 
-from common.db.dependencies         import DBSession  
-from common.sqlalchemy_models.smart_match        import KitsaIESplit,MyPreScreening, IESource,SmartMatchDetails, SmartMatch,PreScreeningEligibilitiesWeight
-from common.utils.util_general                         import get_criteria_weight_mapping, get_criteria_weight_category
-from common.models.api_models import StandardResponse, ResponseStatus
-from common.utils.utils_smart_match import calculate_smart_match_score
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic                       import BaseModel, Field
+from sqlalchemy                     import and_, select
+from sqlalchemy.dialects.postgresql import insert
 
-logging.basicConfig(level=logging.INFO)
+from common.db.dependencies                 import DBSession  
+from common.sqlalchemy_models.smart_match   import KitsaIESplit,MyPreScreening, IESource,SmartMatchDetails, SmartMatch,PreScreeningEligibilitiesWeight
+from common.utils.util_general              import get_criteria_weight_mapping
+from common.models.api_models               import StandardResponse, ResponseStatus
+from common.utils.utils_smart_match         import calculate_smart_match_score
+
+
 logger = logging.getLogger(__name__)
-class PreScreeningCriteriaUpdateRequest(BaseModel):
-    user_id   : int = Field(..., description="User ID making the request - Added by system")
-    org_id    : int = Field(..., description="Organization ID")
-    trial_id  : int = Field(..., description="Trial ID of the trial")
-    criteria_weights: Dict[str, List[Dict[str, Any]]] = Field(..., description="Criteria weights to be updated")
-    batch_size: Optional[int] = Field(500, description="Batch size for bulk upsert operations")
-    active_org_type: Optional[str] = Field(None, description="Active organization type - Used when org_id is not provided")
 
+
+class CriteriaUpdateForm(BaseModel):
+    user_id   : Optional[int] = Field(None, description="User ID making the request - Added by system")
+    org_id    : Optional[int] = Field(None, description="Organization ID")
+    trial_id  : Optional[int] = Field(None, description="Trial ID of the trial")
+
+    criteria_weights:   Dict[str, List[Dict[str, Any]]] = Field(..., description="Criteria weights to be updated")
+    batch_size:         Optional[int] = Field(500, description="Batch size for bulk upsert operations")
+    active_org_type:    Optional[str] = Field(None, description="Active organization type - Used when org_id is not provided")
 
     model_config = {
         "json_schema_extra": {
             "org_id":4,
-        "trial_id":"NCT06028230",
-        "version_id":1,
-        "batch_size": 1000,
-        "criteria_weights":{
-            "inclusion":[
-                {
-                    "criteria_id":1,
-                    "criteria_weight_category":"highest"
-                },
-                {
-                    "criteria_id":2,
-                    "criteria_weight_category":"highest"
-                },
-                {
-                    "criteria_id":3,
-                    "criteria_weight_category":"lowest"
-                }
-            ],
-            "exclusion":[
-                {
-                    "criteria_id":15,
-                    "criteria_weight_category":"highest"
-                },
-                {
-                    "criteria_id":16,
-                    "criteria_weight_category":"high"
-                },
-                {
-                    "criteria_id":17,
-                    "criteria_weight_category":"medium"
-                }
-            ]
+            "trial_id":123,
+            "batch_size": 1000,
+            "criteria_weights":{
+                "inclusion":[
+                    {
+                        "criteria_id":1,
+                        "criteria_weight_category":"highest"
+                    },
+                    {
+                        "criteria_id":2,
+                        "criteria_weight_category":"highest"
+                    },
+                    {
+                        "criteria_id":3,
+                        "criteria_weight_category":"lowest"
+                    }
+                ],
+                "exclusion":[
+                    {
+                        "criteria_id":15,
+                        "criteria_weight_category":"highest"
+                    },
+                    {
+                        "criteria_id":16,
+                        "criteria_weight_category":"high"
+                    },
+                    {
+                        "criteria_id":17,
+                        "criteria_weight_category":"medium"
+                    }
+                ]
+            }
         }
     }
-}
 
 
 def calculate_volunteer_score(volunteer_data: Tuple[str, List], org_id: str, trial_id: str ) -> Tuple[str, dict, dict]:
@@ -143,7 +143,7 @@ async def bulk_upsert_smart_match(session, smart_match_dicts, batch_size=500):
     )
     await session.execute(stmt)
 
-async def handler(form: PreScreeningCriteriaUpdateRequest, db: DBSession) -> Dict[str, Any]:
+async def handler(form: CriteriaUpdateForm, db: DBSession) -> Dict[str, Any]:
     try:
         org_id = form.org_id
         user_id = form.user_id
@@ -328,7 +328,7 @@ async def handler(form: PreScreeningCriteriaUpdateRequest, db: DBSession) -> Dic
         return StandardResponse(status=ResponseStatus.ERROR, message=f"Error updating criteria weights for trial {form.trial_id} and org {form.org_id}: {str(e)}", data=None)    
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    request = PreScreeningCriteriaUpdateRequest(
+    request = CriteriaUpdateForm(
         user_id=43,
         org_id=105,
         trial_id=1,
