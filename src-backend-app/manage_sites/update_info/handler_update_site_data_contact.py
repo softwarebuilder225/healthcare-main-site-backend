@@ -26,7 +26,7 @@ class UpdateSiteContactForm(BaseModel):
     
     # System fields - will be set by the route handler
     user_id                 : Optional[int] = Field(None, description="User ID making the request - Added by system")
-    site_id                 : Optional[int] = Field(None, description="Site ID to update contact for - Added by system")
+    profile_id              : Optional[int] = Field(None, description="Profile ID - Added by system")
     active_org_id           : Optional[int] = Field(None, description="Active organization ID - Added by system")
     
     model_config = {
@@ -61,18 +61,18 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
     """
     try:
         user_id = contact_data.user_id
-        site_id = contact_data.site_id
         active_org_id = contact_data.active_org_id
+        profile_id = contact_data.profile_id
 
         # 1. Check if site exists
-        site_query = select(KitsaSite).where(KitsaSite.id == site_id)
+        site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
         site_result = await db.execute(site_query)
         site = site_result.scalars().first()
         
         if not site:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site with ID {site_id} not found",
+                message=f"Profile with ID {profile_id} not found",
                 data=None
             )
 
@@ -81,12 +81,11 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         
         if not is_kitsa_admin_superadmin:
             # If not Kitsa admin, check organization-site association and org permissions
-            
-            # Check if the organization has access to this site
+            # Check if the organization has access to this profile
             org_site_query = select(OrganizationSiteAssociation).where(
                 and_(
                     OrganizationSiteAssociation.org_id == active_org_id,
-                    OrganizationSiteAssociation.site_id == site_id
+                    OrganizationSiteAssociation.site_id == site.id
                 )
             )
             org_site_result = await db.execute(org_site_query)
@@ -95,7 +94,7 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
             if not org_site_association:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Organization does not have access to site with ID {site_id}",
+                    message=f"Organization does not have access to Site profile with ID {profile_id}",
                     data=None
                 )
 
@@ -122,10 +121,10 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         # 4. Use PostgreSQL UPSERT (INSERT ... ON CONFLICT ... DO UPDATE)
         # This handles both creating new contact records and updating existing ones
         upsert_stmt = insert(KitsaSiteContact).values(
-            site_id=site_id,
+            site_id=site.id,
             **update_data
         )
-        
+
         # On conflict (site_id already exists), update the fields
         upsert_stmt = upsert_stmt.on_conflict_do_update(
             index_elements=['site_id'],
@@ -136,7 +135,7 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         await db.commit()
 
         # 5. Fetch the updated/created contact record to return in response
-        updated_contact_query = select(KitsaSiteContact).where(KitsaSiteContact.site_id == site_id)
+        updated_contact_query = select(KitsaSiteContact).where(KitsaSiteContact.site_id == site.id)
         updated_contact_result = await db.execute(updated_contact_query)
         updated_contact = updated_contact_result.scalars().first()
 
@@ -145,7 +144,7 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message="Site contact information updated successfully",
             data={
-                "site_id": site_id,
+                "site_id": site.id,
                 "contact": {
                     "id": updated_contact.id,
                     "website_url": updated_contact.website_url,
@@ -179,8 +178,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = UpdateSiteContactForm(
-        user_id=5,
-        site_id=4,
+        user_id=33,
+        profile_id="dana-farber-mas-boston-massachusetts-a724c1",
         active_org_id=1,
         website_url='https://example-hospital.com',
         phone='+1-555-123-4567',
