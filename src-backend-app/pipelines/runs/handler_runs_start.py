@@ -1,5 +1,5 @@
 import logging
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 from collections import defaultdict
 from fastapi import HTTPException, status
@@ -86,10 +86,9 @@ async def handler_rerun_pipeline(
         # Fetch run details separately
         run_details_result = await db.execute(
             select(PipelineRunDetail)
-            .where(PipelineRunDetail.pipeline_run_id == form.run_id)
+            .where(PipelineRunDetail.run_id == form.run_id)
         )
         run_details = run_details_result.scalars().all()
-        pipeline_run.run_details = run_details
 
         # Step 2: Fetch the pipeline definition
         pipeline_result = await db.execute(
@@ -109,19 +108,19 @@ async def handler_rerun_pipeline(
             select(PipelineStageDefinition)
             .where(PipelineStageDefinition.pipeline_id == pipeline_run.pipeline_id)
         )
-        pipeline_definition.stage_definitions = stage_defs_result.scalars().all()
+        stage_definitions = stage_defs_result.scalars().all()
         
         # Fetch parameters separately
         params_result = await db.execute(
             select(PipelineParameter)
             .where(PipelineParameter.pipeline_id == pipeline_run.pipeline_id)
         )
-        pipeline_definition.parameters = params_result.scalars().all()
+        parameters = params_result.scalars().all()
 
         # Step 3: Validate stages belong to the pipeline
-        valid_stage_ids = {stage.id: stage.stage_id for stage in pipeline_definition.stage_definitions}
-        existing_stage_details = {detail.pipeline_stage_id: detail for detail in pipeline_run.run_details}
-        
+        valid_stage_ids = {stage.id: stage.stage_id for stage in stage_definitions}
+        existing_stage_details = {detail.pipeline_stage_id: detail for detail in run_details}
+
         if form.stages:
             invalid_stages = set(form.stages) - set(valid_stage_ids.keys())
             if invalid_stages:
@@ -135,48 +134,34 @@ async def handler_rerun_pipeline(
             selected_stage_ids = list(existing_stage_details.keys())
 
         # Step 4: Handle parameters - merge with existing run parameters
-        valid_parameter_names = {param.id: param.name for param in pipeline_definition.parameters}
-        
+        valid_parameter_ids = {param.id: param.name for param in parameters}
+
         # Start with existing run's parameter configuration
         existing_payload = pipeline_run.run_config.get('payload', {})
-        
+
         # Validate new parameters
         if form.parameters:
             provided_parameter_ids = set([item.parameter_id for item in form.parameters])
-            invalid_parameters = provided_parameter_ids - set(valid_parameter_names.keys())
+            invalid_parameters = provided_parameter_ids - set(valid_parameter_ids.keys())
             if invalid_parameters:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f'Invalid parameters for pipeline {pipeline_run.pipeline_id}: {list(invalid_parameters)}'
                 )
 
-        # Build updated parameter configuration
-        parameters_result = await db.execute(
-            select(PipelineParameter)
-            .where(PipelineParameter.pipeline_id == pipeline_run.pipeline_id)
-        )
-        parameters = parameters_result.scalars().all()
-        
-        # Fetch associations separately
+        parameter_ids = [p.id for p in parameters]
         associations_result = await db.execute(
             select(PipelineStageParameterAssociation)
-            .where(PipelineStageParameterAssociation.parameter_id.in_([p.id for p in parameters]))
+            .where(PipelineStageParameterAssociation.parameter_id.in_(parameter_ids))
         )
         all_associations = associations_result.scalars().all()
-        
-        # Map associations to parameters
-        associations_map = {}
+
+        param_to_stages_map: Dict[int, List[int]] = defaultdict(list)
         for assoc in all_associations:
-            if assoc.parameter_id not in associations_map:
-                associations_map[assoc.parameter_id] = []
-            associations_map[assoc.parameter_id].append(assoc)
-        
-        # Attach associations to parameters
-        for param in parameters:
-            param.associations = associations_map.get(param.id, [])
-        
+            param_to_stages_map[assoc.parameter_id].append(assoc.stage_id)
+
         parameters_dict: Dict[int, Tuple[str, List[int]]] = {
-            param.id: (param.name, [item.stage_id for item in param.associations]) 
+            param.id: (param.name, param_to_stages_map.get(param.id, [])) 
             for param in parameters
         }
 
@@ -187,17 +172,18 @@ async def handler_rerun_pipeline(
 
         # Apply parameter updates
         for parameter in form.parameters:
-            param_name, param_stages = parameters_dict[parameter.parameter_id]
+            param_name, param_stage_ids = parameters_dict[parameter.parameter_id]
 
-            if param_stages:
-                for stage_pk in param_stages:
-                    stage_key = valid_stage_ids[stage_pk]
-                    if stage_key not in run_config:
-                        run_config[stage_key] = {}
+            if param_stage_ids:
+                for stage_pk in param_stage_ids:
+                    stage_key = valid_stage_ids.get(stage_pk)
+                    if stage_key:
+                        if stage_key not in run_config:
+                            run_config[stage_key] = {}
 
-                    if param_name in run_config[stage_key]:
-                        logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
-                    run_config[stage_key][param_name] = parameter.parameter_value
+                        if param_name in run_config[stage_key]:
+                            logger.info(f'Updating parameter {param_name} for {stage_key} stage in rerun.')
+                        run_config[stage_key][param_name] = parameter.parameter_value
             else:
                 if 'common' not in run_config:
                     run_config['common'] = {}
@@ -217,17 +203,18 @@ async def handler_rerun_pipeline(
         pipeline_run.run_count += 1
         pipeline_run.updated_by = form.user_id
         
-        # Update run configuration
-        pipeline_run.run_config.update({
+        # FIXED: Properly handle JSONB updates (ensure run_config is a dict, not defaultdict)
+        pipeline_run.run_config = {
+            **pipeline_run.run_config,  # Preserve existing keys
             'resource_config': {
                 'cpu': form.resource_config.cpu,
                 'memory': form.resource_config.memory
             },
-            'payload': dict(run_config),
+            'payload': dict(run_config),  # Convert defaultdict to dict
             'selected_stages': [valid_stage_ids[stage_id] for stage_id in selected_stage_ids],
             'last_rerun_at': current_time.isoformat(),
             'rerun_by': form.user_id
-        })
+        }
 
         # Update notification and metadata settings if provided
         if form.notify_on_failure is not None:
@@ -242,19 +229,21 @@ async def handler_rerun_pipeline(
         if form.notes:
             pipeline_run.notes = f"{pipeline_run.notes or ''}\n[Rerun #{pipeline_run.run_count}] {form.notes}".strip()
 
-        # Step 6: Update existing pipeline run detail records for selected stages
-        selected_stages = [
-            stage for stage in pipeline_definition.stage_definitions 
-            if stage.id in selected_stage_ids
-        ]
+        # Step 6: Build a mapping of stage definitions by ID for easy lookup
+        stage_definitions_by_id = {stage.id: stage for stage in stage_definitions}
 
-        # Sort by display order to maintain execution sequence
+        # Get selected stages and sort by display order
+        selected_stages = [
+            stage_definitions_by_id[stage_id] 
+            for stage_id in selected_stage_ids 
+            if stage_id in stage_definitions_by_id
+        ]
         selected_stages.sort(key=lambda x: x.display_order)
 
         stage_details_to_run = []
         
         # Reset status for all existing stage details first
-        for stage_detail in pipeline_run.run_details:
+        for stage_detail in run_details:
             stage_detail.stage_status = PipelineStageStatus.SKIPPED
             stage_detail.started_at = None
             stage_detail.completed_at = None
@@ -264,6 +253,11 @@ async def handler_rerun_pipeline(
         for order, stage in enumerate(selected_stages, 1):
             existing_detail = existing_stage_details.get(stage.id)
             
+            # FIXED: Properly merge stage run config
+            stage_run_config = stage.stage_run_config.copy() if stage.stage_run_config else {}
+            stage_run_config.update(run_config.get('common', {}))
+            stage_run_config.update(run_config.get(stage.stage_id, {}))
+            
             if existing_detail:
                 # Update existing stage detail
                 existing_detail.stage_status = PipelineStageStatus.PENDING
@@ -271,18 +265,12 @@ async def handler_rerun_pipeline(
                 existing_detail.started_at = None
                 existing_detail.completed_at = None
                 existing_detail.run_count += 1
+                existing_detail.stage_run_config = stage_run_config  # FIXED: Assign merged config
                 existing_detail.updated_by = form.user_id
-                
-                # Merge stage run config with updated parameters
-                stage.stage_run_config.update(run_config.get('common', {}))
-                stage.stage_run_config.update(run_config[stage.stage_id])
+
                 stage_details_to_run.append(existing_detail)
             else:
                 # Create new stage detail if it doesn't exist (edge case)
-                stage_run_config = stage.stage_run_config.copy()
-                stage_run_config.update(run_config.get('common', {}))
-                stage_run_config.update(run_config[stage.stage_id])
-
                 new_detail = PipelineRunDetail(
                     run_id=pipeline_run.id,
                     pipeline_stage_id=stage.id,
@@ -291,7 +279,7 @@ async def handler_rerun_pipeline(
                     stage_status=PipelineStageStatus.PENDING,
                     stage_order=order,
                     stage_run_config=stage_run_config,
-                    details=stage.details.copy(),
+                    details=stage.details.copy() if stage.details else {},
                     run_count=1,
                     notes=stage.notes,
                     created_by=form.user_id,
@@ -311,11 +299,14 @@ async def handler_rerun_pipeline(
             if not parameter_store_path:
                 logger.error(f"No parameter store path found for pipeline {pipeline_run.pipeline_id}. Pipeline rerun failed.")
                 pipeline_run.status = PipelineRunStatus.FAILED
-                pipeline_run.run_summary.update({
+                # FIXED: Properly update JSONB field
+                current_summary = pipeline_run.run_summary or {}
+                current_summary.update({
                     "message": "Pipeline rerun failed - no ECS task configuration found",
                     "requires_manual_execution": True,
                     "rerun_attempt": pipeline_run.run_count
                 })
+                pipeline_run.run_summary = current_summary
                 await db.commit()
             else:
                 # Retrieve task definition info from parameter store
@@ -324,11 +315,14 @@ async def handler_rerun_pipeline(
                 if not cluster_info.tasks:
                     logger.error(f'No task definition found: {pipeline_run.pipeline_id}')
                     pipeline_run.status = PipelineRunStatus.FAILED
-                    pipeline_run.run_summary.update({
+                    # FIXED: Properly update JSONB field
+                    current_summary = pipeline_run.run_summary or {}
+                    current_summary.update({
                         "message": f'No task definition found: {pipeline_run.pipeline_id}',
                         "requires_manual_execution": True,
                         "rerun_attempt": pipeline_run.run_count
                     })
+                    pipeline_run.run_summary = current_summary
                     await db.commit()
                 else:
                     if len(cluster_info.tasks.keys()) > 1:
@@ -354,7 +348,9 @@ async def handler_rerun_pipeline(
 
                     # Update pipeline run with task information and status
                     pipeline_run.status = PipelineRunStatus.QUEUED
-                    pipeline_run.run_summary.update({
+                    # FIXED: Properly update JSONB field
+                    current_summary = pipeline_run.run_summary or {}
+                    current_summary.update({
                         "ecs_task_arn": task_arn,
                         "task_definition_arn": task_definition_info.task_definition_arn,
                         "container_name": task_definition_info.container_name,
@@ -362,6 +358,7 @@ async def handler_rerun_pipeline(
                         "rerun_task_started": True,
                         "rerun_attempt": pipeline_run.run_count
                     })
+                    pipeline_run.run_summary = current_summary
 
                     # Update the first stage to queued status
                     if stage_details_to_run:
@@ -427,7 +424,7 @@ async def handler_rerun_pipeline(
                 "rerun_info": {
                     "is_rerun": True,
                     "attempt_number": pipeline_run.run_count,
-                    "previous_attempts": len(pipeline_run.run_summary.get('rerun_history', [])),
+                    "previous_attempts": len(pipeline_run.run_summary.get('rerun_history', [])) if pipeline_run.run_summary else 0,
                     "resource_config": {
                         "cpu": form.resource_config.cpu,
                         "memory": form.resource_config.memory

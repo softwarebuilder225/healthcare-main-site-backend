@@ -56,15 +56,19 @@ async def handler(form: IEInterimGlobalQueryDetailsForm, db: DBSession) -> Dict[
 
         if ie_interim_global_code:
             output = {
-                'trial_id'    : ie_source.trial_id,
-                'query_title' : ie_interim_global_code.query_title,
-                'query'       : ie_interim_global_code.query
+                'trial_id'          : ie_source.trial_id,
+                'split_yn'          : ie_source.split_yn,
+                'query_mapped_yn'   : ie_source.query_mapped_yn,
+                'query_title'       : ie_interim_global_code.query_title,
+                'query'             : ie_interim_global_code.query
             }
         else:
             output = {
-                'trial_id'    : ie_source.trial_id,
-                'query_title' : "",
-                'query'       : {
+                'trial_id'          : ie_source.trial_id,
+                'split_yn'          : ie_source.split_yn,
+                'query_mapped_yn'   : ie_source.query_mapped_yn,
+                'query_title'       : "",
+                'query'             : {
                     'conditions': [],
                     'leftBrackets': [],
                     'rightBrackets': [],
