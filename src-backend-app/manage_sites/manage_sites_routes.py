@@ -100,7 +100,7 @@ async def get_managed_sites(
 
 
 @manage_sites_router.post("/trials/add", summary="Add a trial to a site")
-@with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
 async def add_site_trial(
     form: AddSiteTrialForm,
     db: DBSession
@@ -124,7 +124,7 @@ async def add_site_trial(
     return await handler_trial_addition(form, db)
 
 @manage_sites_router.post("/trials/delete", summary="Delete a trial from a site")
-@with_cache_invalidation(keys=["site_trials"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
 async def delete_site_trial(
     form: DeleteSiteTrialForm,
     db: DBSession
@@ -184,7 +184,7 @@ async def list_trials_from_site(
 
 
 @manage_sites_router.put("/profile/{profile_id}", summary="Update site profile_id")
-@with_cache_invalidation(keys=["site_trials", "site_detail_info", "site_team_members", "site_qa", "site_simplified_detail", "site_photos"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/*"], invalidation_keys=["profile_id"])
 async def update_site_profile(
     profile_id: str,
     profile_data: UpdateSiteProfileForm,
@@ -226,7 +226,7 @@ async def update_site_profile(
 
 
 @manage_sites_router.put("/contact/{profile_id}", summary="Update site contact information")
-@with_cache_invalidation(keys=["site_detail_info", "site_simplified_detail"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified"], invalidation_keys=["profile_id"])
 async def update_site_contact(
     profile_id: str,
     contact_data: UpdateSiteContactForm,
@@ -295,7 +295,7 @@ async def get_qa_definitions(
 
 
 @manage_sites_router.put("/qa/{profile_id}", summary="Update site Q&A information")
-@with_cache_invalidation(keys=["site_qa", "site_detail_info"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/qa", "site_detail/info"], invalidation_keys=["profile_id"])
 async def update_site_qa(
     profile_id: str,
     qa_data: UpdateSiteQAForm,
@@ -359,7 +359,7 @@ async def update_site_qa(
     return await handler_update_site_qa(qa_data, db)
 
 @manage_sites_router.post("/team-members/create", summary="Create a new site team member")
-@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
 async def create_site_team_member(
     form: CreateSiteMemberForm,
     user_context: CurrentUserContext,
@@ -417,7 +417,7 @@ async def create_site_team_member(
     return await handler_create_site_team_member(form, db)
 
 @manage_sites_router.put("/team-members/{member_id}", summary="Update an existing site team member")
-@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
 async def update_site_team_member(
     member_id: int,
     update_data: UpdateSiteMemberForm,
@@ -477,7 +477,7 @@ async def update_site_team_member(
     return await handler_update_site_team_member(update_data, db)
 
 @manage_sites_router.delete("/team-members/{member_id}", summary="Delete a site team member")
-@with_cache_invalidation(keys=["site_team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
 async def delete_site_team_member(
     member_id: int,
     user_context: CurrentUserContext,
@@ -549,7 +549,7 @@ async def get_location_data_google_maps(
 
 
 @manage_sites_router.post("/google-maps/sync-site-data", summary="Sync site data with Google Maps information")
-@with_cache_invalidation(keys=["site_detail_info", "site_simplified_detail", "site_qa"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/*"], invalidation_keys=["profile_id"])
 async def sync_site_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,
