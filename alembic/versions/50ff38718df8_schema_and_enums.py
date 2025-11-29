@@ -100,16 +100,8 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('prescreeningstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='smart_match')
 
-    # ------------------
-    # MyTrials ENUMs
-    # ------------------
-    create_enum_if_not_exists('mytrialsstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='my_trials')
-
 def downgrade() -> None:
     
-    # MyTrials enums
-    op.execute('DROP TYPE IF EXISTS my_trials.mytrialsstatus')
-
     # Smart Match enums
     op.execute('DROP TYPE IF EXISTS smart_match.prescreeningstatus')
 
