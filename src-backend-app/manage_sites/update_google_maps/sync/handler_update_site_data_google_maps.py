@@ -243,10 +243,11 @@ def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any)
             logger.warning(f"String type expected for {question.id}, got {type(answer_value)}")
             # Try to convert to string
             try:
-                return {"value": str(answer_value)}
+                answer_value = str(answer_value)
             except:
                 return None
-        return {"value": answer_value}
+        # For Google Maps source, wrap in standard format
+        return {"value": {"standard": answer_value}}
     
     # Default: wrap value (for json and other types)
     return {"value": answer_value}
@@ -705,7 +706,8 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
                 continue
 
             if answer_value is not None:
-                registry_answers_data[question_id] = {"standard": answer_value}
+                # Store as plain value - validate_answer_value will wrap it properly
+                registry_answers_data[question_id] = answer_value
 
         print(f"Registry answers data to sync: {registry_answers_data}")
 
