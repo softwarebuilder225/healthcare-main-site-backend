@@ -176,6 +176,7 @@ def upgrade() -> None:
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
         sa.Column('workflow_definition_id', sa.BigInteger(), nullable=True),
+        sa.Column('status', my_trials_status, nullable=False, server_default='draft'),
         sa.Column('name', sa.String(255), nullable=False),
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('stage', sa.String(100), nullable=True),

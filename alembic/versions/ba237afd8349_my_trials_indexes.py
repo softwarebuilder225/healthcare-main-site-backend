@@ -35,6 +35,7 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_org_id', 'my_trials_deliverables', ['org_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_org_id_deliverable_uq_id', 'my_trials_deliverables', ['org_id', 'deliverable_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_workflow_definition_id', 'my_trials_deliverables', ['workflow_definition_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trials_deliverables_status', 'my_trials_deliverables', ['status'], 'my_trials')
     
     # GIN index for tags array in my_trials_deliverables
     op.execute("""
