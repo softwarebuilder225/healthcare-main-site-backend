@@ -1,4 +1,4 @@
-"""protocol
+"""my_trials
 
 Revision ID: c87f0971578d
 Revises: 5fc276d158d4
@@ -173,6 +173,7 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('my_trials_id', sa.BigInteger(), nullable=False),
+        sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
         sa.Column('workflow_definition_id', sa.BigInteger(), nullable=True),
         sa.Column('name', sa.String(255), nullable=False),
