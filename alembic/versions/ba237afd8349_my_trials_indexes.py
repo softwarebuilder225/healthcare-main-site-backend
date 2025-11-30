@@ -1,4 +1,4 @@
-"""protocol indexes
+"""my_trials indexes
 
 Revision ID: ba237afd8349
 Revises: ba33c96256bc
@@ -32,6 +32,8 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_deliverables', 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_deliverable_uq_id', 'my_trials_deliverables', ['deliverable_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_my_trials_id', 'my_trials_deliverables', ['my_trials_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trials_deliverables_org_id', 'my_trials_deliverables', ['org_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_my_trials_deliverables_org_id_deliverable_uq_id', 'my_trials_deliverables', ['org_id', 'deliverable_uq_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_my_trials_deliverables_workflow_definition_id', 'my_trials_deliverables', ['workflow_definition_id'], 'my_trials')
     
     # GIN index for tags array in my_trials_deliverables

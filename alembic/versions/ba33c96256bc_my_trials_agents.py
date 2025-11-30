@@ -1,4 +1,4 @@
-"""protocol agents
+"""my_trials agents
 
 Revision ID: ba33c96256bc
 Revises: c87f0971578d
