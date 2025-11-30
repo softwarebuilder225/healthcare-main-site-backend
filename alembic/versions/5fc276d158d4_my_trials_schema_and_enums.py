@@ -1,4 +1,4 @@
-"""protocol schema and enums
+"""my_trials schema and enums
 
 Revision ID: 5fc276d158d4
 Revises: cc806bb48ae4

@@ -123,10 +123,10 @@ d8685ff50b29 - Indexes
 d8458d969a7a - Patschema
 cc806bb48ae4 - FHIR
 
-5fc276d158d4 - Protocol Schema and Enums
-c87f0971578d - Protocol
-ba33c96256bc - Protocol Agents
-ba237afd8349 - Protocol Indexes
+5fc276d158d4 - My Trials Schema and Enums
+c87f0971578d - My Trials
+ba33c96256bc - My Trials Agents
+ba237afd8349 - My Trials Indexes
 
 1f51008e356c - Site Selection Schema and Enums
 7b53fcfc6262 - Site Selection
