@@ -25,6 +25,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
     section_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
+                        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
                         'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', name='sectiontype', schema='my_trials', create_type=False)
     section_status = ENUM('not_started', 'in_progress', 'draft', 'ai_generated', 'in_review', 'revision_requested', 'approved', 'locked', name='sectionstatus', schema='my_trials', create_type=False)
     my_trials_status = ENUM('draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived', name='mytrialsstatus', schema='my_trials', create_type=False)

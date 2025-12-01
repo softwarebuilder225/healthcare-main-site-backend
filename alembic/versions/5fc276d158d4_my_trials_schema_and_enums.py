@@ -60,6 +60,9 @@ def upgrade() -> None:
         # Content sections (appear in protocol document)
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 
         'study_intervention', 'schedule_activities', 'statistical_considerations',
+        # CSR content sections (appear in Clinical Study Report document)
+        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan',
+        'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
         # Virtual sections (for agent interactions, not in protocol document)
         'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing'
     ], schema='my_trials')
@@ -79,8 +82,13 @@ def upgrade() -> None:
 
     # Agent related enums
     create_enum_if_not_exists('agenttype', [
+        # Protocol agents
         'objectives_endpoints', 'study_design', 'eligibility_criteria', 
         'study_intervention', 'schedule_activities', 'statistical_considerations',
+        # CSR agents
+        'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan',
+        'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
+        # Utility agents
         'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary'
     ], schema='my_trials')
     

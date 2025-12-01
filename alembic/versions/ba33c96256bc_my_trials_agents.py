@@ -25,7 +25,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # Create ENUM references for use in tables (enums already exist from schema file)
-    agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations', 'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary', name='agenttype', schema='my_trials', create_type=False)
+    agent_type = ENUM('objectives_endpoints', 'study_design', 'eligibility_criteria', 'study_intervention', 'schedule_activities', 'statistical_considerations',
+                      'csr_synopsis', 'csr_introduction', 'csr_study_objectives', 'csr_investigational_plan', 'csr_study_patients', 'csr_efficacy_evaluation', 'csr_safety_evaluation', 'csr_discussion_conclusions',
+                      'knowledge_base', 'generate_protocol', 'general_assistance', 'conversation_summary', name='agenttype', schema='my_trials', create_type=False)
     agent_section_type = ENUM('section', 'knowledge_base', 'general', 'benchmarking', 'delta', 'regulatory', 'medical_writing', name='agentsectiontype', schema='my_trials', create_type=False)
     conversation_status = ENUM('initializing', 'in_progress', 'active', 'draft_ready', 'pending_approval', 'approved', 'rejected', name='conversationstatus', schema='my_trials', create_type=False)
     knowledge_base_type = ENUM('internal', 'external', 'clinical_trials_gov', 'research_agent', 'protocol_specific', name='knowledgebasetype', schema='my_trials', create_type=False)
