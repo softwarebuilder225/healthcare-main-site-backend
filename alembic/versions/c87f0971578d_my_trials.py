@@ -153,6 +153,7 @@ def upgrade() -> None:
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('stage', sa.String(100), nullable=True),
         sa.Column('category', sa.String(100), nullable=True),
+        sa.Column('display_order', sa.Integer(), nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
         
@@ -182,6 +183,7 @@ def upgrade() -> None:
         sa.Column('description', sa.Text(), nullable=True),
         sa.Column('stage', sa.String(100), nullable=True),
         sa.Column('category', sa.String(100), nullable=True),
+        sa.Column('display_order', sa.Integer(), nullable=True),
         sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
         
