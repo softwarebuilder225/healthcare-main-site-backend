@@ -14,6 +14,7 @@ from organization.detail.handler_org_detail_team_members    import handler as ha
 from organization.detail.handler_org_simplified_detail      import handler as handler_org_simplified_detail, OrgSimplifiedDetailRequest
 from organization.detail.handler_org_profile_id             import handler as handler_org_profile_id, OrgProfileIdRequest
 from organization.detail.handler_org_sites_list             import handler as handler_org_sites_list, OrgSitesListRequest
+from organization.detail.handler_org_photos_list            import handler as handler_list_org_photos, OrgPhotosListRequest
 
 # Import USER management handlers
 from organization.users.handler_get_user            import handler as get_user_handler, GetUserForm
@@ -143,6 +144,25 @@ async def get_org_profile_id(
     """
     request = OrgProfileIdRequest(org_id=org_id)
     return await handler_org_profile_id(request, db)
+
+
+@org_router.get("/detail/{profile_id}/photos", summary="List organization photos")
+async def list_organization_photos(
+    user_context: OptionalUserContext,
+    profile_id: str,
+    db: DBSession
+):
+    """
+    List all photos for an organization by profile_id.
+    
+    **Parameters:**
+    - **profile_id**: Organization profile_id (URL slug)
+
+    **Returns:**
+    List of all organization photos with URLs and metadata
+    """
+    list_request = OrgPhotosListRequest(profile_id=profile_id)
+    return await handler_list_org_photos(list_request, db)
 
 
 @org_router.get("/detail/{profile_id}/sites", summary="Get Paginated List of Organization Sites")
