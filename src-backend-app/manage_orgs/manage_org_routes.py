@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, Query, Request
-from typing import Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext
+from common.auth.dependencies import CurrentUserContext, OrgAdminContext
 
 # Import UPDATE handlers - Contact, Location, Q&A, Profile, Info
 from manage_orgs.update_info.handler_update_org_data_contact        import handler as handler_update_org_contact, UpdateOrgContactForm
@@ -13,12 +12,12 @@ from manage_orgs.update_qa.handler_update_org_data_qa_def           import handl
 from manage_orgs.update_qa.handler_update_org_data_update_qa        import handler as handler_update_org_qa, UpdateOrgQAForm
 
 # Import PHOTO handlers - Upload, List, Delete
-from manage_orgs.update_photos.handler_update_org_data_photos_upload    import handler as handler_upload_org_photo, OrgPhotoUploadForm, parse_org_photo_upload_form
+from manage_orgs.update_photos.handler_update_org_data_photos_upload    import handler as handler_upload_org_photo, parse_org_photo_upload_form
 from manage_orgs.update_photos.handler_update_org_data_photo_list       import handler as handler_list_org_photos, OrgPhotosListRequest
 from manage_orgs.update_photos.handler_update_org_data_photos_delete    import handler as handler_delete_org_photo, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
 
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_list import handler as handler_list_org_profile_photos, OrgProfilePhotosListRequest
-from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, OrgProfileUploadForm, parse_org_profile_photo_upload_form
+from manage_orgs.update_profile_photo.handler_update_org_profile_photo_upload   import handler as handler_update_org_profile_photo_upload, parse_org_profile_photo_upload_form
 from manage_orgs.update_profile_photo.handler_update_org_profile_photo_delete   import handler as handler_delete_org_profile_photo, OrgProfilePhotosDeleteRequest
 
 # Create router
@@ -30,7 +29,7 @@ manage_org_router = APIRouter()
 # -----------------------------------------
 @manage_org_router.put("/profile/{org_id}", summary="Update organization profile_id")
 async def update_organization_profile(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     profile_data: UpdateOrgProfileForm,
     db: DBSession
@@ -67,7 +66,7 @@ async def update_organization_profile(
 # -----------------------------------------
 @manage_org_router.put("/info/{org_id}", summary="Update organization basic information")
 async def update_organization_info(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     info_data: UpdateOrgInfoForm,
     db: DBSession
@@ -102,7 +101,7 @@ async def update_organization_info(
 # -----------------------------------------
 @manage_org_router.put("/contact/{org_id}", summary="Update organization contact information")
 async def update_organization_contact(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     contact_data: UpdateOrgContactForm,
     db: DBSession
@@ -142,7 +141,7 @@ async def update_organization_contact(
 # -----------------------------------------
 @manage_org_router.put("/location/{org_id}", summary="Update organization location")
 async def update_organization_location(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     location_data: UpdateOrgLocationForm,
     db: DBSession
@@ -209,7 +208,7 @@ async def get_org_qa_definitions(
 
 @manage_org_router.put("/qa/{org_id}", summary="Update organization Q&A information")
 async def update_organization_qa(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     qa_data: UpdateOrgQAForm,
     db: DBSession
@@ -268,7 +267,7 @@ async def update_organization_qa(
 # -----------------------------------------
 @manage_org_router.post("/photos/upload/{org_id}", summary="Upload organization photos")
 async def upload_organization_photos(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     request: Request,
     db: DBSession
@@ -320,7 +319,7 @@ async def list_organization_photos(
 
 @manage_org_router.delete("/photos/{org_id}/{photo_id}", summary="Delete organization photo")
 async def delete_organization_photo(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     photo_id: int,
     db: DBSession
@@ -347,7 +346,7 @@ async def delete_organization_photo(
 
 @manage_org_router.delete("/photos/{org_id}", summary="Delete all organization photos")
 async def delete_all_organization_photos(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     db: DBSession
 ):
@@ -390,7 +389,7 @@ async def list_organization_profile_photos(
 
 @manage_org_router.put("/photos/profile_photo/upload/{org_id}", summary="Update organization profile photo")
 async def update_organization_profile_photo(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     request: Request,
     db: DBSession
@@ -419,7 +418,7 @@ async def update_organization_profile_photo(
 
 @manage_org_router.delete("/photos/profile_photo/delete/{org_id}", summary="Delete organization profile photo")
 async def delete_organization_profile_photo(
-    user_context: CurrentUserContext,
+    user_context: OrgAdminContext,
     org_id: int,
     db: DBSession
 ):
