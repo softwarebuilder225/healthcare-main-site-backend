@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query, Request
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, OrgAdminContext
+from common.auth.dependencies import OrgAdminContext, OrgViewerContext
 
 # Import UPDATE handlers - Contact, Location, Q&A, Profile, Info
 from manage_orgs.update_info.handler_update_org_data_contact        import handler as handler_update_org_contact, UpdateOrgContactForm
@@ -180,7 +180,7 @@ async def update_organization_location(
 # -----------------------------------------
 @manage_org_router.get("/qa/definitions/{org_id}", summary="Get question definitions for organization Q&A form")
 async def get_org_qa_definitions(
-    user_context: CurrentUserContext,
+    user_context: OrgViewerContext,
     org_id: int,
     db: DBSession,
     include_inactive: bool = Query(False, description="Include inactive questions")
@@ -299,6 +299,7 @@ async def upload_organization_photos(
 
 @manage_org_router.get("/photos/{org_id}/{profile_id}", summary="List organization photos")
 async def list_organization_photos(
+    user_context: OrgViewerContext,
     org_id: int,
     profile_id: str,
     db: DBSession
@@ -370,6 +371,7 @@ async def delete_all_organization_photos(
 
 @manage_org_router.get("/profile-photos/{org_id}/{profile_id}", summary="List organization profile photos")
 async def list_organization_profile_photos(
+    user_context: OrgViewerContext,
     org_id: int,
     profile_id: str,
     db: DBSession
