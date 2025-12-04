@@ -1,11 +1,8 @@
-import logging
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Path
 from typing import Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import (
-    CurrentUserContext, OrgAdminContext, OrgMemberContext, OrgViewerContext, OrgContext, OptionalUserContext
-)
+from common.auth.dependencies import OrgAdminContext, OrgMemberContext, OrgViewerContext, CurrentUserContext, OptionalUserContext
 
 # Import GET handlers
 from organization.get.handler_get_org import handler as get_org_handler
@@ -17,6 +14,7 @@ from organization.detail.handler_org_detail_team_members    import handler as ha
 from organization.detail.handler_org_simplified_detail      import handler as handler_org_simplified_detail, OrgSimplifiedDetailRequest
 from organization.detail.handler_org_profile_id             import handler as handler_org_profile_id, OrgProfileIdRequest
 from organization.detail.handler_org_sites_list             import handler as handler_org_sites_list, OrgSitesListRequest
+from organization.detail.handler_org_photos_list            import handler as handler_list_org_photos, OrgPhotosListRequest
 
 # Import USER management handlers
 from organization.users.handler_get_user            import handler as get_user_handler, GetUserForm
@@ -52,10 +50,11 @@ async def get_organization_info(
 # -----------------------------------------
 # Organization Detail Routes
 # -----------------------------------------
-@org_router.get("/detail/info", summary="Get Detailed Organization Information")
+@org_router.get("/detail/{profile_id}/info", summary="Get Detailed Organization Information")
 async def org_detail_info(
+    user_context: OptionalUserContext,
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Organization to retrieve details for")
+    profile_id: str = Path(..., description="Profile ID of the Organization to retrieve details for")
 ):
     """
     Get comprehensive information about a specific organization including contact info,
@@ -67,10 +66,11 @@ async def org_detail_info(
     return await handler_org_detail(request, db)
 
 
-@org_router.get("/detail/simplified", summary="Get Simplified Organization Information")
+@org_router.get("/detail/{profile_id}/simplified", summary="Get Simplified Organization Information")
 async def org_simplified_detail(
+    user_context: OptionalUserContext,
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Organization to retrieve")
+    profile_id: str = Path(..., description="Profile ID of the Organization to retrieve")
 ):
     """
     Get simplified organization information including basic details and contact info.
@@ -81,7 +81,7 @@ async def org_simplified_detail(
     return await handler_org_simplified_detail(request, db)
 
 
-@org_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Organization")
+@org_router.get("/detail/{profile_id}/team_members", summary="Get Team members of the Organization")
 async def org_detail_team_members(
     db: DBSession,
     profile_id: str,
@@ -99,10 +99,11 @@ async def org_detail_team_members(
     return await handler_org_detail_team_members(request, db)
 
 
-@org_router.get("/detail/qa", summary="Get Organization Question/Answer Data")
+@org_router.get("/detail/{profile_id}/qa", summary="Get Organization Question/Answer Data")
 async def org_detail_qa(
+    user_context: OptionalUserContext,
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Organization to retrieve Q&A data for")
+    profile_id: str = Path(..., description="Profile ID of the Organization to retrieve Q&A data for")
 ):
     """
     Get question and answer data for a specific organization in a simple key-value format.
@@ -132,6 +133,7 @@ async def org_detail_qa(
 
 @org_router.get("/profile_id/{org_id}", summary="Get Organization Profile ID")
 async def get_org_profile_id(
+    user_context: CurrentUserContext,
     db: DBSession,
     org_id: int
 ):
@@ -144,10 +146,30 @@ async def get_org_profile_id(
     return await handler_org_profile_id(request, db)
 
 
-@org_router.get("/detail/sites", summary="Get Paginated List of Organization Sites")
+@org_router.get("/detail/{profile_id}/photos", summary="List organization photos")
+async def list_organization_photos(
+    user_context: OptionalUserContext,
+    profile_id: str,
+    db: DBSession
+):
+    """
+    List all photos for an organization by profile_id.
+    
+    **Parameters:**
+    - **profile_id**: Organization profile_id (URL slug)
+
+    **Returns:**
+    List of all organization photos with URLs and metadata
+    """
+    list_request = OrgPhotosListRequest(profile_id=profile_id)
+    return await handler_list_org_photos(list_request, db)
+
+
+@org_router.get("/detail/{profile_id}/sites", summary="Get Paginated List of Organization Sites")
 async def org_sites_list(
     db: DBSession,
-    profile_id: str = Query(..., description="Profile ID of the Organization"),
+    user_context: OptionalUserContext,
+    profile_id: str = Path(..., description="Profile ID of the Organization"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
     sort_by: str = Query("name", description="Field to sort by"),
