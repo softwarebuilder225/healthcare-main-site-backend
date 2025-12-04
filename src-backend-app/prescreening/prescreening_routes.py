@@ -16,8 +16,11 @@ from prescreening.smartmatch.handler_smartmatch_details_update      import handl
 from prescreening.smartmatch.handler_smartmatch_volunteer_update    import handler as update_volunteer_trial_details_handler, UpdateVolunteerTrialDetailsForm
 from prescreening.smartmatch.handler_smartmatch_stage_status_update import handler as update_smartmatch_stage_handler, UpdateSmartMatchStageForm
 
-from prescreening.criteria.ie.list.handler_list_criteria            import handler as criteria_ie_list_handler, ListCriteriaForm
-from prescreening.criteria.ie.update.handler_update_criteria        import handler as criteria_ie_update_handler, CriteriaUpdateForm
+from prescreening.criteria.handler_list_criteria            import handler as criteria_ie_list_handler, ListCriteriaForm
+from prescreening.criteria.handler_update_criteria          import handler as criteria_ie_update_handler, CriteriaUpdateForm
+
+from manage_ie.queries.local.dashboard.handler_ie_queries_local_dashboard   import handler as get_local_queries_handler, IEInterimLocalCodeRequestForm
+from manage_ie.queries.local.save.handler_ie_queries_local_save             import handler as save_local_queries_handler, SaveLocalQueryUpdateForm
 
 
 logger = logging.getLogger(__name__)
@@ -661,7 +664,7 @@ async def smartmatch_details(
     return await update_smartmatch_details_handler(form, db)
 
 
-@prescreening_router.get('/{prescreening_id}/criteria/ie/list', summary='List IE criteria for prescreening')
+@prescreening_router.get('/{prescreening_id}/criteria/list', summary='List IE criteria for prescreening')
 async def get_criteria_ie_list(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -676,7 +679,7 @@ async def get_criteria_ie_list(
     return await criteria_ie_list_handler(form, db)
 
 
-@prescreening_router.patch('/{prescreening_id}/criteria/ie/update', summary='Update IE criteria for prescreening')
+@prescreening_router.patch('/{prescreening_id}/criteria/update', summary='Update IE criteria for prescreening')
 async def update_criteria_ie(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -688,3 +691,32 @@ async def update_criteria_ie(
     form.user_id = user_context['user_id']
 
     return await criteria_ie_update_handler(form, db)
+
+
+@prescreening_router.get('/{prescreening_id}/queries/list', summary='List Local queries for prescreening')
+async def get_criteria_local_queries_list(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+):
+    form = IEInterimLocalCodeRequestForm(
+        user_id = user_context['user_id'],
+        org_id  = user_context['active_org_id'],
+        trial_id = prescreening_id
+    )
+
+    return await get_local_queries_handler(form, db)
+
+
+@prescreening_router.patch('/{prescreening_id}/query/update', summary='Update IE criteria for prescreening')
+async def update_criteria_ie(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: SaveLocalQueryUpdateForm,
+    prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
+):
+    form.trial_id = prescreening_id
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+
+    return await save_local_queries_handler(form, db)
