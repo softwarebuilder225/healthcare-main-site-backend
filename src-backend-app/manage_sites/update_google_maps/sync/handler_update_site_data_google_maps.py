@@ -341,8 +341,7 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
             # Name is required - check existing or use site_id
             existing_location = await session.execute(
                 select(KitsaSiteNameLocation.name).where(
-                    KitsaSiteNameLocation.site_id == site_id,
-                    KitsaSiteNameLocation.is_primary == True
+                    KitsaSiteNameLocation.site_id == site_id
                 )
             )
             existing = existing_location.scalar()
@@ -376,9 +375,6 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         if longitude is not None:
             location_data['longitude'] = convert_to_decimal(longitude, 'longitude')
         
-        # Set as primary location
-        location_data['is_primary'] = True
-        
         # Upsert location data
         stmt = insert(KitsaSiteNameLocation).values(**location_data)
         stmt = stmt.on_conflict_do_update(
@@ -393,8 +389,7 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
                 'country': stmt.excluded.country,
                 'latitude': stmt.excluded.latitude,
                 'longitude': stmt.excluded.longitude,
-                'google_place_id': stmt.excluded.google_place_id,
-                'is_primary': stmt.excluded.is_primary
+                'google_place_id': stmt.excluded.google_place_id
             }
         )
         await session.execute(stmt)

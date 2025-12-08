@@ -39,7 +39,6 @@ class SiteLocationResponse(BaseModel):
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     country: Optional[str] = None
-    is_primary: Optional[bool] = None
 
 
 class SiteDetailResponse(BaseModel):
@@ -81,13 +80,11 @@ async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
                 KitsaSiteNameLocation.zip,
                 KitsaSiteNameLocation.country,
                 KitsaSiteNameLocation.latitude,
-                KitsaSiteNameLocation.longitude,
-                KitsaSiteNameLocation.is_primary
+                KitsaSiteNameLocation.longitude
             )
             .outerjoin(KitsaSiteContact, KitsaSite.id == KitsaSiteContact.site_id)
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
             .where(KitsaSite.profile_id == request.profile_id)
-            .order_by(KitsaSiteNameLocation.is_primary.desc().nullslast())
         )
         
         result = await db.execute(query)
@@ -130,8 +127,7 @@ async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
                     zip=row.zip,
                     country=row.country,
                     latitude=float(row.latitude) if row.latitude else None,
-                    longitude=float(row.longitude) if row.longitude else None,
-                    is_primary=row.is_primary
+                    longitude=float(row.longitude) if row.longitude else None
                 ))
 
         

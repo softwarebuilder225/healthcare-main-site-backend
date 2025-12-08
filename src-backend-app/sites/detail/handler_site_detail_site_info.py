@@ -42,7 +42,6 @@ class SiteLocationResponse(BaseModel):
     country: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
-    is_primary: Optional[bool] = None
 
 
 class SiteMediaResponse(BaseModel):
@@ -187,8 +186,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
                 zip=location.zip,
                 country=location.country,
                 latitude=location.latitude,
-                longitude=location.longitude,
-                is_primary=location.is_primary
+                longitude=location.longitude
             ))
         
         # Process media

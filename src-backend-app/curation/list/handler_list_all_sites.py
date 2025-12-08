@@ -150,7 +150,6 @@ class CurationMasterResponse(BaseModel):
     country: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
-    is_primary: Optional[bool] = None
     google_place_id: Optional[str] = None
     
     # Organization associations
@@ -189,7 +188,6 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSiteNameLocation.country,
                 KitsaSiteNameLocation.latitude,
                 KitsaSiteNameLocation.longitude,
-                KitsaSiteNameLocation.is_primary,
                 KitsaSiteNameLocation.google_place_id,
                 func.array_agg(
                     func.distinct(
@@ -262,7 +260,6 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             KitsaSiteNameLocation.country,
             KitsaSiteNameLocation.latitude,
             KitsaSiteNameLocation.longitude,
-            KitsaSiteNameLocation.is_primary,
             KitsaSiteNameLocation.google_place_id
         )
         
@@ -465,7 +462,6 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 country=row.country,
                 latitude=float(row.latitude) if row.latitude else None,
                 longitude=float(row.longitude) if row.longitude else None,
-                is_primary=row.is_primary,
                 google_place_id=row.google_place_id,
                 
                 # Organization associations
