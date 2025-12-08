@@ -52,7 +52,6 @@ class SiteLocationResponse(BaseModel):
     longitude: Optional[float] = None
     country: Optional[str] = None
     hours_of_operation: Optional[Dict[str, str]] = None
-    is_primary: Optional[bool] = None
 
 
 class SiteInfoResponse(BaseModel):
@@ -168,13 +167,12 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                     KitsaSiteNameLocation.zip,
                     KitsaSiteNameLocation.country,
                     KitsaSiteNameLocation.latitude,
-                    KitsaSiteNameLocation.longitude,
-                    KitsaSiteNameLocation.is_primary
+                    KitsaSiteNameLocation.longitude
                 )
                 .outerjoin(KitsaSiteContact, KitsaSite.id == KitsaSiteContact.site_id)
                 .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
                 .where(KitsaSite.id.in_(site_ids))
-                .order_by(KitsaSite.id, KitsaSiteNameLocation.is_primary.desc().nullslast())
+                .order_by(KitsaSite.id)
             )
             
             sites_locations_result = await db.execute(sites_locations_query)
@@ -211,8 +209,7 @@ async def handler(form: ListClaimSiteForm, db: DBSession):
                         zip=row.zip,
                         country=row.country,
                         latitude=float(row.latitude) if row.latitude else None,
-                        longitude=float(row.longitude) if row.longitude else None,
-                        is_primary=row.is_primary
+                        longitude=float(row.longitude) if row.longitude else None
                     )
                     sites_info[site_id].locations.append(location_response)
         

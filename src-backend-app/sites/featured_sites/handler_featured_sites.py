@@ -123,8 +123,7 @@ async def build_base_query(user_id: Optional[int] = None):
             .select_from(KitsaSite)
             .join(FeaturedSite, KitsaSite.id == FeaturedSite.site_id)
             .join(KitsaSiteNameLocation, 
-                  and_(KitsaSite.id == KitsaSiteNameLocation.site_id,
-                       KitsaSiteNameLocation.is_primary == True))
+                  KitsaSite.id == KitsaSiteNameLocation.site_id)
             .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
             # Left join with UserSavedSite to check if the site is saved by this user
             .outerjoin(
@@ -147,8 +146,7 @@ async def build_base_query(user_id: Optional[int] = None):
             .select_from(KitsaSite)
             .join(FeaturedSite, KitsaSite.id == FeaturedSite.site_id)
             .join(KitsaSiteNameLocation, 
-                  and_(KitsaSite.id == KitsaSiteNameLocation.site_id,
-                       KitsaSiteNameLocation.is_primary == True))
+                  KitsaSite.id == KitsaSiteNameLocation.site_id)
             .outerjoin(SiteStatistics, KitsaSite.id == SiteStatistics.site_id)
         )
     

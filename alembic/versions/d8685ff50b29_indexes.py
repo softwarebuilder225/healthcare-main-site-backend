@@ -245,8 +245,6 @@ def upgrade() -> None:
     
     # CRITICAL: Composite index for handler_site_simplified_detail.py join + sort pattern
     # Supports: WHERE site_id = X ORDER BY is_primary DESC NULLSLAST
-    create_index_if_not_exists('idx_site_locations_site_primary', 'site_locations', 
-                              ['site_id', 'is_primary'], 'sites')
 
     create_indexes_for_unique_constraints(list_uq_idx, 'ctgov_site_mappings'            ,'sites')
     create_index_if_not_exists('idx_sites_ctgov_mapping_site_id', 'ctgov_site_mappings', ['site_id'], 'sites')
