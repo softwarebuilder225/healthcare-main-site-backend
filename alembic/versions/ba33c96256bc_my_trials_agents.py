@@ -387,12 +387,11 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # kb_private_data_sources - organization-specific private documents
-    create_table_safely('kb_private_data_sources',
+    # my_trials_data_hub - organization-specific private documents
+    create_table_safely('my_trials_data_hub',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
-        sa.Column('deliverable_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials_deliverables.id', ondelete='CASCADE'), nullable=True),
         sa.Column('source_id_hash', sa.String(255), nullable=False),
         sa.Column('s3_url', sa.Text(), nullable=False),
         sa.Column('source_content_hash', sa.String(64), nullable=False),
@@ -404,6 +403,8 @@ def upgrade() -> None:
         sa.Column('file_size_bytes', sa.BigInteger(), nullable=True),
         sa.Column('category', sa.String(255), nullable=True),
         sa.Column('source', sa.String(255), nullable=True),
+        sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=True),
+        sa.Column('notes', sa.Text(), nullable=True),
         sa.Column('additional_metadata', postgresql.JSONB(), server_default='{}', nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
@@ -412,17 +413,16 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('org_id', 'source_content_hash', name='uq_kb_private_content_hash'),
+        sa.UniqueConstraint('org_id', 'source_content_hash', name='uq_data_hub_content_hash'),
     ],
         schema='my_trials'
     )
 
-    # kb_private_data_sources_embeddings
-    create_table_safely('kb_private_data_sources_embeddings',
+    # my_trials_data_hub_embeddings
+    create_table_safely('my_trials_data_hub_embeddings',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('kb_private_data_sources_id', sa.BigInteger(), sa.ForeignKey('my_trials.kb_private_data_sources.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('data_hub_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials_data_hub.id', ondelete='CASCADE'), nullable=False),
         sa.Column('embedding_type', sa.String(50), server_default='summary', nullable=False),
         sa.Column('chunk_index', sa.Integer(), nullable=True),
         sa.Column('text_content', sa.Text(), nullable=False),
@@ -435,7 +435,27 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.ForeignKeyConstraint(['kb_private_data_sources_id'], ['my_trials.kb_private_data_sources.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['data_hub_id'], ['my_trials.my_trials_data_hub.id'], ondelete='CASCADE'),
+    ],
+        schema='my_trials'
+    )
+
+    # my_trials_data_hub_deliverables - junction table for many-to-many relationship
+    create_table_safely('my_trials_data_hub_deliverables',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('data_hub_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials_data_hub.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('deliverable_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials_deliverables.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['data_hub_id'], ['my_trials.my_trials_data_hub.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('data_hub_id', 'deliverable_id', name='uq_data_hub_deliverable'),
     ],
         schema='my_trials'
     )
@@ -450,7 +470,6 @@ def upgrade() -> None:
         sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
         sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('my_trials.kb_research_agent.id', ondelete='CASCADE'), nullable=True),
         sa.Column('ctgov_content_id', sa.BigInteger(), sa.ForeignKey('ctgov.ctgov_content.id', ondelete='CASCADE'), nullable=True),
-        sa.Column('kb_private_data_sources_id', sa.BigInteger(), sa.ForeignKey('my_trials.kb_private_data_sources.id', ondelete='CASCADE'), nullable=True),
         sa.Column('is_active', sa.Boolean(), server_default='true', nullable=False),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
         sa.Column('notes', sa.Text(), nullable=True),
@@ -463,11 +482,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('deliverable_id', 'kb_research_agent_id', name='uq_kb_protocol_research_agent'),
         sa.UniqueConstraint('deliverable_id', 'ctgov_content_id', name='uq_kb_protocol_ctgov'),
-        sa.UniqueConstraint('deliverable_id', 'kb_private_data_sources_id', name='uq_kb_protocol_private'),
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['kb_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['ctgov_content_id'], ['ctgov.ctgov_content.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['kb_private_data_sources_id'], ['my_trials.kb_private_data_sources.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
@@ -504,8 +521,9 @@ def downgrade() -> None:
     # Drop new knowledge base tables
     op.drop_table('kb_research_agent_results', schema='my_trials')
     op.drop_table('knowledge_base', schema='my_trials')
-    op.drop_table('kb_private_data_sources_embeddings', schema='my_trials')
-    op.drop_table('kb_private_data_sources', schema='my_trials')
+    op.drop_table('my_trials_data_hub_deliverables', schema='my_trials')
+    op.drop_table('my_trials_data_hub_embeddings', schema='my_trials')
+    op.drop_table('my_trials_data_hub', schema='my_trials')
     op.drop_table('kb_research_agent_embeddings', schema='my_trials')
     op.drop_table('kb_research_agent', schema='my_trials')
     
