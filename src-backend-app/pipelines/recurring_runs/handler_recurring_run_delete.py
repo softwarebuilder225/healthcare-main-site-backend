@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.operations.pipelines import PipelineRecurringRun
 
-from common.utils.utils_scheduler   import eventbridge_helper
+from common.pipelines.scheduler   import eventbridge_helper
 
 
 logger = logging.getLogger(__name__)

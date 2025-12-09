@@ -14,8 +14,7 @@ from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, P
 from common.sqlalchemy_models.smart_match.smart_match import SmartMatch, SmartMatchDetails
 from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IEQueryMapping
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
-from common.utils.util_general import get_criteria_weight_category
-from common.utils.utils_smart_match import calculate_smart_match_score
+from common.utils.prescreen.smart_match import calculate_smart_match_score, get_criteria_weight_category
 from common.utils.prescreen.default_workflows import get_default_workflows
 
 

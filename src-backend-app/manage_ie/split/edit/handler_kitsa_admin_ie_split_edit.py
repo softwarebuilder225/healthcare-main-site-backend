@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.utils.util_general              import get_criteria_weight_mapping
+from common.utils.prescreen.smart_match     import get_criteria_weight_mapping
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
 from common.sqlalchemy_models.smart_match   import KitsaIESplit, IEQueryMapping, IESource
 
