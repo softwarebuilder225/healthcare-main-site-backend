@@ -2,7 +2,6 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import selectinload
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -42,10 +41,26 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
     """
     Get detailed information for a specific prescreening.
     """
-    # Build query with eager loading of related trial info
+    # Build query with explicit join to trial info
     query = (
-        select(MyPreScreening)
-        .options(selectinload(MyPreScreening.trial_info))
+        select(
+            MyPreScreening.id,
+            MyPreScreening.pre_screening_uq_id,
+            MyPreScreening.org_id,
+            MyPreScreening.trial_identifier,
+            MyPreScreening.protocol_version_name,
+            MyPreScreening.status,
+            MyPreScreening.tags,
+            MyPreScreening.notes,
+            PreScreeningTrialInfo.trial_title,
+            PreScreeningTrialInfo.conditions,
+            PreScreeningTrialInfo.trial_info,
+            PreScreeningTrialInfo.sponsors,
+        )
+        .outerjoin(
+            PreScreeningTrialInfo,
+            MyPreScreening.id == PreScreeningTrialInfo.trial_id
+        )
         .where(
             MyPreScreening.org_id == form.org_id,
             MyPreScreening.id == form.prescreening_id
@@ -54,35 +69,29 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
 
     # Execute query
     result = await db.execute(query)
-    prescreening: Optional[MyPreScreening] = result.scalar_one_or_none()
+    row = result.first()
 
-    if prescreening is None:
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Prescreening not found for trialidid: {form.prescreening_id}"
+            detail=f"Prescreening not found for prescreening_id: {form.prescreening_id}"
         )
 
     # Build response data
     prescreening_data = {
-        "id": prescreening.id,
-        "pre_screening_uq_id": prescreening.pre_screening_uq_id,
-        "org_id": prescreening.org_id,
-        "trial_identifier": prescreening.trial_identifier,
-        "protocol_version_name": prescreening.protocol_version_name,
-        "status": prescreening.status.value if prescreening.status else None,
-        "tags": prescreening.tags,
-        "notes": prescreening.notes,
+        "id": row.id,
+        "pre_screening_uq_id": row.pre_screening_uq_id,
+        "org_id": row.org_id,
+        "trial_identifier": row.trial_identifier,
+        "protocol_version_name": row.protocol_version_name,
+        "status": row.status.value if row.status else None,
+        "tags": row.tags,
+        "notes": row.notes,
+        "trial_title": row.trial_title,
+        "conditions": row.conditions,
+        "trial_info": row.trial_info,
+        "sponsors": row.sponsors,
     }
-
-    # Add trial info if available
-    if prescreening.trial_info:
-        trial_info: PreScreeningTrialInfo = prescreening.trial_info
-        prescreening_data.update({
-            "trial_title": trial_info.trial_title,
-            "conditions": trial_info.conditions,
-            "trial_info": trial_info.trial_info,
-            "sponsors": trial_info.sponsors,
-        })
 
     return StandardResponse(
         status=ResponseStatus.SUCCESS,
@@ -94,7 +103,7 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
 async def handler(form: GetPreScreeningDetailsForm, db: DBSession):
     """
     Get detailed information for a specific prescreening.
-    Returns all prescreening details including trial info and central contacts.
+    Returns all prescreening details including trial info.
     """
     try:
         return await get_prescreening_details(form, db)

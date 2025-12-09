@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.utils.utils_volunteer_query import VolunteerQueryBuilder
+from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 
 
 logger = logging.getLogger(__name__)

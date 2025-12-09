@@ -18,7 +18,7 @@ from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
 from common.pipelines.templates import get_pipeline_templates
-from common.utils.utils_volunteer_query import VolunteerQueryBuilder
+from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
 
 
