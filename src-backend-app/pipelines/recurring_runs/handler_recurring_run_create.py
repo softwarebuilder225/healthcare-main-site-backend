@@ -15,9 +15,9 @@ from common.sqlalchemy_models.operations.pipelines import (
     RecurringRunStatus,
     RecurringScheduleType
 )
-from common.utils.utils_scheduler   import eventbridge_helper
-from common.utils.utils_ecs         import ECSFargateHelper
-from common.utils.utils_pipeline    import validate_schedule_expression
+from common.utils.aws.scheduler   import eventbridge_helper
+from common.utils.aws.ecs         import ECSFargateHelper
+from common.pipelines.validators    import validate_schedule_expression
 
 
 logger = logging.getLogger(__name__)

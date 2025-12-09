@@ -19,9 +19,9 @@ from common.sqlalchemy_models.operations.pipelines import (
     PipelineRunStatus,
     PipelineStageStatus
 )
-from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
-
+from common.utils.aws.ecs import ECSFargateHelper, FargateTaskRequest
 from common.models.pipeline_models import ParameterValueForm, ResourceConfig
+
 
 logger = logging.getLogger(__name__)
 

@@ -4,7 +4,7 @@ from pydantic   import BaseModel, Field
 from sqlalchemy import and_, select
 
 from common.db.dependencies                 import DBSession  
-from common.utils.util_general              import get_criteria_weight_category
+from common.utils.prescreen.smart_match     import get_criteria_weight_category
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match   import KitsaIESplit, IEQueryMapping, IESource, PreScreeningEligibilitiesWeight, MyPreScreening
 

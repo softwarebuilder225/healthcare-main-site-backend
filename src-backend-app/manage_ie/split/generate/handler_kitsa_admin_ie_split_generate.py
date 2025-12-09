@@ -12,7 +12,7 @@ from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.smart_match.ie           import IESource, KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
-from common.utils.util_general                         import get_criteria_weight_mapping, get_criteria_weight_category
+from common.utils.prescreen.smart_match                import get_criteria_weight_mapping, get_criteria_weight_category
 
 from manage_ie.utils.utils_websocket                   import websocket_manager, Message
 from manage_ie.split.generate.split_source_criteria    import split_source_criteria
