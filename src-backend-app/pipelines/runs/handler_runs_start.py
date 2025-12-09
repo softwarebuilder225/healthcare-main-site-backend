@@ -19,7 +19,7 @@ from common.sqlalchemy_models.operations.pipelines import (
     PipelineRunStatus,
     PipelineStageStatus
 )
-from common.utils.aws.ecs import ECSFargateHelper, FargateTaskRequest
+from common.pipelines.ecs import ECSFargateHelper, FargateTaskRequest
 from common.models.pipeline_models import ParameterValueForm, ResourceConfig
 
 

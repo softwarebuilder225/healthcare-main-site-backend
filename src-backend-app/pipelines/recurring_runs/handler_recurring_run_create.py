@@ -15,8 +15,8 @@ from common.sqlalchemy_models.operations.pipelines import (
     RecurringRunStatus,
     RecurringScheduleType
 )
-from common.utils.aws.scheduler   import eventbridge_helper
-from common.utils.aws.ecs         import ECSFargateHelper
+from common.pipelines.scheduler     import eventbridge_helper
+from common.pipelines.ecs           import ECSFargateHelper
 from common.pipelines.validators    import validate_schedule_expression
 
 
