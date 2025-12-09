@@ -214,6 +214,9 @@ def upgrade() -> None:
     # Sites table indexes (updated for new structure)
     create_indexes_for_unique_constraints(list_uq_idx, 'sites', 'sites')
     
+    # CRITICAL: kitsa_id is used for joining with site_curation_master (handler_list_all_sites.py)
+    create_index_if_not_exists('idx_sites_kitsa_id', 'sites', ['kitsa_id'], 'sites')
+    
     # CRITICAL: profile_id is the primary lookup field for all site operations
     create_index_if_not_exists('idx_sites_profile_id', 'sites', ['profile_id'], 'sites')
     
@@ -808,6 +811,16 @@ def upgrade() -> None:
     # --------------------------------------------
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_master'           , 'kitsa')
+    
+    # CRITICAL: kitsa_id is used for joining with sites.sites and site_curation_team_member
+    create_index_if_not_exists('idx_site_curation_master_kitsa_id', 'site_curation_master', ['kitsa_id'], 'kitsa')
+    
+    # CRITICAL: profile_id is used for filtering in handler_list_all_sites.py
+    create_index_if_not_exists('idx_site_curation_master_profile_id', 'site_curation_master', ['profile_id'], 'kitsa')
+    
+    # CRITICAL: updated_at is used for sorting (ORDER BY) and date range filtering
+    create_index_if_not_exists('idx_site_curation_master_updated_at', 'site_curation_master', ['updated_at'], 'kitsa')
+    
     create_index_if_not_exists('idx_site_curation_master_action_type', 'site_curation_master', ['action_type'], 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_name', 'site_curation_master', 'ctgov_name', 'kitsa')
     create_lower_index_if_not_exists('idx_site_curation_master_ctgov_city', 'site_curation_master', 'ctgov_city', 'kitsa')

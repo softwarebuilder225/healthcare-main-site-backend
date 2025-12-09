@@ -162,11 +162,20 @@ class CurationMasterResponse(BaseModel):
 
 
 async def handler(form: ListAllSitesForm, db: DBSession):
-    """List curation master records with filtering - returns JSON or Excel file"""
+    """
+    OPTIMIZED VERSION - List curation master records with filtering
+    
+    Key optimizations:
+    1. Removed expensive DISTINCT on JSON cast to Text
+    2. Fetch organizations and team members in separate queries
+    3. Fixed COUNT query to avoid expensive subquery
+    4. Better query structure for performance
+    """
     try:
-        # Build base query with left joins and aggregations
-        # Since site_id is unique in KitsaSiteNameLocation, there's only one location per site
-        query = (
+        # ============================================================
+        # OPTIMIZATION 1: Build a simpler base query WITHOUT aggregations
+        # ============================================================
+        base_query = (
             select(
                 SiteCurationMaster,
                 KitsaSite.id.label('site_id'),
@@ -189,87 +198,29 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSiteNameLocation.latitude,
                 KitsaSiteNameLocation.longitude,
                 KitsaSiteNameLocation.google_place_id,
-                func.array_agg(
-                    func.distinct(
-                        func.cast(
-                            func.json_build_object(
-                                'org_id', OrganizationSiteAssociation.org_id,
-                                'org_name', Organization.name
-                            ),
-                            Text
-                        )
-                    )
-                ).filter(OrganizationSiteAssociation.org_id.isnot(None)).label('organizations'),
-                func.array_agg(
-                    func.distinct(
-                        func.cast(
-                            func.json_build_object(
-                                'user_id', SiteCurationTeamMember.user_id,
-                                'user_name', User.name,
-                                'user_email', User.email,
-                                'role', SiteCurationTeamMember.role
-                            ),
-                            Text
-                        )
-                    )
-                ).filter(SiteCurationTeamMember.user_id.isnot(None)).label('team_members')
             )
             .select_from(SiteCurationMaster)
             .outerjoin(KitsaSite, SiteCurationMaster.kitsa_id == KitsaSite.kitsa_id)
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-            .outerjoin(OrganizationSiteAssociation, KitsaSite.id == OrganizationSiteAssociation.site_id)
-            .outerjoin(Organization, OrganizationSiteAssociation.org_id == Organization.id)
-            .outerjoin(
-                SiteCurationTeamMember,
-                and_(
-                    SiteCurationMaster.kitsa_id == SiteCurationTeamMember.kitsa_id,
-                    SiteCurationTeamMember.role == 'CURATION_TEAM_MEMBER'
-                )
-            )
-            .outerjoin(User, SiteCurationTeamMember.user_id == User.id)
         )
         
         # Apply org_id filter using IN subquery for better performance
         if form.org_id:
-            # Use IN subquery - more efficient than EXISTS for filtering
             org_sites_subquery = select(OrganizationSiteAssociation.site_id).where(
                 OrganizationSiteAssociation.org_id == form.org_id
             ).distinct()
-            query = query.where(KitsaSite.id.in_(org_sites_subquery))
+            base_query = base_query.where(KitsaSite.id.in_(org_sites_subquery))
         
-        # Group by all non-aggregated columns
-        query = query.group_by(
-            SiteCurationMaster.id,
-            KitsaSite.id,
-            KitsaSite.profile_id,
-            KitsaSite.organization_type,
-            KitsaSite.is_verified,
-            KitsaSite.is_active,
-            KitsaSite.is_ehr_connected,
-            KitsaSite.is_parent,
-            KitsaSite.profile_completion,
-            KitsaSite.site_tags,
-            KitsaSiteNameLocation.id,
-            KitsaSiteNameLocation.name,
-            KitsaSiteNameLocation.alternate_name,
-            KitsaSiteNameLocation.address,
-            KitsaSiteNameLocation.address2,
-            KitsaSiteNameLocation.city,
-            KitsaSiteNameLocation.state,
-            KitsaSiteNameLocation.zip,
-            KitsaSiteNameLocation.country,
-            KitsaSiteNameLocation.latitude,
-            KitsaSiteNameLocation.longitude,
-            KitsaSiteNameLocation.google_place_id
-        )
+        # ============================================================
+        # Apply all filters to the base query
+        # ============================================================
         
-        # Apply filters
+        # Action type filter
         if form.action_type:
             if isinstance(form.action_type, list) and form.action_type:
                 try:
-                    # Convert all action types to enums
                     action_enums = [CurationStatus(action) for action in form.action_type]
-                    query = query.where(SiteCurationMaster.action_type.in_(action_enums))
+                    base_query = base_query.where(SiteCurationMaster.action_type.in_(action_enums))
                 except ValueError as e:
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
@@ -283,92 +234,86 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                     data=None
                 )
         
-        # Date filter for last updated
+        # Date filters
         if form.last_updated_datetime_start:
-            query = query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
+            base_query = base_query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
         
         if form.last_updated_datetime_end:
-            query = query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
+            base_query = base_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
         
-        # Site Curation Master filters - Tags with NOT flag support
+        # Tags filter with NOT flag support
         if form.tags:
             if isinstance(form.tags, list) and form.tags:
-                # Create tag conditions for each tag using array-to-string conversion
                 tag_conditions = []
                 for tag in form.tags:
-                    # Convert array to delimited string and check for exact matches
-                    # Use a unique delimiter to avoid partial matches
                     tag_conditions.append(
                         func.array_to_string(SiteCurationMaster.tags, '§§§').ilike(f'%{tag}%')
                     )
                 
                 if tag_conditions:
                     if form.tags_not_flag:
-                        # Use NOT OR to find records that don't have ANY of the specified tags
-                        query = query.where(~or_(*tag_conditions))
+                        base_query = base_query.where(~or_(*tag_conditions))
                     else:
-                        # Use OR to find records that match any of the specified tags (existing behavior)
-                        query = query.where(or_(*tag_conditions))
+                        base_query = base_query.where(or_(*tag_conditions))
             
         if form.notes:
             notes_term = f"%{form.notes.lower()}%"
-            query = query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
+            base_query = base_query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
         
         # Site-specific filters
         if form.site_name:
             site_name_term = f"%{form.site_name.lower()}%"
-            query = query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
+            base_query = base_query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
             
         if form.state:
             if isinstance(form.state, list):
                 state_values = [state.lower() for state in form.state]
-                query = query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
+                base_query = base_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
             
         if form.city:
             if isinstance(form.city, list):
                 city_values = [city.lower() for city in form.city]
-                query = query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
+                base_query = base_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
             
         if form.zip:
             if isinstance(form.zip, list):
                 zip_values = [zip_code.lower() for zip_code in form.zip]
-                query = query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
+                base_query = base_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
             
         if form.country:
             if isinstance(form.country, list):
                 country_values = [country.lower() for country in form.country]
-                query = query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
+                base_query = base_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
             
-        # Apply conditions filter using IN subquery with SiteConditions helper table
+        # Conditions filter
         if form.conditions:
-            # Use IN subquery - often more efficient than EXISTS for filtering
             conditions_subquery = select(SiteConditions.site_id).where(
                 or_(*[
                     SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
                     for condition in form.conditions
                 ])
             ).distinct()
-            query = query.where(KitsaSite.id.in_(conditions_subquery))
+            base_query = base_query.where(KitsaSite.id.in_(conditions_subquery))
             
         if form.site_id:
-            query = query.where(KitsaSite.id == form.site_id)
+            base_query = base_query.where(KitsaSite.id == form.site_id)
             
         if form.kitsa_id:
-            query = query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
+            base_query = base_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
             
         if form.profile_id:
-            query = query.where(SiteCurationMaster.profile_id == form.profile_id)
+            base_query = base_query.where(SiteCurationMaster.profile_id == form.profile_id)
             
         if form.is_verified is not None:
-            query = query.where(KitsaSite.is_verified == form.is_verified)
+            base_query = base_query.where(KitsaSite.is_verified == form.is_verified)
             
         if form.is_ehr_connected is not None:
-            query = query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
+            base_query = base_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
             
         if form.is_parent is not None:
-            query = query.where(KitsaSite.is_parent == form.is_parent)
+            base_query = base_query.where(KitsaSite.is_parent == form.is_parent)
         
-        # Apply site_tags filter (positive match only; tags_not_flag does NOT apply here)
+        # Site tags filter
         if form.site_tags:
             if isinstance(form.site_tags, list) and form.site_tags:
                 site_tag_conditions = []
@@ -377,33 +322,186 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                         func.array_to_string(KitsaSite.site_tags, '§§§').ilike(f'%{tag}%')
                     )
                 if site_tag_conditions:
-                    query = query.where(or_(*site_tag_conditions))
+                    base_query = base_query.where(or_(*site_tag_conditions))
         
-        # Apply team_member_user_ids filter using IN subquery
+        # Team member filter
         if form.team_member_user_ids:
             if isinstance(form.team_member_user_ids, list) and form.team_member_user_ids:
-                # Use IN subquery to find sites with any of these team members
                 team_sites_subquery = select(SiteCurationTeamMember.kitsa_id).where(
                     SiteCurationTeamMember.user_id.in_(form.team_member_user_ids)
                 ).distinct()
-                query = query.where(SiteCurationMaster.kitsa_id.in_(team_sites_subquery))
+                base_query = base_query.where(SiteCurationMaster.kitsa_id.in_(team_sites_subquery))
         
-        # For downloads, we don't want pagination - get ALL results
-        if form.download_results:
-            # Apply ordering but no pagination for downloads
-            query = query.order_by(SiteCurationMaster.updated_at.desc())
-        else:
-            # Get total count for pagination
-            count_query = select(func.count()).select_from(query.subquery())
+        # ============================================================
+        # OPTIMIZATION 2: Efficient COUNT query
+        # Count only from SiteCurationMaster with filters, not from aggregated subquery
+        # ============================================================
+        if not form.download_results:
+            # Build a simpler count query - just count distinct SiteCurationMaster IDs
+            count_query = select(func.count(func.distinct(SiteCurationMaster.id))).select_from(SiteCurationMaster)
+            
+            # Apply the same joins and filters for accurate count
+            count_query = count_query.outerjoin(KitsaSite, SiteCurationMaster.kitsa_id == KitsaSite.kitsa_id)
+            count_query = count_query.outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
+            
+            # Re-apply all filters (same logic as base_query)
+            if form.org_id:
+                org_sites_subquery = select(OrganizationSiteAssociation.site_id).where(
+                    OrganizationSiteAssociation.org_id == form.org_id
+                ).distinct()
+                count_query = count_query.where(KitsaSite.id.in_(org_sites_subquery))
+            
+            if form.action_type and isinstance(form.action_type, list) and form.action_type:
+                action_enums = [CurationStatus(action) for action in form.action_type]
+                count_query = count_query.where(SiteCurationMaster.action_type.in_(action_enums))
+            
+            if form.last_updated_datetime_start:
+                count_query = count_query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
+            if form.last_updated_datetime_end:
+                count_query = count_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
+            
+            if form.tags and isinstance(form.tags, list) and form.tags:
+                tag_conditions = []
+                for tag in form.tags:
+                    tag_conditions.append(
+                        func.array_to_string(SiteCurationMaster.tags, '§§§').ilike(f'%{tag}%')
+                    )
+                if tag_conditions:
+                    if form.tags_not_flag:
+                        count_query = count_query.where(~or_(*tag_conditions))
+                    else:
+                        count_query = count_query.where(or_(*tag_conditions))
+            
+            if form.notes:
+                notes_term = f"%{form.notes.lower()}%"
+                count_query = count_query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
+            
+            if form.site_name:
+                site_name_term = f"%{form.site_name.lower()}%"
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
+            
+            if form.state and isinstance(form.state, list):
+                state_values = [state.lower() for state in form.state]
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
+            
+            if form.city and isinstance(form.city, list):
+                city_values = [city.lower() for city in form.city]
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
+            
+            if form.zip and isinstance(form.zip, list):
+                zip_values = [zip_code.lower() for zip_code in form.zip]
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
+            
+            if form.country and isinstance(form.country, list):
+                country_values = [country.lower() for country in form.country]
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
+            
+            if form.conditions:
+                conditions_subquery = select(SiteConditions.site_id).where(
+                    or_(*[
+                        SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
+                        for condition in form.conditions
+                    ])
+                ).distinct()
+                count_query = count_query.where(KitsaSite.id.in_(conditions_subquery))
+            
+            if form.site_id:
+                count_query = count_query.where(KitsaSite.id == form.site_id)
+            if form.kitsa_id:
+                count_query = count_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
+            if form.profile_id:
+                count_query = count_query.where(SiteCurationMaster.profile_id == form.profile_id)
+            if form.is_verified is not None:
+                count_query = count_query.where(KitsaSite.is_verified == form.is_verified)
+            if form.is_ehr_connected is not None:
+                count_query = count_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
+            if form.is_parent is not None:
+                count_query = count_query.where(KitsaSite.is_parent == form.is_parent)
+            
+            if form.site_tags and isinstance(form.site_tags, list) and form.site_tags:
+                site_tag_conditions = []
+                for tag in form.site_tags:
+                    site_tag_conditions.append(
+                        func.array_to_string(KitsaSite.site_tags, '§§§').ilike(f'%{tag}%')
+                    )
+                if site_tag_conditions:
+                    count_query = count_query.where(or_(*site_tag_conditions))
+            
+            if form.team_member_user_ids and isinstance(form.team_member_user_ids, list) and form.team_member_user_ids:
+                team_sites_subquery = select(SiteCurationTeamMember.kitsa_id).where(
+                    SiteCurationTeamMember.user_id.in_(form.team_member_user_ids)
+                ).distinct()
+                count_query = count_query.where(SiteCurationMaster.kitsa_id.in_(team_sites_subquery))
+            
             total = await db.scalar(count_query)
             
-            # Apply pagination for JSON response
-            query = query.order_by(SiteCurationMaster.updated_at.desc())
-            query = query.offset(form.page * form.limit).limit(form.limit)
+            # Apply pagination
+            base_query = base_query.order_by(SiteCurationMaster.updated_at.desc())
+            base_query = base_query.offset(form.page * form.limit).limit(form.limit)
+        else:
+            # For downloads, get all results
+            base_query = base_query.order_by(SiteCurationMaster.updated_at.desc())
         
-        # Execute query
-        result = await db.execute(query)
+        # Execute main query
+        result = await db.execute(base_query)
         rows = result.fetchall()
+        
+        # ============================================================
+        # OPTIMIZATION 3: Fetch organizations and team members separately
+        # This is MUCH faster than using array_agg with DISTINCT on JSON cast to Text
+        # ============================================================
+        
+        # Extract kitsa_ids and site_ids from results
+        kitsa_ids = [row[0].kitsa_id for row in rows if row[0]]
+        site_ids = [row.site_id for row in rows if row.site_id]
+        
+        # Fetch organizations for all sites in one query
+        orgs_dict = {}
+        if site_ids:
+            orgs_query = (
+                select(
+                    OrganizationSiteAssociation.site_id,
+                    OrganizationSiteAssociation.org_id,
+                    Organization.name
+                )
+                .join(Organization, OrganizationSiteAssociation.org_id == Organization.id)
+                .where(OrganizationSiteAssociation.site_id.in_(site_ids))
+            )
+            orgs_result = await db.execute(orgs_query)
+            for site_id, org_id, org_name in orgs_result:
+                if site_id not in orgs_dict:
+                    orgs_dict[site_id] = []
+                orgs_dict[site_id].append({'org_id': org_id, 'org_name': org_name})
+        
+        # Fetch team members for all sites in one query
+        team_dict = {}
+        if kitsa_ids:
+            team_query = (
+                select(
+                    SiteCurationTeamMember.kitsa_id,
+                    SiteCurationTeamMember.user_id,
+                    User.name,
+                    User.email,
+                    SiteCurationTeamMember.role
+                )
+                .join(User, SiteCurationTeamMember.user_id == User.id)
+                .where(
+                    and_(
+                        SiteCurationTeamMember.kitsa_id.in_(kitsa_ids),
+                        SiteCurationTeamMember.role == 'CURATION_TEAM_MEMBER'
+                    )
+                )
+            )
+            team_result = await db.execute(team_query)
+            for kitsa_id, user_id, user_name, user_email, role in team_result:
+                if kitsa_id not in team_dict:
+                    team_dict[kitsa_id] = []
+                team_dict[kitsa_id].append({
+                    'user_id': user_id,
+                    'user_name': user_name,
+                    'user_email': user_email,
+                    'role': role
+                })
         
         # Format response data
         masters_data = []
@@ -413,15 +511,9 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             # Use the actual site name from KitsaSiteNameLocation, fallback to ctgov_name
             current_name = row.site_name if row.site_name else master.ctgov_name
             
-            # Get organization associations and team members from aggregated data
-            # Parse text strings back to dictionaries (they were cast to Text for DISTINCT)
-            organizations = row.organizations if row.organizations else []
-            if organizations:
-                organizations = [json.loads(org) if isinstance(org, str) else org for org in organizations]
-            
-            team_members = row.team_members if row.team_members else []
-            if team_members:
-                team_members = [json.loads(member) if isinstance(member, str) else member for member in team_members]
+            # Get organizations and team members from our separate queries
+            organizations = orgs_dict.get(row.site_id, [])
+            team_members = team_dict.get(master.kitsa_id, [])
             
             master_data = CurationMasterResponse(
                 # Curation Master fields
@@ -474,11 +566,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         
         # Handle different response types
         if form.download_results:
-            # Return Excel file using the utility function
             return create_sites_excel_response(masters_data, "site_curation_data")
-        
         else:
-            # Return JSON response as before
             pagination = get_pagination_dict(
                 total_count=total,
                 page=form.page,
@@ -506,130 +595,15 @@ async def handler(form: ListAllSitesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler    
     
-    # Test 1: JSON response first (to get the data)
-    print("=== Testing JSON response first ===")
+    # Test with the optimized version
+    print("=== Testing OPTIMIZED version ===")
     json_request = ListAllSitesForm(
-        # site_tags=["academics"],
-        team_member_user_ids = [1, 2],
-        tags_not_flag=True,
-        # last_updated_datetime_start="2025-09-11T12:07:27",
+        # team_member_user_ids = [1, 2],
+        # tags_not_flag=True,
         page=0,
         limit=5,
-        download_results=False  # Get JSON first
+        download_results=False
     )
     
     json_result = test_handler(handler, json_request, stage='dev')
     print(json_result)
-    
-    # # Check if we got data
-    # if json_result.status == ResponseStatus.SUCCESS and json_result.data['masters']:
-    #     masters_data = json_result.data["masters"]
-    #     print(f"Found {len(masters_data)} records")
-    #     print("Sample record keys:", list(masters_data[0].keys()))
-        
-    #     # Test 2: Show Excel data processing (same as what Excel file will contain)
-    #     print("\n=== Simulating Excel Data Processing ===")
-        
-    #     # Import the Excel utilities to use the same processing logic
-    #     from curation.list.excel_utils import _format_cell_value
-        
-    #     # Define the same headers as in excel_utils.py
-    #     headers = [
-    #         ("merge", "merge"),           
-    #         ("group", "group"),           
-    #         ("parent", "parent"),         
-    #         ("child", "child"),           
-    #         ("updated_at", "updated_at"),
-    #         ("kitsa_id", "kitsa_id"), 
-    #         ("action_type", "action_type"),
-    #         ("name", "site_name"),
-    #         ("address", "address"),
-    #         ("address2", "address2"),
-    #         ("city", "city"),
-    #         ("state", "state"),
-    #         ("zip", "zip"),
-    #         ("country", "country"),
-    #         ("is_verified", "is_verified"),
-    #         ("is_parent", "is_parent"),
-    #         ("tags", "tags"),
-    #         ("notes", "notes"),
-    #         ("site_id", "site_id"),        
-    #         ("profile_id", "profile_id"),
-    #         ("is_ehr_connected", "is_ehr_connected"),
-    #         ("latitude", "latitude"),
-    #         ("longitude", "longitude"),
-    #         ("organizations", "organizations"),
-    #         ("CTGov Name", "ctgov_name"),
-    #         ("CTGov City", "ctgov_city"),
-    #         ("CTGov State", "ctgov_state"),
-    #         ("CTGov ZIP", "ctgov_zip"),
-    #         ("CTGov Country", "ctgov_country"),
-    #     ]
-        
-    #     print("\nProcessed Excel Data (first 3 records):")
-    #     print("=" * 100)
-        
-    #     for record_idx, master in enumerate(masters_data[:3], 1):
-    #         print(f"\n--- Record {record_idx} ---")
-            
-    #         for header_name, field_key in headers:
-    #             # Handle the merge operation columns (they should be empty for user input)
-    #             if field_key in ["merge", "group", "parent", "child"]:
-    #                 value = ""  # Leave empty for user to fill in
-    #             else:
-    #                 # Get value from data
-    #                 value = master.get(field_key, "")
-                
-    #             # Format the value using the same logic as Excel (without coalescing)
-    #             formatted_value = _format_cell_value(field_key, value)
-                
-    #             # Show the value
-    #             if field_key in ["merge", "group", "parent", "child"]:
-    #                 print(f"  {header_name:20}: '{formatted_value}' ← EMPTY FOR USER INPUT")
-    #             else:
-    #                 print(f"  {header_name:20}: '{formatted_value}'")
-        
-    #     # Create Excel file
-    #     print("\n=== Creating Excel file ===")
-    #     try:
-    #         from curation.list.excel_utils import _create_excel_file
-            
-    #         # Use the actual data from JSON response
-    #         excel_data = _create_excel_file(masters_data)
-            
-    #         # Save to test file
-    #         test_file_path = "/Users/rohitbanga/Downloads/test_site_export.xlsx"
-    #         with open(test_file_path, 'wb') as f:
-    #             f.write(excel_data)
-            
-    #         print(f"Excel file created successfully: {test_file_path}")
-            
-    #         # Verify the file by reading it back
-    #         from openpyxl import load_workbook
-    #         wb = load_workbook(test_file_path)
-    #         ws = wb.active
-            
-    #         print(f"Excel file has {ws.max_row} rows and {ws.max_column} columns")
-            
-    #         # Print headers
-    #         excel_headers = []
-    #         for col in range(1, ws.max_column + 1):
-    #             header_value = ws.cell(row=1, column=col).value
-    #             excel_headers.append(header_value)
-            
-    #         print("\nExcel Headers:")
-    #         for i, header in enumerate(excel_headers, 1):
-    #             merge_indicator = " ⭐ [MERGE COLUMN]" if header in ["merge", "group", "parent", "child"] else ""
-    #             print(f"  {i:2d}. {header}{merge_indicator}")
-            
-            
-    #         print(f"\n✅ Excel generation completed successfully!")
-            
-    #     except Exception as e:
-    #         print(f"❌ Excel creation failed: {e}")
-    #         import traceback
-    #         traceback.print_exc()
-         
-            
-    # else:
-    #     print(f"JSON test failed - Status: {json_result.status}, Message: {json_result.message}")
