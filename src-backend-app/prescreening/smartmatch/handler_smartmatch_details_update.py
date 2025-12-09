@@ -7,13 +7,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import update, and_
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List, Dict, Any
-from datetime import datetime
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningEligibilitiesWeight
 from common.sqlalchemy_models.smart_match.smart_match import SmartMatch, SmartMatchDetails
-from common.sqlalchemy_models.smart_match.ie import KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IEQueryMapping
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.utils.util_general import get_criteria_weight_category
 from common.utils.utils_smart_match import calculate_smart_match_score
@@ -210,7 +209,7 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
             for rec, criteria_weight in existing_smart_match_details:
                 sm_detail_info = {
                     "criteria_id": rec.criteria_id,
-                    "criteria_weight": criteria_weight,  # Now using actual weight from database
+                    "criteria_weight": criteria_weight,
                     "match": rec.match,
                     "verified": rec.verified,
                 }
@@ -280,6 +279,12 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         IEQueryMapping.query_id,
         IEQueryMapping.query_heading,
         IEQueryMapping.query_text
+    ).join(
+        MyPreScreening,
+        MyPreScreening.id == SmartMatchDetails.trial_id
+    ).join(
+        IESource,
+        IESource.id == MyPreScreening.trial_id_ie_source
     ).outerjoin(
         PreScreeningEligibilitiesWeight,
         and_(
@@ -291,14 +296,14 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
     ).outerjoin(
         KitsaIESplit,
         and_(
-            SmartMatchDetails.trial_id == KitsaIESplit.trial_id,
+            IESource.id == KitsaIESplit.ie_source_id,
             SmartMatchDetails.criteria_type == KitsaIESplit.criteria_type,
             SmartMatchDetails.criteria_id == KitsaIESplit.criteria_id
         )
     ).outerjoin(
         IEQueryMapping,
         and_(
-            SmartMatchDetails.trial_id == IEQueryMapping.trial_id,
+            IESource.id == IEQueryMapping.ie_source_id,
             SmartMatchDetails.criteria_type == IEQueryMapping.criteria_type,
             SmartMatchDetails.criteria_id == IEQueryMapping.criteria_id
         )
@@ -405,7 +410,7 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
                     "criteria_display_id": idx[criteria_type],
                     "criteria_id": criteria_id,
                     "criteria_text": detail.criteria_text,
-                    "criteria_weight": get_criteria_weight_category(criteria_weight),  # Now using actual weight
+                    "criteria_weight": get_criteria_weight_category(criteria_weight),
                     "match": detail.match,
                     "match_reference": detail.match_reference,
                     "match_detail": detail.match_detail,
