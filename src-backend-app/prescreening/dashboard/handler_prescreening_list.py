@@ -123,6 +123,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
     for item in prescreenings:
         trial_dict = {
             "id": item.id,
+            "org_id": item.org_id,
             "pre_screening_uq_id": item.pre_screening_uq_id,
             "trial_identifier": item.trial_identifier,
             "protocol_version_name": item.protocol_version_name,
