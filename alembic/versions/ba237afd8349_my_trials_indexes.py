@@ -58,12 +58,6 @@ def upgrade() -> None:
     # protocol_trial_info table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_trial_info', 'my_trials')
     
-    # my_trials_documents table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_documents', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_documents_my_trials_id', 'my_trials_documents', ['my_trials_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_documents_document_type', 'my_trials_documents', ['document_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_documents_is_processed', 'my_trials_documents', ['is_processed'], 'my_trials')
-        
     # my_trials_team_members table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_team_members', 'my_trials')
     create_index_if_not_exists('idx_my_trials_team_members_my_trials_id', 'my_trials_team_members', ['my_trials_id'], 'my_trials')
@@ -312,31 +306,42 @@ def upgrade() -> None:
         USING hnsw (embedding vector_cosine_ops)
     """)
 
-    # kb_private_data_sources table indexes (org-specific private content)
-    create_indexes_for_unique_constraints(list_uq_idx, 'kb_private_data_sources', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_data_sources_org_id', 'kb_private_data_sources', ['org_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_data_sources_source_id_hash', 'kb_private_data_sources', ['source_id_hash'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_data_sources_file_type', 'kb_private_data_sources', ['file_type'], 'my_trials')
+    # my_trials_data_hub table indexes (org-specific private content)
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_data_hub', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_org_id', 'my_trials_data_hub', ['org_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_source_id_hash', 'my_trials_data_hub', ['source_id_hash'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_file_type', 'my_trials_data_hub', ['file_type'], 'my_trials')
     
-    # GIN index for additional_metadata JSONB in kb_private_data_sources
+    # GIN index for tags array in my_trials_data_hub
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_kb_private_data_sources_additional_metadata_gin 
-        ON my_trials.kb_private_data_sources USING GIN (additional_metadata)
+        CREATE INDEX IF NOT EXISTS idx_my_trials_data_hub_tags_gin 
+        ON my_trials.my_trials_data_hub USING GIN (tags)
+    """)
+    
+    # GIN index for additional_metadata JSONB in my_trials_data_hub
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_my_trials_data_hub_additional_metadata_gin 
+        ON my_trials.my_trials_data_hub USING GIN (additional_metadata)
     """)
 
-    # kb_private_data_sources_embeddings table indexes
-    create_indexes_for_unique_constraints(list_uq_idx, 'kb_private_data_sources_embeddings', 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_embeddings_kb_id', 'kb_private_data_sources_embeddings', ['kb_private_data_sources_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_embeddings_type', 'kb_private_data_sources_embeddings', ['embedding_type'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_embeddings_chunk_index', 'kb_private_data_sources_embeddings', ['chunk_index'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_kb_private_embeddings_token_length', 'kb_private_data_sources_embeddings', ['content_token_length'], 'my_trials')
+    # my_trials_data_hub_embeddings table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_data_hub_embeddings', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_embeddings_data_hub_id', 'my_trials_data_hub_embeddings', ['data_hub_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_embeddings_type', 'my_trials_data_hub_embeddings', ['embedding_type'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_embeddings_chunk_index', 'my_trials_data_hub_embeddings', ['chunk_index'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_embeddings_token_length', 'my_trials_data_hub_embeddings', ['content_token_length'], 'my_trials')
     
     # HNSW vector index for fast similarity search (1536 dimensions from text-embedding-3-large)
     op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_my_trials_kb_private_embeddings_hnsw
-        ON my_trials.kb_private_data_sources_embeddings
+        CREATE INDEX IF NOT EXISTS idx_my_trials_data_hub_embeddings_hnsw
+        ON my_trials.my_trials_data_hub_embeddings
         USING hnsw (embedding vector_cosine_ops)
     """)
+
+    # my_trials_data_hub_deliverables junction table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'my_trials_data_hub_deliverables', 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_deliverables_data_hub_id', 'my_trials_data_hub_deliverables', ['data_hub_id'], 'my_trials')
+    create_index_if_not_exists('idx_my_trials_data_hub_deliverables_deliverable_id', 'my_trials_data_hub_deliverables', ['deliverable_id'], 'my_trials')
 
     # knowledge_base table indexes (deliverable-level KB references - NEW structure)
     create_indexes_for_unique_constraints(list_uq_idx, 'knowledge_base', 'my_trials')
@@ -345,7 +350,6 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_my_trials_knowledge_base_scope', 'knowledge_base', ['scope'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_kb_research_agent_id', 'knowledge_base', ['kb_research_agent_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_ctgov_content_id', 'knowledge_base', ['ctgov_content_id'], 'my_trials')
-    create_index_if_not_exists('idx_my_trials_knowledge_base_kb_private_id', 'knowledge_base', ['kb_private_data_sources_id'], 'my_trials')
     create_index_if_not_exists('idx_my_trials_knowledge_base_is_active', 'knowledge_base', ['is_active'], 'my_trials')
     
     # GIN index for tags array in knowledge_base
