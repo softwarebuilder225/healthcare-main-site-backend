@@ -71,7 +71,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
             MyPreScreening.org_id == form.org_id,
             MyPreScreening.id == form.prescreening_id
         )
-    
+
     result = await db.execute(query)
     prescreening = result.scalar_one_or_none()
     
