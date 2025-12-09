@@ -3,6 +3,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
+from common.cache.route_cache import with_cache_invalidation
 
 
 # Create router with prefix and tag
@@ -330,12 +331,13 @@ async def reject_curation_operations(
 #=========================
 
 @curation_router.post("/update/badges", summary="Update Site Is Verified / Is EHR Connected Badge")
+@with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified"], invalidation_keys=["profile_id"])
 async def update_site_verified_ehr_status(
     form_data: SiteIsVerifiedAndEHRConnectedRequest,
     db: DBSession
 ):
     """
-    Update the verification and EHR connection badge for multiple sites.
+    Update the verification and EHR connection badge for a site.
     """
     return await handler_curation_update_badges(form_data, db)
 

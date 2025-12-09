@@ -12,14 +12,14 @@ logger = logging.getLogger(__name__)
 
 class SiteIsVerifiedAndEHRConnectedRequest(BaseModel):
     """Request model for updating site verification and EHR connection status"""
-    site_id: int = Field(..., description="The site ID to update", gt=0)
+    profile_id: str = Field(..., description="The profile ID of the site to update")
     is_verified: Optional[bool] = Field(None, description="The verification status to set")
     is_ehr_connected: Optional[bool] = Field(None, description="The EHR connection status to set")
     
     model_config = {
         "json_schema_extra": {
             "example": {
-                "site_id": 1,
+                "profile_id": "mayo-clinic-rochester-mn",
                 "is_verified": True,
                 "is_ehr_connected": True
             }
@@ -29,7 +29,7 @@ class SiteIsVerifiedAndEHRConnectedRequest(BaseModel):
 
 class BadgeUpdateResponse(BaseModel):
     """Response model for badge updates"""
-    site_id: int = Field(..., description="Site ID that was updated")
+    profile_id: str = Field(..., description="Profile ID of the site that was updated")
     is_verified: Optional[bool] = Field(None, description="Current verification status")
     is_ehr_connected: Optional[bool] = Field(None, description="Current EHR connection status")
     updated_fields: list[str] = Field(default_factory=list, description="List of fields that were updated")
@@ -61,7 +61,7 @@ async def handler(request: SiteIsVerifiedAndEHRConnectedRequest, db: DBSession) 
         # Perform the update
         result = await db.execute(
             update(KitsaSite)
-            .where(KitsaSite.id == request.site_id)
+            .where(KitsaSite.profile_id == request.profile_id)
             .values(**update_data)
         )
         
@@ -69,7 +69,7 @@ async def handler(request: SiteIsVerifiedAndEHRConnectedRequest, db: DBSession) 
         if result.rowcount == 0:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site with ID {request.site_id} not found",
+                message=f"Site with profile_id {request.profile_id} not found",
                 data=None
             )
         
@@ -80,7 +80,7 @@ async def handler(request: SiteIsVerifiedAndEHRConnectedRequest, db: DBSession) 
             status=ResponseStatus.SUCCESS,
             message=message,
             data=BadgeUpdateResponse(
-                site_id=request.site_id,
+                profile_id=request.profile_id,
                 is_verified=request.is_verified,
                 is_ehr_connected=request.is_ehr_connected,
                 updated_fields=updated_fields
@@ -89,7 +89,7 @@ async def handler(request: SiteIsVerifiedAndEHRConnectedRequest, db: DBSession) 
         
     except Exception as e:
         await db.rollback()
-        logger.error(f"Error updating site {request.site_id}: {str(e)}")
+        logger.error(f"Error updating site {request.profile_id}: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message=f"Failed to update site: {str(e)}",
@@ -101,7 +101,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = SiteIsVerifiedAndEHRConnectedRequest(
-        site_id=4,
+        profile_id="mayo-clinic-rochester-mn",
         is_verified=True,
         is_ehr_connected=True
     )
