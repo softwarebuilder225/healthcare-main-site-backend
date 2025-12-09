@@ -4,11 +4,10 @@ from sqlalchemy                             import desc, select
 from pydantic                               import BaseModel, Field
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.utils.util_general              import get_criteria_weight_category
+from common.utils.prescreen.smart_match     import get_criteria_weight_category
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
 
 from common.sqlalchemy_models.smart_match.ie            import IESource, KitsaIESplit
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 
 
 logger = logging.getLogger(__name__)

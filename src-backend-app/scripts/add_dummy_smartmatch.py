@@ -409,8 +409,8 @@ async def async_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
             session=db_session,
             org_id=1,
             num_volunteers=10,
-            sm_file='/home/ming/workspace/kitsa-main-site-backend/.storage/demo_smart_match.xlsx',
-            smd_file='/home/ming/workspace/kitsa-main-site-backend/.storage/demo_smart_match_detail.xlsx'
+            sm_file='../../../.storage/demo_smart_match.xlsx',
+            smd_file='../../../.storage/demo_smart_match_detail.xlsx'
         )
         print(stats)
 

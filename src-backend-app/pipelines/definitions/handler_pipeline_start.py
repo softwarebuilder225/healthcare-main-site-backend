@@ -21,7 +21,7 @@ from common.sqlalchemy_models.operations.pipelines import (
 )
 from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
-from common.utils.utils_ecs import ECSFargateHelper, FargateTaskRequest
+from common.utils.aws.ecs import ECSFargateHelper, FargateTaskRequest
 
 from common.models.pipeline_models import ParameterValueForm, ResourceConfig
 
