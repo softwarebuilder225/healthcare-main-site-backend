@@ -6,6 +6,7 @@ from pydantic           import BaseModel, EmailStr
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import CurrentUserContext, extract_session_info_from_request
+from common.security            import with_rate_limit
 
 
 # Import handlers
@@ -32,11 +33,13 @@ logger = logging.getLogger(__name__)
 auth_router = APIRouter()
 
 # Pre-registration
+@with_rate_limit(requests=3, window=3600)  # 3 registrations per hour to prevent spam
 @auth_router.post("/pre-register", status_code=status.HTTP_201_CREATED)
 async def pre_register(user_data: PreRegisterRequest, db: DBSession):
     return await pre_register_handler(user_data, db)
 
 # Login
+@with_rate_limit(requests=5, window=300)  # 5 login attempts per 5 minutes to prevent brute force
 @auth_router.post("/login")
 async def login(request: Request,
                 login_data: LoginRequest,
@@ -50,6 +53,7 @@ async def login(request: Request,
     return await login_handler(login_data, db)
 
 # Email verification
+@with_rate_limit(requests=10, window=300)  # 10 verification attempts per 5 minutes
 @auth_router.post("/verify-email")
 async def verify_email(
     request: Request,
@@ -64,12 +68,14 @@ async def verify_email(
     return await verify_email_handler(verification_data, db)
 
 # Logout
+@with_rate_limit(requests=20, window=60)  # 20 logouts per minute
 @auth_router.post("/logout")
 async def logout(request: Request, logout_data: LogoutRequest, db: DBSession, kitsa_access_token: Optional[str] = Cookie(None),):
     logout_data.access_token = kitsa_access_token
     return await logout_handler(request, logout_data, db)
 
 # Refresh access token
+@with_rate_limit(requests=30, window=60)  # 30 refresh requests per minute
 @auth_router.post("/refresh")
 async def refresh_token(
     request: Request,
@@ -81,12 +87,14 @@ async def refresh_token(
 
 
 # Get current user - UPDATED VERSION using context-based dependency
+@with_rate_limit(requests=60, window=60)  # 60 requests per minute for user info
 @auth_router.get("/me")
 async def get_me(user_context: CurrentUserContext, db: DBSession):
     user_id = user_context["user_id"]
     return await me_handler(user_id, db)
 
 # OAuth authorization initialization - Called when the user clicks the Google/FB sign in; it creates the state token and returns the authorization URL
+@with_rate_limit(requests=10, window=60)  # 10 OAuth initializations per minute
 @auth_router.get("/oauth/{provider}")
 async def oauth_authorize(
     db: DBSession,
@@ -99,6 +107,7 @@ async def oauth_authorize(
 
 # OAuth callback Process - After the user has signed in with Google/FB, this endpoint is called to process the callback and handle login/signup
 # The frontend als passes the (authorization) code and state token returned from Google/FB in this callback
+@with_rate_limit(requests=10, window=60)  # 10 OAuth callbacks per minute
 @auth_router.get("/oauth/{provider}/callback")
 async def oauth_callback(
     request: Request,
@@ -123,6 +132,7 @@ async def oauth_callback(
     return await oauth_callback_handler(callback_request, db)
 
 # OAuth account linking - probably not used in the frontend yet
+@with_rate_limit(requests=10, window=300)  # 10 account link attempts per 5 minutes
 @auth_router.post("/oauth/link_account", status_code=status.HTTP_201_CREATED)
 async def link_oauth_account(
     request: Request,
@@ -137,6 +147,7 @@ async def link_oauth_account(
     return await oauth_link_account_handler(account_data, db)
 
 # Change Password
+@with_rate_limit(requests=5, window=300)  # 5 password changes per 5 minutes
 @auth_router.post("/change-password")
 async def change_password(
     request: Request,
@@ -157,6 +168,7 @@ async def change_password(
     return await change_password_handler(password_data, db)
 
 # Set Password
+@with_rate_limit(requests=5, window=300)  # 5 password set attempts per 5 minutes
 @auth_router.post("/set-password")
 async def set_password(
     password_data: SetPasswordRequest, 
@@ -170,6 +182,7 @@ async def set_password(
     return await set_password_handler(password_data, db)
 
 # Forgot Password - Request a password reset token
+@with_rate_limit(requests=3, window=3600)  # 3 reset requests per hour to prevent abuse
 @auth_router.post("/forgot-password")
 async def forgot_password(
     forgot_data: ForgotPasswordRequest,
@@ -179,6 +192,7 @@ async def forgot_password(
     return await forgot_password_handler(forgot_data, db)
 
 # Reset Password - Use token to reset password
+@with_rate_limit(requests=3, window=3600)  # 3 password resets per hour
 @auth_router.post("/reset-password")
 async def reset_password(
     reset_data: ResetPasswordRequest,
@@ -188,6 +202,7 @@ async def reset_password(
     return await reset_password_handler(reset_data, db)
 
 # Unified Auth Check and Refresh - Single endpoint to handle all auth checking
+@with_rate_limit(requests=60, window=60)  # 60 auth checks per minute
 @auth_router.get("/auth-status")
 async def check_auth_and_refresh(
     request: Request,

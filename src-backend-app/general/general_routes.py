@@ -4,6 +4,7 @@ from typing import Annotated, Dict, Any, Optional, List
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import OptionalUserContext
+from common.security            import with_rate_limit
 
 from general.contact_us.handler_general_contact_us import handler as handler_general_contact_us, ContactUsForm
 from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
@@ -22,6 +23,7 @@ class APIEvent(BaseModel):
     body: Dict[str, Any]
 
 # Contact US Route
+@with_rate_limit(requests=5, window=300)  # 5 contact form submissions per 5 minutes to prevent spam
 @general_router.post("/contact_us", summary="Contact Us form for the website")
 async def contact_us(request: ContactUsForm):
     """
@@ -37,6 +39,7 @@ async def contact_us(request: ContactUsForm):
     return await handler_general_contact_us(request)
 
 # Filter Values Route
+@with_rate_limit(requests=60, window=60)  # 30 requests per minute for filter data
 @general_router.get("/filter_values", summary="Get filter values for various modules")
 async def get_filter_values(
     user_context: OptionalUserContext,  # Optional authentication

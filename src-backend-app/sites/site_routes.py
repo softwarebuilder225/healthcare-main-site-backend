@@ -4,6 +4,7 @@ from fastapi import APIRouter, Path, Query, Depends
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import OptionalUserContext
 from common.cache.route_cache import with_cache, with_cache_invalidation
+from common.security import with_rate_limit, no_rate_limit
 
 
 # Import handlers
@@ -25,6 +26,7 @@ sites_router = APIRouter()
 
 
 # Site List Tile Route - GET with path parameters
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute for map tiles
 @sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
 async def get_site_list_mvt(
     user_context: OptionalUserContext,
@@ -96,6 +98,7 @@ async def get_site_list_mvt(
     return await handler_map_site_list(form, db)
 
 # New GeoJSON Route
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute for map data
 @sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
 async def get_site_list_geojson(
     user_context: OptionalUserContext,
@@ -167,6 +170,7 @@ async def get_site_list_geojson(
     return await handler_map_site_list(form, db)
 
 
+@with_rate_limit(requests=10, window=60)  # 10 requests per minute (20 for authenticated)
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
 async def get_site_list_table(
     user_context            : OptionalUserContext,
@@ -261,6 +265,7 @@ async def get_site_list_table(
 
 
 # Featured Sites Route
+@with_rate_limit(requests=15, window=60)  # 15 requests per minute (30 for authenticated)
 @sites_router.get("/featured_sites", summary="Get Featured Sites")
 async def get_featured_sites(
     user_context    : OptionalUserContext,
@@ -301,8 +306,9 @@ async def get_featured_sites(
 
 
 # Site Detail Info Route
-@sites_router.get("/detail/info", summary="Get Detailed Site Information")
 @with_cache(key="site_detail/info", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute (40 for authenticated)
+@sites_router.get("/detail/info", summary="Get Detailed Site Information")
 async def site_detail_info(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
@@ -316,8 +322,9 @@ async def site_detail_info(
     request = SiteDetailRequest(profile_id=profile_id)
     return await handler_site_detail(request, db)
 
-@sites_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Site")
 @with_cache(key="site_detail/team_members", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@sites_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Site")
 async def site_detail_team_members(
     db: DBSession,
     profile_id: str,
@@ -335,8 +342,9 @@ async def site_detail_team_members(
     return await handler_site_detail_team_members(request, db)
 
 # Site Q&A Data Route
-@sites_router.get("/detail/qa", summary="Get Site Question/Answer Data")
 @with_cache(key="site_detail/qa", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@sites_router.get("/detail/qa", summary="Get Site Question/Answer Data")
 async def site_detail_qa(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve Q&A data for")
@@ -372,8 +380,9 @@ async def site_detail_qa(
 
 
 # Site Photo Management Routes
-@sites_router.post("/photos/upload", summary="Upload Site Photos")
 @with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 uploads per minute
+@sites_router.post("/photos/upload", summary="Upload Site Photos")
 async def upload_site_photos(
     db: DBSession,
     photo_data: SitePhotoUploadForm = Depends(parse_site_photo_upload_form)
@@ -398,8 +407,9 @@ async def upload_site_photos(
     return await handler_upload_site_photo(photo_data, db)
 
 
-@sites_router.get("/photos", summary="List Site Photos")
 @with_cache(key="site_detail/photos", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@sites_router.get("/photos", summary="List Site Photos")
 async def list_site_photos(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to list photos for")
@@ -415,8 +425,9 @@ async def list_site_photos(
     return await handler_list_site_photos(request, db)
 
 
-@sites_router.delete("/photos/{photo_id}", summary="Delete Site Photo")
 @with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 deletions per minute
+@sites_router.delete("/photos/{photo_id}", summary="Delete Site Photo")
 async def delete_site_photo(
     db: DBSession,
     photo_id: int = Path(..., description="Photo ID to delete"),
@@ -434,8 +445,9 @@ async def delete_site_photo(
     return await handler_delete_site_photo(request, db)
 
 
-@sites_router.delete("/photos", summary="Delete All Site Photos")
 @with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 deletions per minute
+@sites_router.delete("/photos", summary="Delete All Site Photos")
 async def delete_all_site_photos(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to delete all photos for")
@@ -452,8 +464,9 @@ async def delete_all_site_photos(
 
 
 # Site Detail Trials Route
-@sites_router.get("/detail/trials", summary="Get Detailed Site Trials Information")
 @with_cache(key="site_detail/trials", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@sites_router.get("/detail/trials", summary="Get Detailed Site Trials Information")
 async def site_detail_trials(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve trials for"),
@@ -494,8 +507,9 @@ async def site_detail_trials(
     return await handler_site_detail_trials(request, db)
 
 
-@sites_router.get("/simplified_detail", summary="Get Simplified Site Information")
 @with_cache(key="site_detail/simplified", invalidation_keys=["profile_id"])
+@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@sites_router.get("/simplified_detail", summary="Get Simplified Site Information")
 async def site_simplified_detail(
     db: DBSession,
     profile_id: str = Query(..., description="Profile ID of the Site to retrieve details for")
@@ -510,6 +524,7 @@ async def site_simplified_detail(
 
 
 # New Site Profile ID Route
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @sites_router.get("/profile_id", summary="Get Site Profile ID from Site ID")
 async def get_site_profile_id(
     db: DBSession,

@@ -29,7 +29,14 @@ from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
 from common.utils.config_settings       import get_settings
 from common.auth.config                 import get_auto_refresh_config, is_auto_refresh_enabled
-from common.security                    import SecurityHeadersMiddleware, SecurityHeadersConfig, get_security_headers_for_cors
+from common.security                    import (
+    SecurityHeadersMiddleware, 
+    SecurityHeadersConfig, 
+    get_security_headers_for_cors,
+    RateLimitMiddleware,
+    BotDetectionMiddleware,
+    AuthContextMiddleware
+)
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -103,6 +110,31 @@ app.add_middleware(
     GZipMiddleware,
     minimum_size=1000  # Only compress responses that are bigger than this (in bytes)
 )
+
+# CRITICAL: Add Auth Context Middleware FIRST
+# This extracts JWT authentication and sets request.state.user_context
+# so downstream middleware (rate limiting, bot detection) can identify authenticated users
+app.add_middleware(AuthContextMiddleware)
+logger.info("Authentication context middleware enabled")
+
+# Add Bot Detection Middleware - should be early to block bots before processing
+# Strict mode can be enabled in production for more aggressive blocking
+bot_strict_mode = settings.STAGE in ["dev", "prd", "stg"]
+app.add_middleware(
+    BotDetectionMiddleware,
+    redis_available_checker=lambda: getattr(app.state, 'redis_available', False),
+    strict_mode=bot_strict_mode
+)
+logger.info(f"Bot detection middleware enabled (strict_mode={bot_strict_mode})")
+
+# Add Rate Limiting Middleware - protects against scraping and abuse
+# Set the app instance so middleware can access routes
+RateLimitMiddleware.set_app(app)
+app.add_middleware(
+    RateLimitMiddleware,
+    redis_available_checker=lambda: getattr(app.state, 'redis_available', False)
+)
+logger.info("Rate limiting middleware enabled with authenticated user detection")
 
 # Add Security Headers middleware for comprehensive security protection
 # Get environment-specific configuration
@@ -182,8 +214,11 @@ app.add_middleware(
         "Set-Cookie",
         "X-Token-Refreshed",     # Allow frontend to detect token refresh
         "X-Token-Expires-In",    # Token expiration info
-        "X-RateLimit-Remaining", # Rate limiting info (if implemented)
+        # Rate limiting headers (now exposed)
+        "X-RateLimit-Limit",     # Rate limit maximum
+        "X-RateLimit-Remaining", # Rate limiting info
         "X-RateLimit-Reset",     # Rate limiting reset time
+        "Retry-After",           # Retry after (for 429 responses)
         # Custom context headers for debugging/monitoring
         "X-Org-Context",
         "X-User-Context",
