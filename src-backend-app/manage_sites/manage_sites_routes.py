@@ -4,6 +4,7 @@ from typing import Optional, Annotated, List
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import CurrentUserContext
 from common.cache.route_cache   import with_cache_invalidation
+from common.security            import with_rate_limit
 
 from manage_sites.list.handler_manage_sites_list                                import handler as handler_manage_sites_list, GetOrgSitesForm
 from manage_sites.update_trials.handler_manage_sites_update_trials_add          import handler as handler_trial_addition,AddSiteTrialForm
@@ -25,6 +26,7 @@ from manage_sites.update_google_maps.sync.handler_update_site_data_google_maps  
 manage_sites_router = APIRouter()
 
 
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute for authenticated management
 @manage_sites_router.get("/list", summary="Get Sites managed by the active organization")
 async def get_managed_sites(
     user_context        : CurrentUserContext,
@@ -99,8 +101,9 @@ async def get_managed_sites(
     return await handler_manage_sites_list(filters, db)
 
 
-@manage_sites_router.post("/trials/add", summary="Add a trial to a site")
 @with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=120, window=60)  # 120 trial additions per minute
+@manage_sites_router.post("/trials/add", summary="Add a trial to a site")
 async def add_site_trial(
     form: AddSiteTrialForm,
     db: DBSession
@@ -123,8 +126,9 @@ async def add_site_trial(
     """
     return await handler_trial_addition(form, db)
 
-@manage_sites_router.post("/trials/delete", summary="Delete a trial from a site")
 @with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=120, window=60)  # 120 trial deletions per minute
+@manage_sites_router.post("/trials/delete", summary="Delete a trial from a site")
 async def delete_site_trial(
     form: DeleteSiteTrialForm,
     db: DBSession
@@ -146,6 +150,7 @@ async def delete_site_trial(
     """
     return await handler_trial_deletion(form, db)
 
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @manage_sites_router.get("/trials/list", summary="List trials from a site")
 async def list_trials_from_site(
     db: DBSession,
@@ -183,8 +188,9 @@ async def list_trials_from_site(
     return await handler_list_trials(form, db)
 
 
-@manage_sites_router.put("/profile/{profile_id}", summary="Update site profile_id")
 @with_cache_invalidation(keys=["site_detail/*"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 profile updates per minute
+@manage_sites_router.put("/profile/{profile_id}", summary="Update site profile_id")
 async def update_site_profile(
     profile_id: str,
     profile_data: UpdateSiteProfileForm,
@@ -225,8 +231,9 @@ async def update_site_profile(
     return await handler_update_site_profile_id(profile_data, db)
 
 
-@manage_sites_router.put("/contact/{profile_id}", summary="Update site contact information")
 @with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 contact updates per minute
+@manage_sites_router.put("/contact/{profile_id}", summary="Update site contact information")
 async def update_site_contact(
     profile_id: str,
     contact_data: UpdateSiteContactForm,
@@ -270,6 +277,7 @@ async def update_site_contact(
     return await handler_update_site_contact(contact_data, db)
 
 
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @manage_sites_router.get("/qa/definitions", summary="Get question definitions for site Q&A form")
 async def get_qa_definitions(
     user_context: CurrentUserContext,
@@ -294,8 +302,9 @@ async def get_qa_definitions(
     return await handler_get_qa_definitions(request, db)
 
 
-@manage_sites_router.put("/qa/{profile_id}", summary="Update site Q&A information")
 @with_cache_invalidation(keys=["site_detail/qa", "site_detail/info"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
+@manage_sites_router.put("/qa/{profile_id}", summary="Update site Q&A information")
 async def update_site_qa(
     profile_id: str,
     qa_data: UpdateSiteQAForm,
@@ -358,8 +367,9 @@ async def update_site_qa(
     
     return await handler_update_site_qa(qa_data, db)
 
-@manage_sites_router.post("/team-members/create", summary="Create a new site team member")
 @with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 member creations per minute
+@manage_sites_router.post("/team-members/create", summary="Create a new site team member")
 async def create_site_team_member(
     form: CreateSiteMemberForm,
     user_context: CurrentUserContext,
@@ -416,8 +426,9 @@ async def create_site_team_member(
 
     return await handler_create_site_team_member(form, db)
 
-@manage_sites_router.put("/team-members/{member_id}", summary="Update an existing site team member")
 @with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 member updates per minute
+@manage_sites_router.put("/team-members/{member_id}", summary="Update an existing site team member")
 async def update_site_team_member(
     member_id: int,
     update_data: UpdateSiteMemberForm,
@@ -476,8 +487,9 @@ async def update_site_team_member(
 
     return await handler_update_site_team_member(update_data, db)
 
-@manage_sites_router.delete("/team-members/{member_id}", summary="Delete a site team member")
 @with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=50, window=60)  # 50 member deletions per minute
+@manage_sites_router.delete("/team-members/{member_id}", summary="Delete a site team member")
 async def delete_site_team_member(
     member_id: int,
     user_context: CurrentUserContext,
@@ -527,6 +539,7 @@ async def delete_site_team_member(
     return await handler_delete_site_team_member(form, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 Google Maps requests per minute
 @manage_sites_router.post("/google-maps/get-location-data", summary="Get location data from Google Maps", response_model=GoogleMapsDataResponse)
 async def get_location_data_google_maps(
     form: GetLocationDataGoogleMapsForm,
@@ -548,8 +561,9 @@ async def get_location_data_google_maps(
     return await handler_get_location_data_google_maps(form, db)
 
 
-@manage_sites_router.post("/google-maps/sync-site-data", summary="Sync site data with Google Maps information")
 @with_cache_invalidation(keys=["site_detail/*"], invalidation_keys=["profile_id"])
+@with_rate_limit(requests=30, window=60)  # 30 sync requests per minute
+@manage_sites_router.post("/google-maps/sync-site-data", summary="Sync site data with Google Maps information")
 async def sync_site_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,

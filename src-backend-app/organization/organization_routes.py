@@ -3,6 +3,7 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import OrgAdminContext, OrgMemberContext, OrgViewerContext, CurrentUserContext, OptionalUserContext
+from common.security import with_rate_limit
 
 # Import GET handlers
 from organization.get.handler_get_org import handler as get_org_handler
@@ -28,6 +29,7 @@ org_router = APIRouter()
 # -----------------------------------------
 # Organization Information
 # -----------------------------------------
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute for org members
 @org_router.get("/get_org_info/{org_id}")
 async def get_organization_info(
     user_context: OrgMemberContext,  # Requires org membership
@@ -50,6 +52,7 @@ async def get_organization_info(
 # -----------------------------------------
 # Organization Detail Routes
 # -----------------------------------------
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/info", summary="Get Detailed Organization Information")
 async def org_detail_info(
     user_context: OptionalUserContext,
@@ -66,6 +69,7 @@ async def org_detail_info(
     return await handler_org_detail(request, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/simplified", summary="Get Simplified Organization Information")
 async def org_simplified_detail(
     user_context: OptionalUserContext,
@@ -81,6 +85,7 @@ async def org_simplified_detail(
     return await handler_org_simplified_detail(request, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/team_members", summary="Get Team members of the Organization")
 async def org_detail_team_members(
     db: DBSession,
@@ -99,6 +104,7 @@ async def org_detail_team_members(
     return await handler_org_detail_team_members(request, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/qa", summary="Get Organization Question/Answer Data")
 async def org_detail_qa(
     user_context: OptionalUserContext,
@@ -131,6 +137,7 @@ async def org_detail_qa(
     return await handler_org_detail_qa(request, db)
 
 
+@with_rate_limit(requests=60, window=60)  # 60 requests per minute
 @org_router.get("/profile_id/{org_id}", summary="Get Organization Profile ID")
 async def get_org_profile_id(
     user_context: CurrentUserContext,
@@ -146,6 +153,7 @@ async def get_org_profile_id(
     return await handler_org_profile_id(request, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/photos", summary="List organization photos")
 async def list_organization_photos(
     user_context: OptionalUserContext,
@@ -165,6 +173,7 @@ async def list_organization_photos(
     return await handler_list_org_photos(list_request, db)
 
 
+@with_rate_limit(requests=30, window=60)  # 30 requests per minute
 @org_router.get("/detail/{profile_id}/sites", summary="Get Paginated List of Organization Sites")
 async def org_sites_list(
     db: DBSession,
@@ -209,6 +218,7 @@ async def org_sites_list(
 # -----------------------------------------
 # Organization User Management
 # -----------------------------------------
+@with_rate_limit(requests=20, window=60)  # 20 user additions per minute
 @org_router.post("/add_user")
 async def add_user_to_org(
     user_context: OrgAdminContext,  # Requires org admin permissions
@@ -229,6 +239,7 @@ async def add_user_to_org(
     user_data.user_id = user_id
     return await add_user_handler(user_data, db)
 
+@with_rate_limit(requests=20, window=60)  # 20 role updates per minute
 @org_router.put("/update_user_role/{target_user_id}")
 async def update_user_role(
     user_context: OrgAdminContext,  # Requires org admin permissions
@@ -251,6 +262,7 @@ async def update_user_role(
     role_data.target_user_id    = target_user_id
     return await update_role_handler(role_data, db)
 
+@with_rate_limit(requests=20, window=60)  # 20 user removals per minute
 @org_router.delete("/remove_user/{target_user_id}")
 async def remove_user_from_org(
     user_context: OrgAdminContext,  # Requires org admin permissions
@@ -274,6 +286,7 @@ async def remove_user_from_org(
     )
     return await remove_user_handler(removal_data, db)
 
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @org_router.get("/get_org_users")
 async def get_organization_users(
     user_context: OrgViewerContext,  # Requires org membership to view users

@@ -4,6 +4,7 @@ from typing import Dict, Any, List, Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
+from common.security import with_rate_limit
 
 from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
 from prescreening.dashboard.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 prescreening_router = APIRouter()
 
 
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute for authenticated users
 @prescreening_router.get('/list', summary='List and filter prescreenings with pagination')
 async def list_prescreenings(
     db: DBSession,
@@ -109,6 +111,7 @@ async def list_prescreenings(
     return await list_prescreening_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/details', summary='Get complete prescreening details')
 async def get_prescreening_details(
     db: DBSession,
@@ -184,6 +187,7 @@ async def get_prescreening_details(
     return await get_prescreening_details_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 updates per minute
 @prescreening_router.patch('/{prescreening_id}/update', summary='Update prescreening status, notes, or tags')
 async def update_prescreening(
     db: DBSession,
@@ -236,6 +240,7 @@ async def update_prescreening(
     return await update_prescreening_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 deletion requests per minute
 @prescreening_router.post('/delete', summary='Delete or archive multiple prescreenings')
 async def delete_prescreenings(
     db: DBSession,
@@ -298,6 +303,7 @@ async def delete_prescreenings(
     return await delete_prescreening_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 smartmatch requests per minute
 @prescreening_router.post('/{prescreening_id}/smartmatch/request', summary='Request smart match for a prescreening')
 async def request_smartmatch(
     db: DBSession,
@@ -335,6 +341,7 @@ async def request_smartmatch(
     return await request_smartmatch(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/smartmatch/list', summary='Get matched volunteers for a prescreening')
 async def get_prescreening_volunteers(
     db: DBSession,
@@ -484,6 +491,7 @@ async def get_prescreening_volunteers(
     return await get_prescreening_volunteers_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 updates per minute
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/update', summary='Update volunteer trial details (notes and tags)')
 async def update_volunteer_trial_details(
     db: DBSession,
@@ -541,6 +549,7 @@ async def update_volunteer_trial_details(
     return await update_volunteer_trial_details_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 stage updates per minute
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/stage/update', summary='Update smart match stage for a volunteer')
 async def update_smartmatch_stage(
     db: DBSession,
@@ -693,6 +702,7 @@ async def update_criteria_ie(
     return await criteria_ie_update_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/queries/list', summary='List Local queries for prescreening')
 async def get_criteria_local_queries_list(
     db: DBSession,
