@@ -55,7 +55,8 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
             else:
                 query = select(MyPreScreening).where(
                     MyPreScreening.org_id == form.org_id,
-                    MyPreScreening.id == prescreening_id
+                    MyPreScreening.id == prescreening_id,
+                    MyPreScreening.status != PreScreeningStatus.ARCHIVED.value,
                 )
 
             result = await db.execute(query)

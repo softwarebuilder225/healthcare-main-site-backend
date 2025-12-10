@@ -7,9 +7,10 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match import (
+from common.sqlalchemy_models.smart_match.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
+    PreScreeningStatus,
 )
 
 # Set up logging
@@ -68,7 +69,10 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
     )
 
     if not form.is_admin:
-        query = query.where(MyPreScreening.org_id == form.org_id)
+        query = query.where(
+            MyPreScreening.org_id == form.org_id,
+            MyPreScreening.status != PreScreeningStatus.ARCHIVED.value
+        )
 
     # Execute query
     result = await db.execute(query)
