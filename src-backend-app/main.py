@@ -13,12 +13,10 @@ from general.general_routes             import general_router
 from organization.organization_routes   import org_router
 from curation.curation_routes           import curation_router
 from trial_finder.trial_finder_routes   import trial_finder_router
-from pipelines.pipeline_routes          import pipelines_router
 from layers.layer_routes                import layer_router
-from manage.manage_routes               import manage_router
+from kitsa_admin.kitsa_admin_routes     import kitsa_admin_router
 from manage_sites.manage_sites_routes   import manage_sites_router
 from manage_orgs.manage_org_routes      import manage_org_router
-from manage_ie.manage_ie_routes         import manage_ie_router
 from media.authenticated_media_routes   import authenticated_media_router
 from volunteers.volunteer_routes        import volunteers_router
 from prescreening.prescreening_routes   import prescreening_router
@@ -244,12 +242,10 @@ app.include_router(general_router               , prefix="/general"         , ta
 app.include_router(org_router                   , prefix="/organization"    , tags=["organization"])
 app.include_router(curation_router              , prefix="/curation"        , tags=["curation"])
 app.include_router(trial_finder_router          , prefix="/trial_finder"    , tags=["trial_finder"])
-app.include_router(pipelines_router             , prefix="/pipelines"       , tags=["pipeline", "stage"])
 app.include_router(layer_router                 , prefix="/layers"          , tags=["layers"])
-app.include_router(manage_router                , prefix="/manage"          , tags=["manage"])
+app.include_router(kitsa_admin_router           , prefix="/manage"          , tags=["manage", "kitsa_admin"])
 app.include_router(manage_sites_router          , prefix="/manage-sites"    , tags=["manage", "site"])
 app.include_router(manage_org_router            , prefix="/manage-orgs"     , tags=["manage", "organization"])
-app.include_router(manage_ie_router             , prefix="/manage/ie"       , tags=["manage", "eligibility", "criteria"])
 app.include_router(authenticated_media_router   , prefix="/media"           , tags=["authenticated-media"])
 app.include_router(volunteers_router            , prefix="/volunteers"      , tags=["volunteer", "patient"])
 app.include_router(prescreening_router          , prefix="/prescreening"    , tags=["prescreening"])

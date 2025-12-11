@@ -20,8 +20,8 @@ from prescreening.smartmatch.handler_smartmatch_stage_status_update import handl
 from prescreening.criteria.handler_list_criteria            import handler as criteria_ie_list_handler, ListCriteriaForm
 from prescreening.criteria.handler_update_criteria          import handler as criteria_ie_update_handler, CriteriaUpdateForm
 
-from manage_ie.queries.local.dashboard.handler_ie_queries_local_dashboard   import handler as get_local_queries_handler, IEInterimLocalCodeRequestForm
-from manage_ie.queries.local.save.handler_ie_queries_local_save             import handler as save_local_queries_handler, SaveLocalQueryUpdateForm
+from kitsa_admin.ie.queries.local.dashboard.handler_ie_queries_local_dashboard   import handler as get_local_queries_handler, IEInterimLocalCodeRequestForm
+from kitsa_admin.ie.queries.local.save.handler_ie_queries_local_save             import handler as save_local_queries_handler, SaveLocalQueryUpdateForm
 
 
 logger = logging.getLogger(__name__)

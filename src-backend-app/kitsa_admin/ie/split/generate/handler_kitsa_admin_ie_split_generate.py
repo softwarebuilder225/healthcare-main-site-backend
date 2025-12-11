@@ -14,8 +14,8 @@ from common.utils.util_user_permissions                import check_kitsa_admin_
 from common.utils.util_general                         import get_ssm_parameter_value
 from common.utils.prescreen.smart_match                import get_criteria_weight_mapping, get_criteria_weight_category
 
-from manage_ie.utils.utils_websocket                   import websocket_manager, Message
-from manage_ie.split.generate.split_source_criteria    import split_source_criteria
+from kitsa_admin.ie.utils.utils_websocket                   import websocket_manager, Message
+from kitsa_admin.ie.split.generate.split_source_criteria    import split_source_criteria
 
 
 logger = logging.getLogger(__name__)

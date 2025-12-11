@@ -10,29 +10,29 @@ from common.db.dependencies     import DBSession
 from common.auth.dependencies   import KitsaAdminContext, decode_token
 
 # Manage IE
-from manage_ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
-from manage_ie.dashboard.handler_ie_create              import handler as handler_criteria_create, CreateIESourceForm
-from manage_ie.dashboard.handler_ie_update              import handler as handler_criteria_update, UpdateIESourceForm
-from manage_ie.dashboard.handler_ie_details             import handler as handler_criteria_details, GetIESourceDetailsForm
-from manage_ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
-from manage_ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
+from kitsa_admin.ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
+from kitsa_admin.ie.dashboard.handler_ie_create              import handler as handler_criteria_create, CreateIESourceForm
+from kitsa_admin.ie.dashboard.handler_ie_update              import handler as handler_criteria_update, UpdateIESourceForm
+from kitsa_admin.ie.dashboard.handler_ie_details             import handler as handler_criteria_details, GetIESourceDetailsForm
+from kitsa_admin.ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
+from kitsa_admin.ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
 
 from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
 from prescreening.dashboard.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
 from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
-from manage_ie.utils.utils_websocket                                import websocket_manager, Message
-from manage_ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
-from manage_ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
-from manage_ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
+from kitsa_admin.ie.utils.utils_websocket                                import websocket_manager, Message
+from kitsa_admin.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
+from kitsa_admin.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
+from kitsa_admin.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
 
-from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail      import handler as handler_ie_query_map_details, IECQMDetailRequest
-from manage_ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm, handler_send_map_ws_message
-from manage_ie.criteria_query_map.edit.handler_kitsa_admin_ie_cqm_edit          import handler as handler_ie_query_map_edit, CriteriaQueryMapEditRequest
+from kitsa_admin.ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail      import handler as handler_ie_query_map_details, IECQMDetailRequest
+from kitsa_admin.ie.criteria_query_map.generate.handler_kitsa_admin_ie_cqm_generate  import handler as handler_ie_query_map_generate, IECQMGenerateRequestForm, handler_send_map_ws_message
+from kitsa_admin.ie.criteria_query_map.edit.handler_kitsa_admin_ie_cqm_edit          import handler as handler_ie_query_map_edit, CriteriaQueryMapEditRequest
 
-from manage_ie.queries.glob.dashboard.handler_ie_queries_global_dashboard       import handler as handler_ie_global_query_details, IEInterimGlobalQueryDetailsForm
-from manage_ie.queries.glob.save.handler_ie_queries_global_save                 import handler as handler_ie_global_query_update, IEInterimGlobalQueryUpdateForm
+from kitsa_admin.ie.queries.glob.dashboard.handler_ie_queries_global_dashboard       import handler as handler_ie_global_query_details, IEInterimGlobalQueryDetailsForm
+from kitsa_admin.ie.queries.glob.save.handler_ie_queries_global_save                 import handler as handler_ie_global_query_update, IEInterimGlobalQueryUpdateForm
 
 
 manage_ie_router = APIRouter()
