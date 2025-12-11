@@ -69,9 +69,10 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     else:
         query = select(MyPreScreening).where(
             MyPreScreening.org_id == form.org_id,
-            MyPreScreening.id == form.prescreening_id
+            MyPreScreening.id == form.prescreening_id,
+            MyPreScreening.status != PreScreeningStatus.ARCHIVED.value
         )
-    
+
     result = await db.execute(query)
     prescreening = result.scalar_one_or_none()
     

@@ -17,6 +17,11 @@ from manage_ie.dashboard.handler_ie_details             import handler as handle
 from manage_ie.dashboard.handler_ie_delete              import handler as handler_criteria_delete, DeleteIESourceForm
 from manage_ie.dashboard.handler_ie_org_update          import handler as handler_assign_criteria_to_org, UpdateOrganizationsForm
 
+from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
+from prescreening.dashboard.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
+from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
+from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
+
 from manage_ie.utils.utils_websocket                                import websocket_manager, Message
 from manage_ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
 from manage_ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
@@ -31,6 +36,93 @@ from manage_ie.queries.glob.save.handler_ie_queries_global_save                 
 
 
 manage_ie_router = APIRouter()
+
+
+@manage_ie_router.get('/prescreening/list', summary='List and filter prescreenings with pagination')
+async def list_prescreenings(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    request: Request,
+    org_id: Optional[int] = Query(None, description="Organization ID filter"),
+    status: Optional[List[str]] = Query(default=None, description="Status filter (draft, in_progress, in_review, approved, finalized, archived)"),
+    tags: Optional[List[str]] = Query(default=None, description="Tags filter"),
+    notes: Optional[str] = Query(None, description="Notes search text (partial match)"),
+    trial_name: Optional[str] = Query(None, description="Trial name/title search (partial match)"),
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
+):
+    # Handle array notation from query params (status[], tags[])
+    query_params = dict(request.query_params)
+    
+    # Process status with array notation
+    if 'status[]' in query_params and not status:
+        status_values = request.query_params.getlist('status[]')
+        status = status_values if status_values else None
+    
+    # Process tags with array notation
+    if 'tags[]' in query_params and not tags:
+        tags_values = request.query_params.getlist('tags[]')
+        tags = tags_values if tags_values else None
+    
+    # Create the form object with the request parameters
+    form = GetPrescreeningsForm(
+        user_id=user_context["user_id"],
+        org_id=org_id,
+        status=status,
+        tags=tags,
+        notes=notes,
+        trial_name=trial_name,
+        page=page,
+        limit=limit,
+        is_admin=True,
+    )
+    
+    return await list_prescreening_handler(form, db)
+
+
+@manage_ie_router.get('/prescreening/{prescreening_id}/details', summary='Get complete prescreening details')
+async def get_prescreening_details(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    prescreening_id: int = Path(..., description="Unique ID to retrieve prescreening details"),
+):
+    # Create the form object with the request parameters
+    form = GetPreScreeningDetailsForm(
+        user_id=user_context["user_id"],
+        org_id=user_context["active_org_id"],
+        prescreening_id=prescreening_id,
+        is_admin=True
+    )
+
+    return await get_prescreening_details_handler(form, db)
+
+
+@manage_ie_router.patch('/prescreening/{prescreening_id}/update', summary='Update prescreening status, notes, or tags')
+async def update_prescreening(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    form: UpdatePreScreeningForm,
+    prescreening_id: int = Path(..., description="PK"),
+):
+    form.prescreening_id = prescreening_id
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    form.is_admin = True
+
+    return await update_prescreening_handler(form, db)
+
+
+@manage_ie_router.post('/prescreening/delete', summary='Delete or archive multiple prescreenings')
+async def delete_prescreenings(
+    db: DBSession,
+    user_context: KitsaAdminContext,
+    form: DeletePreScreeningForm,
+):
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    form.is_admin = True
+
+    return await delete_prescreening_handler(form, db)
 
 
 # Manage IE routes
