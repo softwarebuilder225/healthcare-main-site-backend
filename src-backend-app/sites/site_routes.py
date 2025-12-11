@@ -307,7 +307,7 @@ async def get_featured_sites(
 
 # Site Detail Info Route
 @with_cache(key="site_detail/info", invalidation_keys=["profile_id"])
-@with_rate_limit(requests=20, window=60)  # 20 requests per minute (40 for authenticated)
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute - users browse multiple sites rapidly
 @sites_router.get("/detail/info", summary="Get Detailed Site Information")
 async def site_detail_info(
     db: DBSession,
@@ -323,7 +323,7 @@ async def site_detail_info(
     return await handler_site_detail(request, db)
 
 @with_cache(key="site_detail/team_members", invalidation_keys=["profile_id"])
-@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @sites_router.get("/detail/team_members/{profile_id}", summary="Get Team members of the Site")
 async def site_detail_team_members(
     db: DBSession,
@@ -343,7 +343,7 @@ async def site_detail_team_members(
 
 # Site Q&A Data Route
 @with_cache(key="site_detail/qa", invalidation_keys=["profile_id"])
-@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @sites_router.get("/detail/qa", summary="Get Site Question/Answer Data")
 async def site_detail_qa(
     db: DBSession,
@@ -408,7 +408,7 @@ async def upload_site_photos(
 
 
 @with_cache(key="site_detail/photos", invalidation_keys=["profile_id"])
-@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @sites_router.get("/photos", summary="List Site Photos")
 async def list_site_photos(
     db: DBSession,
@@ -465,7 +465,7 @@ async def delete_all_site_photos(
 
 # Site Detail Trials Route
 @with_cache(key="site_detail/trials", invalidation_keys=["profile_id"])
-@with_rate_limit(requests=20, window=60)  # 20 requests per minute
+@with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @sites_router.get("/detail/trials", summary="Get Detailed Site Trials Information")
 async def site_detail_trials(
     db: DBSession,
