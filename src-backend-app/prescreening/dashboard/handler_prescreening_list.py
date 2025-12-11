@@ -78,6 +78,10 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
     if form.org_id:
         query = query.where(MyPreScreening.org_id == form.org_id)
 
+    if not form.is_admin:
+        # hide archived prescreenings from non-admin users
+        query = query.where(MyPreScreening.status != PreScreeningStatus.ARCHIVED.value)
+
     if form.status:
         # Validate status values
         valid_statuses = [e.value for e in PreScreeningStatus]
@@ -123,6 +127,7 @@ async def get_trials(form: GetPrescreeningsForm, db: DBSession):
     for item in prescreenings:
         trial_dict = {
             "id": item.id,
+            "org_id": item.org_id,
             "pre_screening_uq_id": item.pre_screening_uq_id,
             "trial_identifier": item.trial_identifier,
             "protocol_version_name": item.protocol_version_name,

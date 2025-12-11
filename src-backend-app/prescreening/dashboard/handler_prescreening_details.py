@@ -7,9 +7,10 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match import (
+from common.sqlalchemy_models.smart_match.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
+    PreScreeningStatus,
 )
 
 # Set up logging
@@ -25,7 +26,8 @@ class GetPreScreeningDetailsForm(BaseModel):
     prescreening_id:    int = Field(..., description="unique identifier")
     user_id:            int = Field(..., description="User ID making the request")
     org_id:             int = Field(..., description="Organization ID")
-    
+    is_admin:           Optional[bool] = Field(False, description="Flag to indicate if the user is a Kitsa admin")
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -62,10 +64,15 @@ async def get_prescreening_details(form: GetPreScreeningDetailsForm, db: DBSessi
             MyPreScreening.id == PreScreeningTrialInfo.trial_id
         )
         .where(
-            MyPreScreening.org_id == form.org_id,
             MyPreScreening.id == form.prescreening_id
         )
     )
+
+    if not form.is_admin:
+        query = query.where(
+            MyPreScreening.org_id == form.org_id,
+            MyPreScreening.status != PreScreeningStatus.ARCHIVED.value
+        )
 
     # Execute query
     result = await db.execute(query)

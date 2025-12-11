@@ -44,7 +44,13 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
     processed = []
     not_found = []
     errors = []
-    
+
+    if form.permanently_delete and not form.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admin users can permanently delete prescreenings"
+        )
+
     for prescreening_id in form.prescreening_id_list:
         try:
             # Get existing prescreening
@@ -55,7 +61,8 @@ async def delete_prescreenings(form: DeletePreScreeningForm, db: DBSession):
             else:
                 query = select(MyPreScreening).where(
                     MyPreScreening.org_id == form.org_id,
-                    MyPreScreening.id == prescreening_id
+                    MyPreScreening.id == prescreening_id,
+                    MyPreScreening.status != PreScreeningStatus.ARCHIVED.value,
                 )
 
             result = await db.execute(query)
