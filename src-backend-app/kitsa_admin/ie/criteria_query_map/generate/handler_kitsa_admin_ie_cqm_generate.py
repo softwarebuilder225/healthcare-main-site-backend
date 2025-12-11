@@ -13,10 +13,10 @@ from common.sqlalchemy_models.smart_match.ie           import IESource, KitsaIES
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
 
-from manage_ie.criteria_query_map.generate.insert_queries   import insert_queries
-from manage_ie.criteria_query_map.generate.generate_queries import generate_queries
-from manage_ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail import get_criteria_query_map_details
-from manage_ie.utils.utils_websocket                        import websocket_manager, Message
+from kitsa_admin.ie.criteria_query_map.generate.insert_queries   import insert_queries
+from kitsa_admin.ie.criteria_query_map.generate.generate_queries import generate_queries
+from kitsa_admin.ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail import get_criteria_query_map_details
+from kitsa_admin.ie.utils.utils_websocket                        import websocket_manager, Message
 
 
 logger = logging.getLogger(__name__)

@@ -9,20 +9,20 @@ from common.auth.dependencies import CurrentUserContext
 #--------------------------
 # Pipeline Defition handlers
 #--------------------------
-from pipelines.definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list, ListPipelineDefinitionsRequest
-from pipelines.definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
-from pipelines.definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get, GetPipelineDefinitionRequest
-from pipelines.definitions.handler_pipeline_definition_update  import (
+from kitsa_admin.pipelines.definitions.handler_pipeline_definition_list    import handler as handler_pipeline_definition_list, ListPipelineDefinitionsRequest
+from kitsa_admin.pipelines.definitions.handler_pipeline_definition_create  import handler as handler_pipeline_definition_create, CreatePipelineDefintionForm
+from kitsa_admin.pipelines.definitions.handler_pipeline_definition_get     import handler as handler_pipeline_definition_get, GetPipelineDefinitionRequest
+from kitsa_admin.pipelines.definitions.handler_pipeline_definition_update  import (
     handler as handler_pipeline_definition_update, UpdatePipelineDefintionForm,
     update_pipeline_parameters as handler_pipeline_parameter_update, UpdatePipelineParameterForm
 )
-from pipelines.definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete, DeletePipelineDefinitionRequest
-from pipelines.definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
-from pipelines.runs.handler_runs_list                          import handler_pipeline_run_list, ListPipelineRunsRequest
-from pipelines.runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
-from pipelines.recurring_runs.handler_recurring_run_create     import handler as handler_recurring_run_create, CreateRecurringRunForm
-from pipelines.recurring_runs.handler_recurring_run_update     import handler as handler_recurring_run_update, UpdateRecurringRunForm
-from pipelines.recurring_runs.handler_recurring_run_delete     import handler as handler_recurring_run_delete, DeleteRecurringRunForm
+from kitsa_admin.pipelines.definitions.handler_pipeline_definition_delete  import handler as handler_pipeline_definition_delete, DeletePipelineDefinitionRequest
+from kitsa_admin.pipelines.definitions.handler_pipeline_start              import handler_run_pipeline, PipelineStartForm
+from kitsa_admin.pipelines.runs.handler_runs_list                          import handler_pipeline_run_list, ListPipelineRunsRequest
+from kitsa_admin.pipelines.runs.handler_runs_start                         import handler_rerun_pipeline, PipelineRerunForm
+from kitsa_admin.pipelines.recurring_runs.handler_recurring_run_create     import handler as handler_recurring_run_create, CreateRecurringRunForm
+from kitsa_admin.pipelines.recurring_runs.handler_recurring_run_update     import handler as handler_recurring_run_update, UpdateRecurringRunForm
+from kitsa_admin.pipelines.recurring_runs.handler_recurring_run_delete     import handler as handler_recurring_run_delete, DeleteRecurringRunForm
 
 pipelines_router = APIRouter(tags=["Site Curation"])
 
