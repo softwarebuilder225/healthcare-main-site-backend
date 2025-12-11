@@ -26,7 +26,7 @@ sites_router = APIRouter()
 
 
 # Site List Tile Route - GET with path parameters
-@with_rate_limit(requests=30, window=60)  # 30 requests per minute for map tiles
+@with_rate_limit(requests=240, window=60)  # 240 requests per minute for map tiles (users pan/zoom frequently)
 @sites_router.get("/site_list_map/{z}/{x}/{y}.pbf", summary="Get Vector Tile for Map")
 async def get_site_list_mvt(
     user_context: OptionalUserContext,
@@ -98,7 +98,7 @@ async def get_site_list_mvt(
     return await handler_map_site_list(form, db)
 
 # New GeoJSON Route
-@with_rate_limit(requests=30, window=60)  # 30 requests per minute for map data
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute for map data (users pan/zoom frequently)
 @sites_router.get("/site_list_map/{z}/{x}/{y}.geojson", summary="Get GeoJSON for Map")
 async def get_site_list_geojson(
     user_context: OptionalUserContext,
