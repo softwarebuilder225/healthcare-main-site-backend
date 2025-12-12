@@ -17,6 +17,7 @@ from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
+from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatus, ClaimSiteRequest, RegisterSiteRequest
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
@@ -236,6 +237,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 app_dict = {
                     "id": app.id,
                     "app_name": app.name,
+                    "app_uq_name_id": app.app_uq_name_id,
                 }
                 apps_data.append(app_dict)
 
@@ -257,18 +259,19 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             search_text = f"%{text_filter.strip()}%"
 
             try:
-                query = select(
-                    KitsaSiteNameLocation.site_id,
-                    KitsaSiteNameLocation.name,
-                    KitsaSiteNameLocation.city,
-                    KitsaSiteNameLocation.state,
-                    KitsaSiteNameLocation.zip,
-                    KitsaSiteNameLocation.country
-                ).where(
-                    KitsaSiteNameLocation.name.ilike(search_text)
-                ).order_by(
-                    KitsaSiteNameLocation.name
-                ).limit(100)
+                query = (
+                    select(
+                        KitsaSiteNameLocation.site_id,
+                        KitsaSiteNameLocation.name,
+                        KitsaSiteNameLocation.city,
+                        KitsaSiteNameLocation.state,
+                        KitsaSiteNameLocation.zip,
+                        KitsaSiteNameLocation.country
+                    )
+                    .where(KitsaSiteNameLocation.name.ilike(search_text))
+                    .order_by(KitsaSiteNameLocation.name)
+                    .limit(100)
+                )
 
                 result = await db.execute(query)
                 sites_data = []
@@ -308,6 +311,42 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     "search_term": text_filter.strip(),
                     "error": "Database query failed"
                 }
+
+        elif module == 'site_requests':
+            # Provide available status and tag options for claim_site and register_site
+            status_options = [s.value for s in RequestSiteStatus]
+
+            # Distinct tags from ClaimSiteRequest
+            claim_tags_query = select(
+                func.lower(func.unnest(ClaimSiteRequest.tags)).label('value')
+            ).where(
+                ClaimSiteRequest.tags.isnot(None)
+            ).distinct().order_by('value')
+
+            # Distinct tags from RegisterSiteRequest
+            register_tags_query = select(
+                func.lower(func.unnest(RegisterSiteRequest.tags)).label('value')
+            ).where(
+                RegisterSiteRequest.tags.isnot(None)
+            ).distinct().order_by('value')
+
+            claim_tags_result = await db.execute(claim_tags_query)
+            register_tags_result = await db.execute(register_tags_query)
+
+            claim_tag_options = [row.value for row in claim_tags_result.fetchall() if row.value]
+            register_tag_options = [row.value for row in register_tags_result.fetchall() if row.value]
+
+            output = {
+                "claim_site": {
+                    "status_options": status_options,
+                    "tag_options": claim_tag_options,
+                },
+                "register_site": {
+                    "status_options": status_options,
+                    "tag_options": register_tag_options,
+                },
+                "search_term": text_filter.strip() if text_filter else None,
+            }
 
         elif module == 'search_trials':
             # Validate text filter
