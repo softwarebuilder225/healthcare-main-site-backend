@@ -24,6 +24,7 @@ class SiteListForm(BaseModel):
         None, 
         description="Map bounds as (west, south, east, north) coordinates"
     )
+    include_org_association: bool = Field(False, description="Include organization association data (tags, notes)")
     
     model_config = {
         "json_schema_extra": {
@@ -111,7 +112,8 @@ async def handler(form: SiteListForm, db: DBSession):
             page=page,
             limit=limit,
             sort_by=sort_by,
-            sort_dir=sort_dir
+            sort_dir=sort_dir,
+            include_org_association=form.include_org_association
         )
         
         # Transform results to response format
@@ -141,6 +143,13 @@ async def handler(form: SiteListForm, db: DBSession):
                 "all_sponsors"              : site.all_sponsors,
                 "all_conditions"            : site.all_conditions,
             }
+            
+            # Conditionally include org association data if requested and available
+            if form.include_org_association and hasattr(site, 'org_tags'):
+                site_data["organization_association"] = {
+                    "tags": site.org_tags or [],
+                    "notes": site.org_notes if hasattr(site, 'org_notes') else None
+                }
            
             site_responses.append(site_data)
         
