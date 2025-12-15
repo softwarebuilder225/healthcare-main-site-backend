@@ -4,7 +4,7 @@ from typing import List
 
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OptionalUserContext
+from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OrgViewerContext, OptionalUserContext
 from common.cache.route_cache   import with_cache, with_cache_invalidation
 from common.security            import with_rate_limit
 
@@ -481,7 +481,7 @@ async def get_org_detail_sites(
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute for authenticated management
 @profile_orgs_router.get("/sites", summary="Get Sites managed by the active organization")
 async def get_managed_sites(
-    user_context        : OptionalUserContext,
+    user_context        : OrgViewerContext,
     db                  : DBSession,
     page                : int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit               : int = Query(20, ge=1, le=100, description="Number of items per page"),
