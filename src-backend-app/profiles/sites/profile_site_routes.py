@@ -27,9 +27,9 @@ from profiles.sites.qa.handler_profile_sites_update_qa                          
 
 from profiles.sites.trials.handler_manage_sites_update_trials_add                     import handler as handler_trial_addition, AddSiteTrialForm
 from profiles.sites.trials.handler_manage_sites_update_trials_delete                  import handler as handler_trial_deletion, DeleteSiteTrialForm
-from profiles.sites.trials.handler_manage_sites_update_trials_list                    import handler as handler_list_trials, ListTrialsForm
+from profiles.sites.trials.handler_profile_site_get_trials                            import handler as handler_get_site_trials, SiteDetailTrialsRequest
 
-from profiles.sites.team_members.handler_profile_site_get_team_members                        import handler as handler_get_site_team_members, SiteMembersDetailForm
+from profiles.sites.team_members.handler_profile_site_get_team_members                     import handler as handler_get_site_team_members, SiteMembersDetailForm
 from profiles.sites.team_members.handler_profile_sites_create_team_member             import handler as handler_create_site_team_member, CreateSiteMemberForm
 from profiles.sites.team_members.handler_profile_sites_update_team_member             import handler as handler_profile_sites_update_team_member, UpdateSiteMemberForm
 from profiles.sites.team_members.handler_profile_sites_delete_team_member             import handler as handler_delete_site_team_member, DeleteSiteMemberForm
@@ -96,6 +96,7 @@ async def sync_site_data_google_maps(
 # Site Detail Viewing (Public)
 # -----------------------------------------
 
+@with_cache(key="site_detail/info", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/info", summary="Get site detail information")
 async def get_site_detail_info(
@@ -126,6 +127,7 @@ async def get_site_detail_info(
     return await handler_get_site_info(request, db)
 
 
+@with_cache(key="site_detail/simplified", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/simplified", summary="Get simplified site detail")
 async def get_site_simplified_detail(
@@ -274,6 +276,7 @@ async def update_site_contact(
 # Site Photos
 # -----------------------------------------
 
+@with_cache(key="site_detail/photos", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/photos", summary="List site photos")
 async def list_site_photos(
@@ -389,6 +392,7 @@ async def delete_all_site_photos(
 # Site Q&A
 # -----------------------------------------
 
+@with_cache(key="site_detail/qa", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/qa", summary="Get site Q&A data")
 async def get_site_detail_qa(
@@ -413,6 +417,7 @@ async def get_site_detail_qa(
     return await handler_get_site_qa(request, db)
 
 
+@with_cache(key="site_detail/qa_def", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/qa/def", summary="Get question definitions for site Q&A form")
 async def get_qa_definitions(
@@ -439,7 +444,7 @@ async def get_qa_definitions(
     return await handler_get_qa_definitions(request, db)
 
 
-@with_cache_invalidation(keys=["site_detail/qa", "site_detail/info"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/qa", "site_detail/qa_def", "site_detail/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
 @profile_sites_router.put("/{profile_id}/qa", summary="Update site Q&A information")
 async def update_site_qa(
@@ -509,6 +514,7 @@ async def update_site_qa(
 # Site Team Members
 # -----------------------------------------
 
+@with_cache(key="site_detail/team_members", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/team_members", summary="Get site team members")
 async def get_site_detail_team_members(
@@ -715,8 +721,9 @@ async def delete_site_team_member(
 # Site Trials
 # -----------------------------------------
 
+@with_cache(key="site_detail/trials", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
-@profile_sites_router.get("/{profile_id}/trials", summary="List trials from a site")
+@profile_sites_router.get("/{profile_id}/trials", summary="List visible trials from a site (Public)")
 async def list_trials_from_site(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -724,40 +731,107 @@ async def list_trials_from_site(
     page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
     sort_by: Optional[str] = Query("start_date", description="Field to sort by"),
-    sort_dir: Optional[str] = Query("desc", description="Sort direction (asc or desc)")
+    sort_dir: Optional[str] = Query("desc", description="Sort direction (asc or desc)"),
+    nct_id: Optional[str] = Query(None, description="Filter by specific NCT ID")
 ):
     """
-    This endpoint retrieves a list of trials associated with a specific site.
+    Get visible trials for a site (public endpoint).
     
     **Public Access:**
     - This endpoint is publicly accessible (no authentication required)
+    - Only returns trials marked as visible (show_visible=True)
+    - Hidden trials are excluded from results
     
-    Args:
-        profile_id: Profile ID of the site to list trials for
-        page: Page number (0-based indexing)
-        limit: Number of items per page
-        db: Database session for handling database operations
-
-    Returns:
-        A list of trials associated with the specified site with pagination
-
-    Raises:
-        Any exceptions that may be raised by the handler_list_trials function during the retrieval process
+    **Parameters:**
+    - **profile_id**: Profile ID of the site
+    - **page**: Page number (0-based indexing)
+    - **limit**: Number of items per page (max 100)
+    - **sort_by**: Field to sort by (title, recruitment_status, start_date, completion_date, phase)
+    - **sort_dir**: Sort direction (asc or desc)
+    - **nct_id**: Optional filter for specific NCT ID
+    
+    **Returns:**
+    Detailed trial information including:
+    - Basic trial details (NCT ID, title, sponsors, identifiers)
+    - Recruitment and study status
+    - Dates (start, completion)
+    - Study details (type, phase)
+    - Conditions
+    - Contact information (central, facility, investigators)
+    - Pagination metadata
     """
-    # Create the form request
-    form = ListTrialsForm(
+    # Create the form request with show_visible=True for public access
+    form = SiteDetailTrialsRequest(
         profile_id=profile_id,
         pagination={
             "page": page,
             "limit": limit,
             "sort_by": sort_by,
             "sort_dir": sort_dir
-        }
+        },
+        nct_id=nct_id,
+        show_visible=True  # Only show visible trials for public
     )
-    return await handler_list_trials(form, db)
+    return await handler_get_site_trials(form, db)
 
 
-@with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
+@with_cache(key="site_detail/trials/manage", invalidation_keys=["profile_id", "show_visible"])
+@with_rate_limit(requests=120, window=60)  # 120 requests per minute
+@profile_sites_router.get("/{profile_id}/trials/manage", summary="List all trials for site management (Admin)")
+async def manage_site_trials(
+    user_context: OrgAdminContext,
+    profile_id: str,
+    db: DBSession,
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
+    sort_by: Optional[str] = Query("start_date", description="Field to sort by"),
+    sort_dir: Optional[str] = Query("desc", description="Sort direction (asc or desc)"),
+    nct_id: Optional[str] = Query(None, description="Filter by specific NCT ID"),
+    show_visible: Optional[bool] = Query(None, description="Filter by visibility: True=visible only, False=hidden only, None=all")
+):
+    """
+    Get all trials for site management (admin endpoint).
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    
+    **Parameters:**
+    - **profile_id**: Profile ID of the site
+    - **page**: Page number (0-based indexing)
+    - **limit**: Number of items per page (max 100)
+    - **sort_by**: Field to sort by (title, recruitment_status, start_date, completion_date, phase)
+    - **sort_dir**: Sort direction (asc or desc)
+    - **nct_id**: Optional filter for specific NCT ID
+    - **show_visible**: Filter by visibility (True=visible only, False=hidden only, None=all trials)
+    
+    **Returns:**
+    Detailed trial information including:
+    - All trial details (visible and hidden based on filter)
+    - Visibility flags (is_visible, from_user)
+    - Full trial metadata
+    - Pagination metadata
+    
+    **Use Cases:**
+    - List all trials (show_visible=None): See everything for editing
+    - List visible trials (show_visible=True): Preview public view
+    - List hidden trials (show_visible=False): Review what's hidden
+    """
+    # Create the form request - defaults to showing all trials if not specified
+    form = SiteDetailTrialsRequest(
+        profile_id=profile_id,
+        pagination={
+            "page": page,
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
+        },
+        nct_id=nct_id,
+        show_visible=show_visible  # Allow filtering by visibility
+    )
+    return await handler_get_site_trials(form, db)
+
+
+@with_cache_invalidation(keys=["site_detail/trials", "site_detail/trials/manage", "site_detail/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=120, window=60)  # 120 trial additions per minute
 @profile_sites_router.post("/{profile_id}/trials", summary="Add a trial to a site")
 async def add_site_trial(
@@ -789,7 +863,7 @@ async def add_site_trial(
     return await handler_trial_addition(form, db)
 
 
-@with_cache_invalidation(keys=["site_detail/trials"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["site_detail/trials", "site_detail/trials/manage", "site_detail/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=120, window=60)  # 120 trial deletions per minute
 @profile_sites_router.delete("/{profile_id}/trials/{trial_id}", summary="Delete a trial from a site")
 async def delete_site_trial(
