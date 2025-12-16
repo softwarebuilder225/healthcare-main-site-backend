@@ -2,7 +2,7 @@ from fastapi import APIRouter, Query, Request, Depends
 from typing import List, Optional
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OptionalUserContext
+from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OrgViewerContext, OptionalUserContext
 from common.cache.route_cache   import with_cache, with_cache_invalidation
 from common.security            import with_rate_limit
 
@@ -779,7 +779,7 @@ async def list_trials_from_site(
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @profile_sites_router.get("/{profile_id}/trials/manage", summary="List all trials for site management (Admin)")
 async def manage_site_trials(
-    user_context: OrgAdminContext,
+    user_context: OrgViewerContext,
     profile_id: str,
     db: DBSession,
     page: int = Query(0, ge=0, description="Page number (0-based indexing)"),

@@ -2,11 +2,10 @@ import logging
 from typing                                      import Optional,Any, Dict
 
 from sqlalchemy                                  import select
-from fastapi                                     import HTTPException, status
 from pydantic                                    import BaseModel, Field
 from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode
+from common.sqlalchemy_models.smart_match        import IEInterimGlobalCode, IESource
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
 
@@ -15,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class IEInterimGlobalQueryUpdateForm(BaseModel):
     user_id:        Optional[int]   = Field(None, description="User ID making the request - Added by system")
-    trial_id:       Optional[int]   = Field(None, description="The PK of the trial.")
+    trial_id:       Optional[int]   = Field(None, description="The PK of the trial (ie_source_id).")
     query:          Dict[str,Any]   = Field(..., description="The IE Interim Global Code query.")
     query_title:    str             = Field(..., description="The title of the IE Interim Global Code query.")
     query_display:  str             = Field(..., description="The display version of the IE Interim Global Code query.")
@@ -31,9 +30,22 @@ async def handler(form: IEInterimGlobalQueryUpdateForm, db: DBSession) -> Dict[s
         if not is_kitsa_admin_superadmin:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="You don't have permission to fetch layers. Kitsa admin or superadmin role required."
+                message="You don't have permission to update IE Interim Global Code. Kitsa admin or superadmin role required."
             )
         
+        # Check if IESource exists
+        ie_source_result = await db.execute(select(IESource).where(
+            IESource.id == form.trial_id
+        ))
+        ie_source = ie_source_result.scalar_one_or_none()
+        
+        if ie_source is None:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"IESource with id {form.trial_id} not found."
+            )
+        
+        # Get or create IEInterimGlobalCode record
         result = await db.execute(select(IEInterimGlobalCode).where(
             IEInterimGlobalCode.ie_source_id == form.trial_id,
         ))
@@ -47,19 +59,23 @@ async def handler(form: IEInterimGlobalQueryUpdateForm, db: DBSession) -> Dict[s
                 query_display=form.query_display
             )
             db.add(query_record)
-
         else:            
             query_record.query_title   = form.query_title
             query_record.query         = form.query
             query_record.query_display = form.query_display
 
+        # Update interim_yn in IESource
+        ie_source.interim_yn = True
+
         await db.commit()
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
-            message="IE Interim Global Code saved successfully."
+            message="IE Interim Global Code saved successfully and interim_yn flag updated."
         )
+        
     except Exception as e:
+        await db.rollback()
         logger.error(f"Error in saving IE Interim Global Code: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
@@ -70,50 +86,18 @@ async def handler(form: IEInterimGlobalQueryUpdateForm, db: DBSession) -> Dict[s
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     sample_query = {
-        "conditions": [
-            # {
-            #     "table": "patschema.my_volunteers",
-            #     "column": "gender",
-            #     "comparator": "=",
-            #     "value": "male"
-            # },
-            # {"table": "patschema.my_volunteers_observation_vs",
-            #     "column": "vs_name",
-            #     "comparator": "LIKE",
-            #     "value": "weight"
-            # },
-            # {"table": "patschema.my_volunteers_observation_vs",
-            #     "column": "vs_result_value",
-            #     "comparator": ">",
-            #     "value": "200"
-            # },
-            # {"table": "patschema.my_volunteers_observation_vs",
-            #     "column": "vs_name",
-            #     "comparator": "LIKE",
-            #     "value": "hba1c"
-            # },
-            # {"table": "patschema.my_volunteers_observation_vs",
-            #     "column": "vs_result_value",
-            #     "comparator": ">",
-            #     "value": "6.5"
-            # },
-        ],
-        "operators": [
-            # "AND", "AND", "OR", "AND"
-                      ],
-        "left_brackets": [
-            # 1, 3
-        ],
-        "right_brackets": [
-            # 2, 4
-        ]
+        "conditions": [],
+        "operators": [],
+        "left_brackets": [],
+        "right_brackets": []
     }
 
     form = IEInterimGlobalQueryUpdateForm(
         user_id=43,
         trial_id=12,
         query_title="Sample Query",
-        query=sample_query
+        query=sample_query,
+        query_display="Sample display query"
     )
-    result = test_handler(handler, form, stage = 'dev')
+    result = test_handler(handler, form, stage='dev')
     print(result)
