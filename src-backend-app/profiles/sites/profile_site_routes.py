@@ -34,8 +34,8 @@ from profiles.sites.team_members.handler_profile_sites_create_team_member       
 from profiles.sites.team_members.handler_profile_sites_update_team_member             import handler as handler_profile_sites_update_team_member, UpdateSiteMemberForm
 from profiles.sites.team_members.handler_profile_sites_delete_team_member             import handler as handler_delete_site_team_member, DeleteSiteMemberForm
 
-from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm, GoogleMapsDataResponse
-from profiles.common.google_maps.sync.handler_profile_google_maps_sync          import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
+from profiles.sites.google_maps.fetch.handler_profile_google_maps_fetch               import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm, GoogleMapsDataResponse
+from profiles.sites.google_maps.sync.handler_profile_google_maps_sync                 import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
 
 
 # Create router for site management
