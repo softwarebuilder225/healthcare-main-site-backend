@@ -92,6 +92,7 @@ async def handler(form: OrgProfileUploadForm, db: DBSession):
         
         # Check permissions
         is_kitsa_admin = await check_kitsa_admin_superadmin(user_id, db)
+        has_permission = True
         if not is_kitsa_admin:
             if active_org_id != org.id:
                 return StandardResponse(
