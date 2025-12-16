@@ -3,7 +3,7 @@ Handler for syncing Google Maps data to site tables.
 This script retrieves data from SiteDataGoogleMaps for a given place_id
 and populates KitsaSiteContact, KitsaSiteNameLocation, and SiteMedia tables.
 
-Uses google_maps_site_mapping.py for field mappings.
+Uses common/utils/google_maps/google_maps_qa_mapping.py for field mappings.
 """
 
 import logging
@@ -34,12 +34,11 @@ from common.utils.utils_photos import (
     delete_s3_objects, list_profile_objects, generate_random_key,
     get_site_profile_prefix
 )
-
-from profiles.common.google_maps.sync.sync_table_mapping import (
-    SITE_CONTACT_MAPPING,
+from common.utils.google_maps.sync_table_mapping import (
+    CONTACT_MAPPING,
     SITE_LOCATION_MAPPING,
-    SITE_MEDIA_MAPPING,
-    SITE_DATA_ANSWER_REGISTRY_MAPPING,
+    MEDIA_MAPPING,
+    DATA_ANSWER_REGISTRY_MAPPING,
     NUMERIC_FIELDS,
     DEFAULT_VALUES,
     SKIP_IF_EMPTY,
@@ -261,17 +260,17 @@ async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict
         contact_data = {'site_id': site_id}
         
         # Map website_url
-        website = get_mapped_value(data, SITE_CONTACT_MAPPING['website_url'])
+        website = get_mapped_value(data, CONTACT_MAPPING['website_url'])
         if website:
             contact_data['website_url'] = str(website)
         
         # Map phone number
-        phone = get_mapped_value(data, SITE_CONTACT_MAPPING['phone'])
+        phone = get_mapped_value(data, CONTACT_MAPPING['phone'])
         if phone:
             contact_data['phone'] = str(phone)
         
         # Map email
-        email = get_mapped_value(data, SITE_CONTACT_MAPPING['email'])
+        email = get_mapped_value(data, CONTACT_MAPPING['email'])
         if email:
             # If email is a list, take the first one
             if isinstance(email, list) and len(email) > 0:
@@ -280,14 +279,14 @@ async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict
                 contact_data['email'] = email
         
         # Map primary_contact_info (JSONB)
-        if SITE_CONTACT_MAPPING['primary_contact_info']:
-            primary_info = get_mapped_value(data, SITE_CONTACT_MAPPING['primary_contact_info'])
+        if CONTACT_MAPPING['primary_contact_info']:
+            primary_info = get_mapped_value(data, CONTACT_MAPPING['primary_contact_info'])
             if primary_info:
                 contact_data['primary_contact_info'] = primary_info
         
         # Map secondary_contact_info (JSONB)
-        if SITE_CONTACT_MAPPING['secondary_contact_info']:
-            secondary_info = get_mapped_value(data, SITE_CONTACT_MAPPING['secondary_contact_info'])
+        if CONTACT_MAPPING['secondary_contact_info']:
+            secondary_info = get_mapped_value(data, CONTACT_MAPPING['secondary_contact_info'])
             if secondary_info:
                 contact_data['secondary_contact_info'] = secondary_info
         
@@ -375,24 +374,25 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         if longitude is not None:
             location_data['longitude'] = convert_to_decimal(longitude, 'longitude')
         
-        # Upsert location data
-        stmt = insert(KitsaSiteNameLocation).values(**location_data)
-        stmt = stmt.on_conflict_do_update(
-            constraint='uq_sites_site_locations',
-            set_={
-                'alternate_name': stmt.excluded.alternate_name,
-                'address': stmt.excluded.address,
-                'address2': stmt.excluded.address2,
-                'city': stmt.excluded.city,
-                'state': stmt.excluded.state,
-                'zip': stmt.excluded.zip,
-                'country': stmt.excluded.country,
-                'latitude': stmt.excluded.latitude,
-                'longitude': stmt.excluded.longitude,
-                'google_place_id': stmt.excluded.google_place_id
-            }
+        # Check if location exists for this site_id
+        # Note: Cannot use ON CONFLICT with deferrable constraints, so we do manual upsert
+        existing_location_query = select(KitsaSiteNameLocation).where(
+            KitsaSiteNameLocation.site_id == site_id
         )
-        await session.execute(stmt)
+        existing_location_result = await session.execute(existing_location_query)
+        existing_location = existing_location_result.scalars().first()
+        
+        if existing_location:
+            # Update existing location
+            update_stmt = update(KitsaSiteNameLocation).where(
+                KitsaSiteNameLocation.site_id == site_id
+            ).values(**{k: v for k, v in location_data.items() if k != 'site_id'})
+            await session.execute(update_stmt)
+        else:
+            # Insert new location
+            new_location = KitsaSiteNameLocation(**location_data)
+            session.add(new_location)
+        
         await session.commit()
         
         logger.info(f"Location info synced for site_id: {site_id} - {len(location_data)} fields")
@@ -408,17 +408,25 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         raise
 
 
-async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], data: Dict[str, Any]) -> Dict[str, Any]:
+async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[str], data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Sync media (photos) information to SiteMedia table using mapping configuration.
     
     Handles photos array structure where each photo object contains fields
     defined in SITE_MEDIA_MAPPING.
+    
+    Args:
+        session: Database session
+        site_id: Site ID (integer)
+        kitsa_id: Site Kitsa ID (string)
+        photo_ids: List of photo IDs to sync
+        data: Parsed Google Maps data dictionary
     """
     try:
+        
         # Get photos array from data using mapping
         photos = []
-        for array_field in SITE_MEDIA_MAPPING['photo_arrays']:
+        for array_field in MEDIA_MAPPING['photo_arrays']:
             photo_data = data.get(array_field)
             if photo_data:
                 if isinstance(photo_data, list):
@@ -432,14 +440,14 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                     break
         
         if not photos:
-            logger.info(f"No photos found to sync for site_id: {site_data.id}")
+            logger.info(f"No photos found to sync for site_id: {site_id}")
             return {"success": True, "message": "No media to sync"}
         
         # if photo_ids provided, filter photos to only those IDs
         if photo_ids:
             filtered_photos = []
             for photo in photos:
-                photo_id = get_mapped_value(photo, SITE_MEDIA_MAPPING['file_metadata'].get('photo_id', []))
+                photo_id = get_mapped_value(photo, MEDIA_MAPPING['file_metadata'].get('photo_id', []))
                 if photo_id and str(photo_id) in map(str, photo_ids):
                     filtered_photos.append(photo)
             photos = filtered_photos
@@ -452,10 +460,10 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
 
         if photos:
             # Delete photos for this site_id before inserting new ones
-            logger.info(f"Processing deletion of existing photos for site_id: {site_data.id}")
+            logger.info(f"Processing deletion of existing photos for site_id: {site_id}")
             # Get the photos to delete
             photos_to_delete_query = select(SiteMedia).where(
-                SiteMedia.site_id == site_data.id,
+                SiteMedia.site_id == site_id,
                 SiteMedia.media_type == MediaType.PHOTO
             )
             photos_to_delete_result = await session.execute(photos_to_delete_query)
@@ -481,7 +489,7 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
 
             # Delete from database
             delete_stmt = delete(SiteMedia).where(
-                SiteMedia.site_id == site_data.id,
+                SiteMedia.site_id == site_id,
                 SiteMedia.media_type == MediaType.PHOTO
             )
             await session.execute(delete_stmt)
@@ -499,7 +507,7 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                 continue
             
             media_data = {
-                'site_id': site_data.id,
+                'site_id': site_id,
                 'media_order': idx + 1,
                 'is_primary': (idx == 0),  # First photo is primary
                 'is_active': DEFAULT_VALUES.get('is_active', True),
@@ -507,7 +515,7 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
             }
             
             # Map media_type
-            media_type_value = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('media_type', []))
+            media_type_value = get_mapped_value(photo, MEDIA_MAPPING.get('media_type', []))
             if media_type_value:
                 # Convert type string to MediaType enum
                 type_str = str(media_type_value).upper()
@@ -521,38 +529,38 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                 media_data['media_type'] = MediaType.PHOTO
 
             # Map optional fields
-            title = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('title', []))
+            title = get_mapped_value(photo, MEDIA_MAPPING.get('title', []))
             if title and 'title' not in SKIP_IF_EMPTY:
                 media_data['title'] = str(title)
             
-            description = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('description', []))
+            description = get_mapped_value(photo, MEDIA_MAPPING.get('description', []))
             if description and 'description' not in SKIP_IF_EMPTY:
                 media_data['description'] = str(description)
             
-            source = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('source', []))
+            source = get_mapped_value(photo, MEDIA_MAPPING.get('source', []))
             if source:
                 media_data['source'] = str(source)
             
-            source_url = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('source_url', []))
+            source_url = get_mapped_value(photo, MEDIA_MAPPING.get('source_url', []))
             if source_url:
                 media_data['source_url'] = str(source_url)
             
             # Map latitude/longitude to media table if available
-            latitude_value = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('latitude', []))
+            latitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('latitude', []))
             if latitude_value is not None:
                 media_data['latitude'] = convert_to_decimal(latitude_value, 'latitude')
             
-            longitude_value = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('longitude', []))
+            longitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('longitude', []))
             if longitude_value is not None:
                 media_data['longitude'] = convert_to_decimal(longitude_value, 'longitude')
             
             # Map source_timestamp
-            timestamp_value = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('source_timestamp', []))
+            timestamp_value = get_mapped_value(photo, MEDIA_MAPPING.get('source_timestamp', []))
             if timestamp_value:
                 media_data['source_timestamp'] = convert_timestamp_to_datetime(timestamp_value)
 
             ### Map URL (required field) ###
-            url = get_mapped_value(photo, SITE_MEDIA_MAPPING.get('url', []))
+            url = get_mapped_value(photo, MEDIA_MAPPING.get('url', []))
             if url:
                 # Download the image from URL
                 response = requests.get(url)
@@ -595,10 +603,10 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                     
                     # Generate CloudFront path with photo_id  
                     # Store with public/ prefix for site photos (they are public)
-                    cloudfront_path = f"public/site_profile/{site_data.kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp"
+                    cloudfront_path = f"public/site_profile/{kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp"
                     
                     # Generate S3 key for upload (already has public/ prefix)
-                    s3_key = settings.get_public_s3_key(f"site_profile/{site_data.kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp")
+                    s3_key = settings.get_public_s3_key(f"site_profile/{kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp")
                     
                     logger.debug(f"CloudFront path: {cloudfront_path}")
                     logger.debug(f"S3 key for upload: {s3_key}")
@@ -610,8 +618,8 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                             prev_photo_id = prev_photo["photo_id"]
                             prev_upload_key = prev_photo["upload_key"]
                             # Use config settings for cleanup prefix
-                            cleanup_site_prefix = get_site_profile_prefix(site_data.kitsa_id)
-                            prev_prefix = f"{cleanup_site_prefix}{site_data.kitsa_id}/{prev_photo_id}/{prev_upload_key}/"
+                            cleanup_site_prefix = get_site_profile_prefix(kitsa_id)
+                            prev_prefix = f"{cleanup_site_prefix}{kitsa_id}/{prev_photo_id}/{prev_upload_key}/"
                             prev_objects = list_profile_objects(prev_prefix)
                             if prev_objects:
                                 logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")
@@ -628,7 +636,7 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                 
                 # Create SiteMedia record with media_order and empty file_metadata
                 site_media = SiteMedia(
-                    site_id=site_data.id,
+                    site_id=site_id,
                     media_type=media_data.get('media_type', MediaType.PHOTO),
                     media_order=idx+1,
                     title=media_data.get('title', ''),
@@ -666,7 +674,7 @@ async def sync_media_info(session, site_data: KitsaSite, photo_ids: List[str], d
                 continue
         
         await session.commit()
-        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for site {site_data.id}")
+        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for site {site_id}")
 
         return {
             "success": True, 
@@ -690,7 +698,7 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
         logger.info(f"Syncing registry answers for site_id: {site_id}")
         registry_answers_data = {}
 
-        for question_id, search_fields in SITE_DATA_ANSWER_REGISTRY_MAPPING.items():
+        for question_id, search_fields in DATA_ANSWER_REGISTRY_MAPPING.items():
             if isinstance(search_fields, str):
                 answer_value = get_mapped_value(data, [search_fields])
             elif isinstance(search_fields, list):
@@ -810,6 +818,10 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
                 data=None
             )
         
+        # Extract site data early to avoid lazy loading issues after rollbacks
+        site_id = site.id
+        site_kitsa_id = site.kitsa_id
+        
         # 2. Fetch Google Maps data for the given place_id
         google_maps_query = select(SiteDataGoogleMaps).where(
             SiteDataGoogleMaps.place_id == place_id
@@ -839,7 +851,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
 
         # Sync contact info from Google Maps data
         try:
-            results['contact'] = await sync_contact_info(db, site.id, parsed_data)
+            results['contact'] = await sync_contact_info(db, site_id, parsed_data)
         except Exception as e:
             logger.error(f"Failed to sync contact info: {e}")
             results['contact'] = {"success": False, "error": str(e)}
@@ -847,21 +859,21 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
     
         # Sync Location info from Google Maps data
         try:
-            results['location'] = await sync_location_info(db, site.id, place_id, parsed_data)
+            results['location'] = await sync_location_info(db, site_id, place_id, parsed_data)
         except Exception as e:
             logger.error(f"Failed to sync location info: {e}")
             results['location'] = {"success": False, "error": str(e)}
         
         # Sync Media info from Google Maps data
         try:
-            results['media'] = await sync_media_info(db, site, photo_ids, parsed_data)
+            results['media'] = await sync_media_info(db, site_id, site_kitsa_id, photo_ids, parsed_data)
         except Exception as e:
             logger.error(f"Failed to sync media info: {e}")
             results['media'] = {"success": False, "error": str(e)}
 
         # Sync Registry question answers
         try:
-            results['registry_answers'] = await sync_registry_answers(db, site.id, parsed_data)
+            results['registry_answers'] = await sync_registry_answers(db, site_id, parsed_data)
         except Exception as e:
             logger.error(f"Failed to sync registry answers: {e}")
             results['registry_answers'] = {"success": False, "error": str(e)}
@@ -904,10 +916,21 @@ if __name__ == "__main__":
     
     # Test the sync functionality
     request = SyncGoogleMapsDataForm(
-        place_id="ChIJM2SvlmAUK4cRRVA7bCJ88dQ",
-        profile_id='84000231-akdh-phoenix-arizona-49d4a6',
-        photo_ids=["EkzHo8dS_f-nHzA-fqkt9Q"],
-        user_id=55
+        place_id="ChIJzfyB5o1544kRGE9ebfEuhyg",
+        profile_id='dana-farber-mas-boston-massachusetts-a724c1',
+        photo_ids = [
+            "CIHM0ogKEICAgIC-9dKmxQE",
+            "CIHM0ogKEICAgIC8m8H4pgE",
+            "CIHM0ogKEICAgICB0teEPA",
+            "AF1QipPjDWoruilgeEEfYvKTKmy-ZoViZrLbzAtPsfkK",
+            "CIHM0ogKEICAgID2h5fe3gE",
+            "CIHM0ogKEICAgIDEv9y8xQE",
+            "CIHM0ogKEICAgICJipuXUw",
+            "CIHM0ogKEICAgICBqOeR6gE",
+            "CIHM0ogKEICAgIC07KfwJQ",
+            "CIHM0ogKEICAgICmoduIfw",
+        ],
+        user_id=33
     )
     result = test_handler(handler, request, stage='dev')
     print(result)

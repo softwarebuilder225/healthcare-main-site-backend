@@ -26,10 +26,9 @@ from common.sqlalchemy_models.sites.site_data import (
     SiteDataAnswerRegistry
 )
 from common.sqlalchemy_models.sites.enums import QuestionDataType
-from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
-from profiles.common.google_maps.fetch.google_maps_qa_mapping import GOOGLE_MAPS_QA_MAPPING
-from profiles.common.google_maps.fetch.rapid_api import RapidAPIDetailsFetcher
+from common.utils.google_maps.google_maps_qa_mapping import GOOGLE_MAPS_QA_MAPPING
+from common.utils.google_maps.rapid_api import RapidAPIDetailsFetcher
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -255,6 +254,10 @@ class GoogleMapsDataResponse(BaseModel):
     }
 
 
+def get_null_field_count(model) -> int:
+        """Count the number of fields with None values"""
+        return sum(1 for field_name, field_value in model.model_dump().items() if field_value is None)
+
 
 def get_all_fields(data: dict, prefix: str = ""):
     """Flatten nested dict to dot notation"""
@@ -461,10 +464,12 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
         # Initialize RapidAPI fetcher with dynamic SSM parameter paths
         search_url                  = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/search_url")
         business_detail_url         = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/business_detail_url")
+        # business_photos_url         = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/business_photos_url")
+        business_photos_url        = "https://local-business-data.p.rapidapi.com/business-photos"
         api_key                     = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/api_key")
         host                        = get_ssm_parameter_value(f"/{settings.PROJECT_NAME}/{settings.STAGE}/rapid_google_maps_api/host")
 
-        rapid_api = RapidAPIDetailsFetcher(search_url, business_detail_url, api_key, host)
+        rapid_api = RapidAPIDetailsFetcher(search_url, business_detail_url, business_photos_url, api_key, host)
 
         # Initialize the query parameters    
         querystring = {
@@ -491,11 +496,11 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                     message="Provided place_url is not a valid Google Maps URL."
                 )
 
-            # First extract business ID from the resolved URL
-            business_id = rapid_api.extract_business_id_from_url(resolved_url)
+            # First extract business IDs from the resolved URL
+            business_ids = rapid_api.extract_business_id_from_url(resolved_url)
 
-            if not business_id:
-                logger.info("No business ID found in the provided place_url.")
+            if not business_ids:
+                logger.info("No business IDs found in the provided place_url.")
 
                 # Fallback to extracting place name and coordinates
                 place_name = rapid_api.extract_place_name_from_url(resolved_url)
@@ -517,7 +522,7 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 use_business_id = True
                 # Use business ID to get details
                 querystring.update({
-                    "business_id": business_id
+                    "business_id": business_ids
                 })
 
         elif profile_id:
@@ -564,10 +569,104 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 message="Either site_id or place_url must be provided to extract Google Maps data."
             )
 
+        if querystring.get('business_ids'):
+            # Check if only one business id, then no need to select best
+            if len(querystring['business_ids']) == 1:
+                querystring['business_id'] = querystring['business_ids'][0]
+
+            # Multiple business IDs found, select the best one based on data completeness
+            else:
+                # We will track the best business ID and Data based on null field count
+            
+                best_data = None
+                best_business_id = None
+                min_null_count = float('inf')
+
+                logger.info(f"Found {len(querystring['business_ids'])} business IDs, selecting best match...")
+
+                for business_id in querystring['business_ids']:
+                    querystring['business_id'] = business_id
+
+                    # Fetch data for this business_id
+                    response = rapid_api.get_location_business_data(
+                        query_string=querystring,
+                        use_business_id=True,
+                        get_photos=True
+                    )
+                    # Validate response
+                    if not response or not response.get('success'):
+                        logger.warning(f"Business ID {business_id} - API call failed")
+                        continue
+                    
+                    api_data = response.get('data', {})
+
+                    if not api_data:
+                        logger.warning(f"Business ID {business_id} - No business data returned")
+                        continue
+
+                    try:
+
+                        data = GoogleMapsBusinessData(**api_data[0])
+                        null_count = get_null_field_count(data)
+
+                        logger.info(f"Business ID {business_id} - Null field count: {null_count}")
+
+                        #Lower the null count, better the data
+                        if null_count < min_null_count:
+                            min_null_count = null_count
+                            best_business_id = business_id
+                            best_data = data # Store the best data found, No need to validate as it is already validated
+
+                    except Exception as e:
+                        logger.warning(f"Business ID {business_id} - Validation error: {e}")
+                        continue        
+
+                 # Use the best business_id found, or fall back to first one
+                if best_business_id and best_data:
+                    try: 
+                        querystring['business_id'] = best_business_id
+                        logger.info(f"Selected business ID: {best_business_id} (null count: {min_null_count})")
+
+                        processed_google_maps_data = process_google_maps_data(best_data)
+
+                        # Insert google maps data into database
+                        insert_result = await insert_google_maps_data(db, processed_google_maps_data)
+
+                        # Return structured response with validated data
+                        return GoogleMapsDataResponse(
+                            status=ResponseStatus.SUCCESS,
+                            message="Location data from Google Maps retrieved successfully",
+                            google_maps_data=validated_response if validated_response else google_maps_data.get('data'),
+                            field_descriptions=GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
+                            records_processed=insert_result.get('processed'),
+                            records_deleted=insert_result.get('deleted')
+                        )
+                    except Exception as e:
+                        logger.error(f"Error updating site data google maps: {e}", exc_info=True)
+                        return GoogleMapsDataResponse(
+                            status=ResponseStatus.ERROR,
+                            message=f"Error updating site data google maps: {str(e)}",
+                            google_maps_data=None,
+                            field_descriptions=None,
+                            records_processed=None,
+                            records_deleted=None
+                        )
+                else:
+                    logger.error("No valid business data found for any business ID")
+                    return GoogleMapsDataResponse(
+                        status=ResponseStatus.ERROR,
+                        message="No valid business data found for any business ID in the URL",
+                        google_maps_data=None,
+                        field_descriptions=None,
+                        records_processed=None,
+                        records_deleted=None
+                    )
+
         # Get details using RapidAPI Google Maps fetcher
         google_maps_data = rapid_api.get_location_business_data(
             query_string=querystring,
-            use_business_id=use_business_id
+            use_business_id=use_business_id,
+            get_photos=True
         )
 
         if not google_maps_data:
@@ -623,9 +722,9 @@ if __name__ == "__main__":
 
     # Test with all question types from the schema
     request = GetLocationDataGoogleMapsForm(
-        user_id=43,
-        profile_id='84000231-akdh-phoenix-arizona-49d4a6',
-        # place_url="https://maps.app.goo.gl/MSfE3n5adnebyHMn7"
+        user_id=33,
+        profile_id='dana-farber-mas-boston-massachusetts-a724c1',
+        place_url="https://maps.app.goo.gl/4LbsN7LL2HYZiAVNA"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
