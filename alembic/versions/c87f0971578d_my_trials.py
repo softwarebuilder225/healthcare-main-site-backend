@@ -140,14 +140,35 @@ def upgrade() -> None:
         schema='my_trials'
     )
 
-    # Create my_trials_deliverables table
+    # Create workflow_definitions table (before my_trials_deliverables so FK can be defined inline)
+    create_table_safely('workflow_definitions',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('name', sa.String(100), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('workflow_type', workflow_type, nullable=False),
+        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
+        sa.Column('is_default', sa.Boolean(), server_default='false', nullable=True),
+        sa.Column('stages_config', postgresql.JSONB(), server_default='{}', nullable=True),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+    ],
+        schema='my_trials'
+    )
+
+    # Create my_trials_deliverables table (now with inline FK to workflow_definitions)
     create_table_safely('my_trials_deliverables',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('my_trials_id', sa.BigInteger(), nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
         sa.Column('deliverable_uq_id', deliverable_type, nullable=False),
-        sa.Column('workflow_definition_id', sa.BigInteger(), nullable=True),
+        sa.Column('workflow_definition_id', sa.BigInteger(), sa.ForeignKey('my_trials.workflow_definitions.id'), nullable=True),
         sa.Column('status', my_trials_status, nullable=False, server_default='draft'),
         sa.Column('name', sa.String(255), nullable=False),
         sa.Column('description', sa.Text(), nullable=True),
@@ -166,6 +187,7 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['my_trials_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['workflow_definition_id'], ['my_trials.workflow_definitions.id']),
         sa.UniqueConstraint('my_trials_id', 'deliverable_uq_id', name='uq_my_trials_deliverables'),
     ],
         schema='my_trials'
@@ -193,35 +215,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
-    )
-
-    create_table_safely('workflow_definitions',
-    [
-        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('name', sa.String(100), nullable=False),
-        sa.Column('description', sa.Text(), nullable=True),
-        sa.Column('workflow_type', workflow_type, nullable=False),
-        sa.Column('is_active', sa.Boolean(), server_default='true', nullable=True),
-        sa.Column('is_default', sa.Boolean(), server_default='false', nullable=True),
-        sa.Column('stages_config', postgresql.JSONB(), server_default='{}', nullable=True),
-        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('created_by', sa.BigInteger(), nullable=True),
-        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
-        sa.Column('updated_by', sa.BigInteger(), nullable=True),
-    ],
-    [
-        sa.PrimaryKeyConstraint('id'),
-    ],
-        schema='my_trials'
-    )
-
-    # Add FK to my_trials_deliverables table after workflow_definitions exists
-    op.create_foreign_key(
-        'fk_my_trials_deliverables_workflow_definition',
-        'my_trials_deliverables', 'workflow_definitions',
-        ['workflow_definition_id'], ['id'],
-        source_schema='my_trials',
-        referent_schema='my_trials'
     )
 
     # Create section_list table
