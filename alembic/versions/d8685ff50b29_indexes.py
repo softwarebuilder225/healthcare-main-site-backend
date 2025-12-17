@@ -572,34 +572,14 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_trial_finder_child', 'kitsa_trial_finder_dashboard', ['child'], 'kitsa')
     create_index_if_not_exists('idx_trial_finder_older_adult', 'kitsa_trial_finder_dashboard', ['older_adult'], 'kitsa')
     
-    # Array column GIN indexes for array containment queries (critical for performance)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (conditions)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_countries_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_countries)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (sponsors)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (interventions)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_keywords_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (keywords)
-    """)
+    # NOTE: Removed basic GIN array indexes - replaced with trigram indexes below for better ILIKE performance
+    # Basic GIN indexes only help with exact containment (@>, &&) which we don't use
+    # Our queries use array_to_string().ilike() which benefits from trigram indexes instead
+    
+    # Keep facility_dashboard GIN as it may be used elsewhere for exact matching
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_dashboard_gin 
         ON kitsa.kitsa_trial_finder_dashboard USING GIN (facility_dashboard)
-    """)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_trial_finder_trial_identifier_gin 
-        ON kitsa.kitsa_trial_finder_dashboard USING GIN (trial_identifier)
     """)
     
     # CRITICAL: Composite indexes for common multi-filter patterns (MAJOR PERFORMANCE BOOST)
@@ -621,6 +601,45 @@ def upgrade() -> None:
                                     'brief_title', 'kitsa')
     create_lower_index_if_not_exists('idx_trial_finder_lead_sponsor_lower', 'kitsa_trial_finder_dashboard', 
                                     'lead_sponsor', 'kitsa')
+    
+    # CRITICAL: Trigram GIN indexes for FAST case-insensitive pattern matching on array fields
+    # These enable 10-50x faster ILIKE '%term%' queries on array_to_string conversions
+    # Essential for trial finder smart search performance with partial matching
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(conditions, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(sponsors, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(interventions, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_keywords_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(keywords, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_trial_identifier_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(trial_identifier, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_countries_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(facility_countries, ' ') gin_trgm_ops)
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_trial_finder_facilities_trgm 
+        ON kitsa.kitsa_trial_finder_dashboard 
+        USING gin (array_to_string(facilities, ' ') gin_trgm_ops)
+    """)
 
     # --------------------------------------------
     # Indexes for Pipeline Operations
