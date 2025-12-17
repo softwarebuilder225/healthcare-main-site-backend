@@ -26,6 +26,8 @@ def upgrade() -> None:
     op.execute("CREATE SCHEMA IF NOT EXISTS map_layers")
     op.execute('CREATE SCHEMA IF NOT EXISTS sites')
 
+    op.execute('CREATE SCHEMA IF NOT EXISTS social')
+
     op.execute('CREATE SCHEMA IF NOT EXISTS smart_match')
     op.execute('CREATE SCHEMA IF NOT EXISTS fhir')  
     op.execute('CREATE SCHEMA IF NOT EXISTS patschema')

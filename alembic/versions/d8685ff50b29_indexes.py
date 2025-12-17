@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: df7f510f5272
+Revises: e5f6bbcef989
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = 'df7f510f5272'
+down_revision: Union[str, None] = 'e5f6bbcef989'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -906,6 +906,152 @@ def upgrade() -> None:
         CREATE UNIQUE INDEX IF NOT EXISTS uq_site_curation_team_member 
         ON kitsa.site_curation_team_member (kitsa_id, user_id, role)
     """)
+
+    # --------------------------------------------
+    # Indexes for Social Media Schema
+    # --------------------------------------------
+
+    # Posts table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'posts', 'social')
+    
+    # CRITICAL: Main foreign key indexes for joins
+    create_index_if_not_exists('idx_social_posts_user_id', 'posts', ['user_id'], 'social')
+    create_index_if_not_exists('idx_social_posts_organization_id', 'posts', ['organization_id'], 'social')
+    create_index_if_not_exists('idx_social_posts_parent_post_id', 'posts', ['parent_post_id'], 'social')
+    
+    # CRITICAL: Feed generation indexes - most common query patterns
+    # User's own posts (profile page)
+    create_index_if_not_exists('idx_social_posts_user_created', 'posts', ['user_id', 'created_at'], 'social')
+    # Organization posts (org profile page)
+    create_index_if_not_exists('idx_social_posts_org_created', 'posts', ['organization_id', 'created_at'], 'social')
+    
+    # CRITICAL: Home feed query optimization - exclude deleted posts, sort by recent
+    create_index_if_not_exists('idx_social_posts_deleted_created', 'posts', ['is_deleted', 'created_at'], 'social')
+    # Partial index for active posts only (most queries filter deleted)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_posts_active_created_partial 
+        ON social.posts (created_at DESC) 
+        WHERE is_deleted = false
+    """)
+    
+    # Filter indexes for post discovery and search
+    create_index_if_not_exists('idx_social_posts_post_type', 'posts', ['post_type'], 'social')
+    create_index_if_not_exists('idx_social_posts_visibility', 'posts', ['visibility'], 'social')
+    
+    # Composite indexes for filtered feeds
+    create_index_if_not_exists('idx_social_posts_type_created', 'posts', ['post_type', 'created_at'], 'social')
+    create_index_if_not_exists('idx_social_posts_visibility_created', 'posts', ['visibility', 'created_at'], 'social')
+    
+    # CRITICAL: Revenue-driver posts (trial announcements, advertisements)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_posts_revenue_types_partial 
+        ON social.posts (post_type, created_at DESC) 
+        WHERE post_type IN ('trial_announcement', 'advertisement') AND is_deleted = false
+    """)
+    
+    # Repost chain traversal
+    create_index_if_not_exists('idx_social_posts_parent_created', 'posts', ['parent_post_id', 'created_at'], 'social')
+    
+    # GIN index for tags array - hashtag search
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_posts_tags_gin 
+        ON social.posts USING GIN (tags)
+    """)
+    
+    # GIN index for post_metadata JSONB - flexible filtering
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_posts_metadata_gin 
+        ON social.posts USING GIN (post_metadata)
+    """)
+    
+    # Engagement metrics indexes for trending/popular posts
+    create_index_if_not_exists('idx_social_posts_like_count', 'posts', ['like_count'], 'social')
+    create_index_if_not_exists('idx_social_posts_view_count', 'posts', ['view_count'], 'social')
+    
+    # Composite for trending algorithm: engagement + recency
+    create_index_if_not_exists('idx_social_posts_trending', 'posts', ['created_at', 'like_count', 'comment_count', 'view_count'], 'social')
+
+    # PostMedia table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'post_media', 'social')
+    create_index_if_not_exists('idx_social_post_media_post_id', 'post_media', ['post_id'], 'social')
+    create_index_if_not_exists('idx_social_post_media_type', 'post_media', ['media_type'], 'social')
+    
+    # Composite index for ordered media retrieval
+    create_index_if_not_exists('idx_social_post_media_post_order', 'post_media', ['post_id', 'media_order'], 'social')
+
+    # Follow table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'follows', 'social')
+    
+    # CRITICAL: Feed generation - find all posts from followed entities
+    # User following users
+    create_index_if_not_exists('idx_social_follows_follower_user', 'follows', ['follower_user_id'], 'social')
+    # User following orgs
+    create_index_if_not_exists('idx_social_follows_follower_user_following_org', 'follows', ['follower_user_id', 'following_org_id'], 'social')
+    # Org following users
+    create_index_if_not_exists('idx_social_follows_follower_org', 'follows', ['follower_org_id'], 'social')
+    
+    # CRITICAL: Profile page - show followers/following lists
+    create_index_if_not_exists('idx_social_follows_following_user', 'follows', ['following_user_id'], 'social')
+    create_index_if_not_exists('idx_social_follows_following_org', 'follows', ['following_org_id'], 'social')
+    
+    # Composite indexes for "who follows who" checks (profile "Follow" button state)
+    create_index_if_not_exists('idx_social_follows_follower_user_following_user', 'follows', ['follower_user_id', 'following_user_id'], 'social')
+    create_index_if_not_exists('idx_social_follows_follower_org_following_user', 'follows', ['follower_org_id', 'following_user_id'], 'social')
+    create_index_if_not_exists('idx_social_follows_follower_org_following_org', 'follows', ['follower_org_id', 'following_org_id'], 'social')
+    
+    # Follower/following count aggregations
+    create_index_if_not_exists('idx_social_follows_created_at', 'follows', ['created_at'], 'social')
+
+    # Like table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'likes', 'social')
+    
+    # CRITICAL: Check if user liked a post (for UI state)
+    create_index_if_not_exists('idx_social_likes_user_id', 'likes', ['user_id'], 'social')
+    create_index_if_not_exists('idx_social_likes_post_id', 'likes', ['post_id'], 'social')
+    
+    # User's liked posts feed
+    create_index_if_not_exists('idx_social_likes_user_created', 'likes', ['user_id', 'created_at'], 'social')
+    
+    # Post's like count aggregation (denormalized, but may need recalculation)
+    create_index_if_not_exists('idx_social_likes_post_created', 'likes', ['post_id', 'created_at'], 'social')
+
+    # Comment table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'comments', 'social')
+    
+    # CRITICAL: Display comments for a post
+    create_index_if_not_exists('idx_social_comments_post_id', 'comments', ['post_id'], 'social')
+    create_index_if_not_exists('idx_social_comments_user_id', 'comments', ['user_id'], 'social')
+    create_index_if_not_exists('idx_social_comments_parent_comment_id', 'comments', ['parent_comment_id'], 'social')
+    
+    # CRITICAL: Top-level comments ordered by recency (exclude deleted)
+    create_index_if_not_exists('idx_social_comments_post_deleted_created', 'comments', ['post_id', 'is_deleted', 'created_at'], 'social')
+    
+    # Partial index for active comments only
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_comments_post_active_created_partial 
+        ON social.comments (post_id, created_at DESC) 
+        WHERE is_deleted = false AND status = 'active'
+    """)
+    
+    # Thread traversal - replies to a comment
+    create_index_if_not_exists('idx_social_comments_parent_created', 'comments', ['parent_comment_id', 'created_at'], 'social')
+    
+    # User's comment history
+    create_index_if_not_exists('idx_social_comments_user_created', 'comments', ['user_id', 'created_at'], 'social')
+    
+    # Comment status filtering (moderation)
+    create_index_if_not_exists('idx_social_comments_status', 'comments', ['status'], 'social')
+    create_index_if_not_exists('idx_social_comments_post_status', 'comments', ['post_id', 'status'], 'social')
+    
+    # GIN index for comment_metadata JSONB
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_social_comments_metadata_gin 
+        ON social.comments USING GIN (comment_metadata)
+    """)
+    
+    # Popular comments (for "Top Comments" sorting)
+    create_index_if_not_exists('idx_social_comments_like_count', 'comments', ['like_count'], 'social')
+    create_index_if_not_exists('idx_social_comments_post_likes', 'comments', ['post_id', 'like_count'], 'social')
 
     print("********************************************************************")
     print("********************************************************************")
