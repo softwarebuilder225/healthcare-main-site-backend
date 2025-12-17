@@ -6,6 +6,7 @@ import os
 import json
 import logging
 import requests
+import enum
 from datetime import datetime
 from tqdm import tqdm
 from typing import Dict, Any, Optional, List
@@ -20,6 +21,7 @@ from common.utils.config_settings import get_settings
 from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.user.org import Organization
 from common.sqlalchemy_models.sites.site_data import SiteDataGoogleMaps
 from common.sqlalchemy_models.sites.site_data import (
     SiteDataGoogleMaps,
@@ -37,11 +39,16 @@ logging.basicConfig(
 )
 
 
+class ProfileType(enum.Enum):
+    SITE = "site"
+    ORG = "org" 
+
 class GetLocationDataGoogleMapsForm(BaseModel):
     """Request model for extraction of location data from Google Maps"""
 
     profile_id                      : Optional[str] = Field(None, description="Profile ID associated with the site")
     place_url                       : Optional[str] = Field(None, description="Google Maps Place URL")
+    type                            : ProfileType = Field(ProfileType.SITE, description="Type of profile")
     
     # System fields - will be set by the route handler
     user_id                         : Optional[int] = Field(None, description="User ID making the request - Added by system")
@@ -62,6 +69,7 @@ class GetLocationDataGoogleMapsForm(BaseModel):
             "example": {
                 "profile_id": '123',
                 "place_url": "https://maps.app.goo.gl/EWgpZyqgezt5j4yF6",
+                "type": "site",
                 "limit": 1,
                 "lat": 39.7796321,
                 "lng": -86.1830323,
@@ -450,12 +458,13 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
     """
     try:
         profile_id = form.profile_id
+        type = form.type
         place_url = form.place_url
 
-        if not profile_id and not place_url:
+        if not profile_id and not place_url and not type:
             return GoogleMapsDataResponse(
                 status=ResponseStatus.ERROR,
-                message="Either profile_id or place_url must be provided to extract Google Maps data."
+                message="Either profile_id or place_url or type must be provided to extract Google Maps data."
             )
         
         # Get settings for dynamic parameter paths
@@ -526,42 +535,76 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 })
 
         elif profile_id:
-            # 1. Check if site exists
-            site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
-            site_result = await db.execute(site_query)
-            site = site_result.scalars().first()
+
+            if type == ProfileType.SITE:
+                # Check type of profile and fetch site details accordingly
+                # Fetch site details for the given profile_id
+
+                site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
+                site_result = await db.execute(site_query)
+                site = site_result.scalars().first()
+                
+                if not site:
+                    return GoogleMapsDataResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Site with profile ID {profile_id} not found"
+                    )
+
+                # 2. Get site name, city, state.
+                site_query = select(KitsaSiteNameLocation.name,
+                                    KitsaSiteNameLocation.city,
+                                    KitsaSiteNameLocation.state,
+                                    KitsaSiteNameLocation.latitude,
+                                    KitsaSiteNameLocation.longitude
+                                ).where(KitsaSiteNameLocation.site_id == site.id)
+
+                site_result = await db.execute(site_query)
+                site_data = site_result.first()
+
+                if not site_data:
+                    return GoogleMapsDataResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Site name, city, state not found"
+                    )
+
+                site_name, city, state, latitude, longitude = site_data
+
+                querystring.update({
+                    "query": f"{site_name}, {city}, {state}",
+                    "lat": latitude,
+                    "lng": longitude,
+                    "zoom": form.zoom
+                })
+
+            elif type == ProfileType.ORG:
+                org_query = select(Organization).where(Organization.profile_id == profile_id)
+                org_result = await db.execute(org_query)
+                org = org_result.scalars().first()
+
+                if not org:
+                    return GoogleMapsDataResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Organization with profile ID {profile_id} not found"
+                    )
+
+                org_name = org.name
+                city = org.city
+                state = org.state
+                latitude = org.latitude
+                longitude = org.longitude
+
+                querystring.update({
+                    "query": f"{org_name}, {city}, {state}",
+                    "lat": latitude,
+                    "lng": longitude,
+                    "zoom": form.zoom
+                })
             
-            if not site:
+            else:
                 return GoogleMapsDataResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Site with profile ID {profile_id} not found"
-                )
-
-            # 2. Get site name, city, state.
-            site_query = select(KitsaSiteNameLocation.name,
-                                KitsaSiteNameLocation.city,
-                                KitsaSiteNameLocation.state,
-                                KitsaSiteNameLocation.latitude,
-                                KitsaSiteNameLocation.longitude
-                            ).where(KitsaSiteNameLocation.site_id == site.id)
-
-            site_result = await db.execute(site_query)
-            site_data = site_result.first()
-
-            if not site_data:
-                return GoogleMapsDataResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Site name, city, state not found"
-                )
-
-            site_name, city, state, latitude, longitude = site_data
-
-            querystring.update({
-                "query": f"{site_name}, {city}, {state}",
-                "lat": latitude,
-                "lng": longitude,
-                "zoom": form.zoom
-            })
+                    message=f"Invalid profile type: {type}. Must be 'site' or 'org'."
+                )    
         
         else:
             return GoogleMapsDataResponse(
@@ -723,8 +766,9 @@ if __name__ == "__main__":
     # Test with all question types from the schema
     request = GetLocationDataGoogleMapsForm(
         user_id=33,
-        profile_id='dana-farber-mas-boston-massachusetts-a724c1',
-        place_url="https://maps.app.goo.gl/4LbsN7LL2HYZiAVNA"
+        profile_id='7bef7059-8af6-4259-9b82-6b01bf226ff0',
+        type='org',
+        place_url="https://maps.app.goo.gl/MbbXQJ3i8iweMe3XA"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
