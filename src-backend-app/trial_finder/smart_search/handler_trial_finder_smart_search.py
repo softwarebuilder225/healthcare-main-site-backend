@@ -22,6 +22,14 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
 
+def array_to_string_immutable(column, delimiter=' '):
+    """
+    Use the custom IMMUTABLE array_to_string function for index matching.
+    This ensures queries use the GIN trigram indexes.
+    """
+    return func.kitsa.array_to_string_immutable(column, delimiter)
+
+
 class UserCoordinates(BaseModel):
     """User coordinates for location-based search"""
     latitude: float
@@ -95,19 +103,19 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
     # Matches trigram index delimiter for optimal performance
     if conditions:
         filters.append(or_(*[
-            func.array_to_string(TrialFinderDashboard.conditions, ' ').ilike(f'%{c}%')
+            array_to_string_immutable(TrialFinderDashboard.conditions).ilike(f'%{c}%')
             for c in conditions
         ]))
     
     if interventions:
         filters.append(or_(*[
-            func.array_to_string(TrialFinderDashboard.interventions, ' ').ilike(f'%{i}%')
+            array_to_string_immutable(TrialFinderDashboard.interventions).ilike(f'%{i}%')
             for i in interventions
         ]))
     
     if sponsors:
         filters.append(or_(*[
-            func.array_to_string(TrialFinderDashboard.sponsors, ' ').ilike(f'%{s}%')
+            array_to_string_immutable(TrialFinderDashboard.sponsors).ilike(f'%{s}%')
             for s in sponsors
         ]))
     
@@ -115,8 +123,8 @@ def build_trial_finder_filters(gender: List[str], age_range: Dict[str, bool], co
         keyword_filters = []
         for kw in all_keywords:
             keyword_filters.extend([
-                func.array_to_string(TrialFinderDashboard.keywords, ' ').ilike(f'%{kw}%'),
-                func.array_to_string(TrialFinderDashboard.trial_identifier, ' ').ilike(f'%{kw}%'),
+                array_to_string_immutable(TrialFinderDashboard.keywords).ilike(f'%{kw}%'),
+                array_to_string_immutable(TrialFinderDashboard.trial_identifier).ilike(f'%{kw}%'),
                 TrialFinderDashboard.nct_id.ilike(f'%{kw}%')
             ])
         filters.append(or_(*keyword_filters))
@@ -153,22 +161,22 @@ def apply_categorized_terms_filters(categorized_terms: Dict[str, Any]):
         # Array columns
         elif column == 'sponsors':
             filters.append(or_(*[
-                func.array_to_string(TrialFinderDashboard.sponsors, ' ').ilike(f'%{t}%')
+                array_to_string_immutable(TrialFinderDashboard.sponsors).ilike(f'%{t}%')
                 for t in terms_list
             ]))
         elif column == 'conditions':
             filters.append(or_(*[
-                func.array_to_string(TrialFinderDashboard.conditions, ' ').ilike(f'%{t}%')
+                array_to_string_immutable(TrialFinderDashboard.conditions).ilike(f'%{t}%')
                 for t in terms_list
             ]))
         elif column == 'facilities':
             filters.append(or_(*[
-                func.array_to_string(TrialFinderDashboard.facilities, ' ').ilike(f'%{t}%')
+                array_to_string_immutable(TrialFinderDashboard.facilities).ilike(f'%{t}%')
                 for t in terms_list
             ]))
         elif column == 'interventions':
             filters.append(or_(*[
-                func.array_to_string(TrialFinderDashboard.interventions, ' ').ilike(f'%{t}%')
+                array_to_string_immutable(TrialFinderDashboard.interventions).ilike(f'%{t}%')
                 for t in terms_list
             ]))
     
@@ -269,7 +277,7 @@ async def handler(form: TrialFinderSmartSearchForm, db: DBSession):
         # Country filter
         if form.country:
             all_filters.append(
-                func.array_to_string(TrialFinderDashboard.facility_countries, ' ').ilike(f'%{form.country}%')
+                array_to_string_immutable(TrialFinderDashboard.facility_countries).ilike(f'%{form.country}%')
             )
         
         # Define columns to select
@@ -436,7 +444,7 @@ if __name__ == "__main__":
     request = TrialFinderSmartSearchForm(
         user_id=None,
         # query="trials recruiting for breast cancer",
-        conditions=[],
+        conditions=['breast cancer'],
         interventions=[],
         sponsors=['novartis'],
         all_keywords=[],

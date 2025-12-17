@@ -605,40 +605,54 @@ def upgrade() -> None:
     # CRITICAL: Trigram GIN indexes for FAST case-insensitive pattern matching on array fields
     # These enable 10-50x faster ILIKE '%term%' queries on array_to_string conversions
     # Essential for trial finder smart search performance with partial matching
+    
+    # Create IMMUTABLE wrapper functions for array_to_string (required for GIN indexes)
+    # Use anyarray to accept any array type (text[], varchar[], etc.)
+    op.execute("""
+        CREATE OR REPLACE FUNCTION kitsa.array_to_string_immutable(anyarray, text)
+        RETURNS text
+        LANGUAGE sql
+        IMMUTABLE
+        PARALLEL SAFE
+        AS $function$
+            SELECT array_to_string($1, $2)
+        $function$
+    """)
+    
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_conditions_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(conditions, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(conditions, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_sponsors_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(sponsors, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(sponsors, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_interventions_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(interventions, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(interventions, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_keywords_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(keywords, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(keywords, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_trial_identifier_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(trial_identifier, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(trial_identifier, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_facility_countries_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(facility_countries, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(facility_countries, ' ') gin_trgm_ops)
     """)
     op.execute("""
         CREATE INDEX IF NOT EXISTS idx_trial_finder_facilities_trgm 
         ON kitsa.kitsa_trial_finder_dashboard 
-        USING gin (array_to_string(facilities, ' ') gin_trgm_ops)
+        USING gin (kitsa.array_to_string_immutable(facilities, ' ') gin_trgm_ops)
     """)
 
     # --------------------------------------------
@@ -1082,4 +1096,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade schema."""
-    pass
+    # Drop the IMMUTABLE wrapper function
+    op.execute("DROP FUNCTION IF EXISTS kitsa.array_to_string_immutable(anyarray, text)")
