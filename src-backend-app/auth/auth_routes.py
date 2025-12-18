@@ -39,7 +39,7 @@ async def pre_register(user_data: PreRegisterRequest, db: DBSession):
     return await pre_register_handler(user_data, db)
 
 # Login
-@with_rate_limit(requests=5, window=300)  # 5 login attempts per 5 minutes to prevent brute force
+@with_rate_limit(requests=10, window=300)  # 10 login attempts per 5 minutes to prevent brute force
 @auth_router.post("/login")
 async def login(request: Request,
                 login_data: LoginRequest,

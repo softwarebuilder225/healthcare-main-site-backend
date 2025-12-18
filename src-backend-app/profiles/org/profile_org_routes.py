@@ -73,9 +73,9 @@ async def get_location_data_google_maps(
     return await handler_profile_google_maps_fetch(form, db)
 
 
-@with_cache_invalidation(keys=["profile/org/*"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=30, window=60)  # 30 sync requests per minute
 @profile_orgs_router.post("/google-maps/sync", summary="Sync organization data with Google Maps information")
+@with_cache_invalidation(keys=["profile/org/*"], invalidation_keys=["profile_id"])
 async def sync_org_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,
@@ -101,9 +101,9 @@ async def sync_org_data_google_maps(
 # -----------------------------------------
 
 # Get Org Basic Info
-@with_cache(key="profile/org/info", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/detail/info", summary="Get organization detail information")
+@with_cache(key="profile/org/info", invalidation_keys=["profile_id"])
 async def get_org_detail_info(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -159,9 +159,9 @@ async def get_org_profile_id(
 
 
 # Get Org Simplified Detail
-@with_cache(key="profile/org/simplified", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/simplified", summary="Get simplified organization detail")
+@with_cache(key="profile/org/simplified", invalidation_keys=["profile_id"])
 async def get_org_simplified_detail(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -190,9 +190,9 @@ async def get_org_simplified_detail(
 
 # Update Organization Contact Information
 
-@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 contact updates per minute
 @profile_orgs_router.put("/{profile_id}/contact", summary="Update organization contact information")
+@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 async def update_organization_contact(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -234,9 +234,9 @@ async def update_organization_contact(
 
 # Update Organization Basic Information
 
-@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 info updates per minute
 @profile_orgs_router.put("/{profile_id}/info", summary="Update organization basic information")
+@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 async def update_organization_info(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -273,9 +273,9 @@ async def update_organization_info(
 
 # Update Organization Location Information
 
-@with_cache_invalidation(keys=["profile/org/location", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 location updates per minute
 @profile_orgs_router.put("/{profile_id}/location", summary="Update organization location")
+@with_cache_invalidation(keys=["profile/org/location", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 async def update_organization_location(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -316,9 +316,9 @@ async def update_organization_location(
 
 # Update Organization Profile ID
 
-@with_cache_invalidation(keys=["profile/org/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 profile updates per minute
 @profile_orgs_router.put("/{profile_id}/profile-id", summary="Update organization profile_id")
+@with_cache_invalidation(keys=["profile/org/info"], invalidation_keys=["profile_id"])
 async def update_organization_profile(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -359,6 +359,7 @@ async def update_organization_profile(
 # -----------------------------------------
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/sites", summary="Get organization sites list")
+@with_cache(key="profile/org/sites", invalidation_keys=["profile_id"], ttl=3600)  # 1 hour cache
 async def get_org_detail_sites(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -480,9 +481,11 @@ async def get_org_detail_sites(
 # -----------------------------------------
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute for authenticated management
 @profile_orgs_router.get("/sites", summary="Get Sites managed by the active organization")
+@with_cache(key="profile/org/managed_sites", invalidation_keys=["active_org_id"], ttl=1800)  # 30 minutes cache
 async def get_managed_sites(
     user_context        : OrgViewerContext,
     db                  : DBSession,
+    active_org_id       : int = Query(None, description="Active organization ID (auto-filled from context)", include_in_schema=False),
     page                : int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit               : int = Query(20, ge=1, le=100, description="Number of items per page"),
     
@@ -533,6 +536,7 @@ async def get_managed_sites(
     """
     # Extract user context data
     user_id = user_context["user_id"]
+    # Override active_org_id from user_context (for caching to work properly)
     active_org_id = user_context["active_org_id"]
     
     # Build filters dictionary
@@ -582,9 +586,9 @@ async def get_managed_sites(
 # -----------------------------------------
 
 # Get Organization Photos
-@with_cache(key="profile/org/photos", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_orgs_router.get("/{profile_id}/photos", summary="List organization photos")
+@with_cache(key="profile/org/photos", invalidation_keys=["profile_id"])
 async def list_organization_photos(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -604,9 +608,9 @@ async def list_organization_photos(
 
 # Delete Organization Photo
 
-@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 photo deletions per minute
 @profile_orgs_router.delete("/{profile_id}/photos/{photo_id}", summary="Delete organization photo")
+@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 async def delete_organization_photo(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -640,9 +644,9 @@ async def delete_organization_photo(
 
 # Delete All Organization Photos
 
-@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 bulk deletions per minute
 @profile_orgs_router.delete("/{profile_id}/photos", summary="Delete all organization photos")
+@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 async def delete_all_organization_photos(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -676,9 +680,9 @@ async def delete_all_organization_photos(
 
 # Upload Organization Photos
 
-@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 photo uploads per minute
 @profile_orgs_router.post("/{profile_id}/photos", summary="Upload organization photos")
+@with_cache_invalidation(keys=["profile/org/photos", "profile/org/info"], invalidation_keys=["profile_id"])
 async def upload_organization_photos(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -717,9 +721,9 @@ async def upload_organization_photos(
 # -----------------------------------------
 
 # Get Organization Profile Photo
-@with_cache(key="profile/org/profile_photo", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_orgs_router.get("/{profile_id}/profile-photo", summary="List organization profile photos")
+@with_cache(key="profile/org/profile_photo", invalidation_keys=["profile_id"])
 async def list_organization_profile_photos(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -739,9 +743,9 @@ async def list_organization_profile_photos(
 
 
 # Delete Organization Profile Photo
-@with_cache_invalidation(keys=["profile/org/profile_photo", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 profile photo deletions per minute
 @profile_orgs_router.delete("/{profile_id}/profile-photo", summary="Delete organization profile photo")
+@with_cache_invalidation(keys=["profile/org/profile_photo", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 async def delete_organization_profile_photo(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -771,9 +775,9 @@ async def delete_organization_profile_photo(
 
 # Update Organization Profile Photo
 
-@with_cache_invalidation(keys=["profile/org/profile_photo", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 profile photo updates per minute
 @profile_orgs_router.put("/{profile_id}/profile-photo", summary="Update organization profile photo")
+@with_cache_invalidation(keys=["profile/org/profile_photo", "profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
 async def update_organization_profile_photo(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -810,9 +814,9 @@ async def update_organization_profile_photo(
 # -----------------------------------------
 
 # Get Organization Q&A Answers Data
-@with_cache(key="profile/org/qa", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/detail/qa", summary="Get organization Q&A data")
+@with_cache(key="profile/org/qa", invalidation_keys=["profile_id"])
 async def get_org_detail_qa(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -835,9 +839,9 @@ async def get_org_detail_qa(
     return await handler_get_org_qa(request, db)
 
 # Get Organization Q&A Question Definitions
-@with_cache(key="profile/org/qa_def", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/qa/def", summary="Get question definitions for organization Q&A form")
+@with_cache(key="profile/org/qa_def", invalidation_keys=["profile_id"])
 async def get_org_qa_definitions(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -867,9 +871,9 @@ async def get_org_qa_definitions(
 
 # Update Organization Q&A Answers
 
-@with_cache_invalidation(keys=["profile/org/qa", "profile/org/qa_def"], invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
 @profile_orgs_router.put("/{profile_id}/qa", summary="Update organization Q&A information")
+@with_cache_invalidation(keys=["profile/org/qa", "profile/org/qa_def"], invalidation_keys=["profile_id"])
 async def update_organization_qa(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -932,9 +936,9 @@ async def update_organization_qa(
 # -----------------------------------------
 
 # Get Organization Team Members
-@with_cache(key="profile/org/team_members", invalidation_keys=["profile_id"])
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_orgs_router.get("/{profile_id}/detail/team_members", summary="Get organization team members")
+@with_cache(key="profile/org/team_members", invalidation_keys=["profile_id"])
 async def get_org_detail_team_members(
     user_context: OptionalUserContext,
     profile_id: str,

@@ -19,9 +19,9 @@ trial_finder_router = APIRouter()
 
 
 # Trial Finder Dashboard Route
-@with_cache(key="trial_finder_dashboard", invalidation_keys= [], ttl=86400)  # 24 hours cache
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @trial_finder_router.get("/dashboard", summary="Get Trial Finder Dashboard")
+@with_cache(key="trial_finder_dashboard", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_finder_dashboard(
     user_context: OptionalUserContext,
     db: DBSession,
@@ -70,9 +70,9 @@ async def get_trial_finder_dashboard(
 
 
 # Trial Finder Statistics Route
-@with_cache(key="trial_finder_statistics", invalidation_keys= [], ttl=86400)  # 24 hours cache
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute (expensive aggregations)
 @trial_finder_router.get("/statistics", summary="Get Trial Finder Statistics")
+@with_cache(key="trial_finder_statistics", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_finder_statistics(
     user_context: OptionalUserContext,
     db: DBSession,
@@ -122,9 +122,9 @@ async def get_trial_finder_statistics(
 
 
 # Trial Finder Smart Search Route
-@with_cache(key="trial_finder_smart_search", invalidation_keys= [], ttl=86400)  # 24 hours cache
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @trial_finder_router.get("/smart_search", summary="Smart Search Clinical Trials")
+@with_cache(key="trial_finder_smart_search", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def smart_search_trials(
     user_context: OptionalUserContext,
     db: DBSession,
@@ -200,9 +200,9 @@ async def smart_search_trials(
 
 
 # Trial Detail Route
-@with_cache(key="trial_finder_detail", invalidation_keys= [], ttl=86400)  # 24 hours cache
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @trial_finder_router.get("/detail/{nct_id}", summary="Get Trial Details")
+@with_cache(key="trial_finder_detail", invalidation_keys= [], ttl=86400)  # 24 hours cache
 async def get_trial_detail(
     user_context: OptionalUserContext,
     db: DBSession,

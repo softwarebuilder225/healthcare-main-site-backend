@@ -163,6 +163,7 @@ async def get_site_list_geojson(
 
 @with_rate_limit(requests=10, window=60)  # 10 requests per minute (20 for authenticated)
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
+@with_cache(key="site_list/table", invalidation_keys=[], ttl=36000)  # 10 hours cache
 async def get_site_list_table(
     user_context            : OptionalUserContext,
     db                      : DBSession,

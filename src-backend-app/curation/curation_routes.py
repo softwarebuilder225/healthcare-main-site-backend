@@ -1,9 +1,13 @@
 from fastapi import APIRouter, Path, Query
 from typing import Optional, List
+import logging
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
-from common.cache.route_cache import with_cache_invalidation
+from common.cache.route_cache import with_cache_invalidation, invalidate_cache_for_entities
+from common.cache.redis_config import get_redis_client
+
+logger = logging.getLogger(__name__)
 
 
 # Create router with prefix and tag
@@ -419,7 +423,44 @@ async def update_organisation_site_associations(
     }
     ```
     """
-    return await handler_curation_update_org_site_association(form_data, db)
+    result = await handler_curation_update_org_site_association(form_data, db)
+    
+    # Invalidate cache for all affected organizations (added, existing, and deleted)
+    all_affected_org_ids = list(set(
+        (result.data.get("created_org_ids", []) if hasattr(result, "data") and result.data else []) +
+        (result.data.get("existing_org_ids", []) if hasattr(result, "data") and result.data else []) +
+        (result.data.get("deleted_org_ids", []) if hasattr(result, "data") and result.data else [])
+    ))
+    
+    if all_affected_org_ids:
+        try:
+            # Query to get profile_ids for all affected org_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.user.org import Organization
+            
+            stmt = select(Organization.profile_id).where(Organization.id.in_(all_affected_org_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                # Invalidate profile/org/sites (uses profile_id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/sites"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/managed_sites"],
+                    invalidation_params={"active_org_id": all_affected_org_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            # Log but don't fail the request if cache invalidation fails
+            logger.error(f"Cache invalidation failed for org-site associations: {e}")
+    
+    return result
 
 
 @curation_router.post("/update/bulk_add_org_to_sites", summary="Bulk Add Organization to Multiple Sites")
@@ -475,7 +516,37 @@ async def bulk_add_organization_to_sites(
     }
     ```
     """
-    return await handler_curation_bulk_add_org_to_sites(form_data, db)
+    result = await handler_curation_bulk_add_org_to_sites(form_data, db)
+    
+    # Invalidate cache for the organization that was added to sites
+    if form_data.org_id:
+        try:
+            # Query to get profile_id for the org_id
+            from sqlalchemy import select
+            from common.sqlalchemy_models.user.org import Organization
+            
+            stmt = select(Organization.profile_id).where(Organization.id == form_data.org_id)
+            result_row = await db.execute(stmt)
+            profile_id = result_row.scalar_one_or_none()
+            
+            if profile_id:
+                redis = await get_redis_client()
+                # Invalidate profile/org/sites (uses profile_id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/sites"],
+                    invalidation_params={"profile_id": profile_id},
+                    redis=redis
+                )
+                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/managed_sites"],
+                    invalidation_params={"active_org_id": form_data.org_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for bulk_add_org_to_sites: {e}")
+    
+    return result
 
 
 @curation_router.post("/update/bulk_remove_org_from_sites", summary="Bulk Remove Organization from Multiple Sites")
@@ -531,7 +602,37 @@ async def bulk_remove_organization_from_sites(
     }
     ```
     """
-    return await handler_curation_bulk_remove_org_from_sites(form_data, db)
+    result = await handler_curation_bulk_remove_org_from_sites(form_data, db)
+    
+    # Invalidate cache for the organization that was removed from sites
+    if form_data.org_id:
+        try:
+            # Query to get profile_id for the org_id
+            from sqlalchemy import select
+            from common.sqlalchemy_models.user.org import Organization
+            
+            stmt = select(Organization.profile_id).where(Organization.id == form_data.org_id)
+            result_row = await db.execute(stmt)
+            profile_id = result_row.scalar_one_or_none()
+            
+            if profile_id:
+                redis = await get_redis_client()
+                # Invalidate profile/org/sites (uses profile_id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/sites"],
+                    invalidation_params={"profile_id": profile_id},
+                    redis=redis
+                )
+                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
+                await invalidate_cache_for_entities(
+                    keys=["profile/org/managed_sites"],
+                    invalidation_params={"active_org_id": form_data.org_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for bulk_remove_org_from_sites: {e}")
+    
+    return result
 
 
 @curation_router.post("/update/site_tags", summary="Update Site Tags in KitsaSite Table")
@@ -1008,7 +1109,30 @@ async def approve_site_renames(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_approve_rename_sites(form_data, db)
+    result = await handler_approve_rename_sites(form_data, db)
+    
+    # Invalidate cache for all sites that were renamed
+    if form_data.kitsa_ids:
+        try:
+            # Query to get profile_ids for all kitsa_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.kitsa_id.in_(form_data.kitsa_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for approve-rename: {e}")
+    
+    return result
 
 
 @curation_router.post("/rename-immediate", summary="Rename Sites Immediately (No Approval)")
@@ -1036,7 +1160,33 @@ async def rename_sites_immediate(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_no_approve_rename_sites(form_data, db)
+    result = await handler_no_approve_rename_sites(form_data, db)
+    
+    # Invalidate cache for all sites that were renamed
+    if form_data.site_renames:
+        try:
+            # Extract site_ids from form_data
+            site_ids = [item.site_id for item in form_data.site_renames]
+            
+            # Query to get profile_ids for all site_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.id.in_(site_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for rename-immediate: {e}")
+    
+    return result
 
 
 #=========================
@@ -1112,7 +1262,30 @@ async def approve_site_location_updates(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_approve_location_sites(form_data, db)
+    result = await handler_approve_location_sites(form_data, db)
+    
+    # Invalidate cache for all sites that had location updates
+    if form_data.kitsa_ids:
+        try:
+            # Query to get profile_ids for all kitsa_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.kitsa_id.in_(form_data.kitsa_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for approve-location: {e}")
+    
+    return result
 
 
 @curation_router.post("/location-immediate", summary="Update Site Locations and Coordinates Immediately (No Approval)")
@@ -1150,7 +1323,33 @@ async def update_site_locations_immediate(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_no_approve_location_sites(form_data, db)
+    result = await handler_no_approve_location_sites(form_data, db)
+    
+    # Invalidate cache for all sites that had location updates
+    if form_data.site_locations:
+        try:
+            # Extract site_ids from form_data
+            site_ids = [item.site_id for item in form_data.site_locations]
+            
+            # Query to get profile_ids for all site_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.id.in_(site_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for location-immediate: {e}")
+    
+    return result
 
 
 #=========================
@@ -1215,7 +1414,30 @@ async def approve_site_coordinates_updates(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_approve_coordinates_sites(form_data, db)
+    result = await handler_approve_coordinates_sites(form_data, db)
+    
+    # Invalidate cache for all sites that had coordinates updates
+    if form_data.kitsa_ids:
+        try:
+            # Query to get profile_ids for all kitsa_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.kitsa_id.in_(form_data.kitsa_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for approve-coordinates: {e}")
+    
+    return result
 
 
 @curation_router.post("/coordinates-immediate", summary="Update Site Coordinates Immediately (No Approval)")
@@ -1247,7 +1469,33 @@ async def update_site_coordinates_immediate(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_no_approve_coordinates_sites(form_data, db)
+    result = await handler_no_approve_coordinates_sites(form_data, db)
+    
+    # Invalidate cache for all sites that had coordinates updates
+    if form_data.site_coordinates:
+        try:
+            # Extract site_ids from form_data
+            site_ids = [item.site_id for item in form_data.site_coordinates]
+            
+            # Query to get profile_ids for all site_ids
+            from sqlalchemy import select
+            from common.sqlalchemy_models.sites.site import KitsaSite
+            
+            stmt = select(KitsaSite.profile_id).where(KitsaSite.id.in_(site_ids))
+            result_rows = await db.execute(stmt)
+            profile_ids = [row[0] for row in result_rows.fetchall()]
+            
+            if profile_ids:
+                redis = await get_redis_client()
+                await invalidate_cache_for_entities(
+                    keys=["site_detail/info", "site_detail/simplified"],
+                    invalidation_params={"profile_id": profile_ids},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.error(f"Cache invalidation failed for coordinates-immediate: {e}")
+    
+    return result
 
 
 #=========================
