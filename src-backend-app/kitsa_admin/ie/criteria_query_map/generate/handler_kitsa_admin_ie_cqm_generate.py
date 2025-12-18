@@ -12,6 +12,7 @@ from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.smart_match.ie           import IESource, KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
+from common.db.session                                 import get_async_db
 
 from kitsa_admin.ie.criteria_query_map.generate.insert_queries   import insert_queries
 from kitsa_admin.ie.criteria_query_map.generate.generate_queries import generate_queries
@@ -210,19 +211,19 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 
 async def handler_send_map_ws_message(
     form: IECQMGenerateRequestForm, 
-    db: DBSession, 
-    connection_id: str
+    connection_id: str,
 ):
     await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
 
     try:
         # Unified API: ChatService routes to correct agent automatically
-        response = await generate_query_map(form, db)
-        
-        await websocket_manager.send_message(
-            connection_id, 
-            Message(type='data', message=json.dumps(response))
-        )
+        async for db in get_async_db(): # Creating new db session to avoid session conflicts
+            response = await generate_query_map(form, db)
+            
+            await websocket_manager.send_message(
+                connection_id, 
+                Message(type='data', message=json.dumps(response))
+            )
 
     except Exception as e:
         logger.error(f"Failed to send message: {str(e)}")

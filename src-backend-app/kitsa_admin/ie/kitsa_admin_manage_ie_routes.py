@@ -899,7 +899,7 @@ async def send_message(
                 )
 
                 # Process the message (this creates a background task)
-                asyncio.create_task(handler_send_map_ws_message(form, db, connection_id))
+                asyncio.create_task(handler_send_map_ws_message(form, connection_id))
             else:
                 await websocket_manager.send_message(
                     connection_id,
