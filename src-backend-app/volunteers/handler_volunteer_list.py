@@ -2,7 +2,7 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import and_, or_, any_, func, cast, String, not_, desc
+from sqlalchemy import and_, or_, exists, func, cast, String, not_, desc
 from typing import Optional, List
 from datetime import datetime, timedelta
 from pydantic import BaseModel, Field
@@ -79,15 +79,15 @@ def make_display_status(display_enrollment_status: dict, default1: str, default2
     return display_enrollment_status
 
 
-async def get_volunteers(form: GetVolunteersForm, db: DBSession):
+def build_base_filters(form: GetVolunteersForm):
     """
-    Get volunteers with optional filters and pagination.
+    Build base filters that will be applied to both count and data queries.
+    Returns a list of filter conditions.
     """
-    # Build base query - only for the user's organization
-    query = select(MyVolunteers).where(MyVolunteers.org_id == form.org_id)
+    filters = [MyVolunteers.org_id == form.org_id]
 
     # Filter out deleted volunteers
-    query = query.where(
+    filters.append(
         or_(
             MyVolunteers.volunteer_status != "TBD",
             MyVolunteers.volunteer_status.is_(None)
@@ -96,10 +96,10 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
 
     # Apply age filters
     if form.minimum_age is not None:
-        query = query.where(MyVolunteers.age >= form.minimum_age)
+        filters.append(MyVolunteers.age >= form.minimum_age)
     
     if form.maximum_age is not None:
-        query = query.where(MyVolunteers.age <= form.maximum_age)
+        filters.append(MyVolunteers.age <= form.maximum_age)
 
     # Apply gender filter
     if form.gender:
@@ -116,7 +116,7 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
             )
         
         if gender_conditions:
-            query = query.where(or_(*gender_conditions))
+            filters.append(or_(*gender_conditions))
 
     # Apply race filter
     if form.race:
@@ -128,7 +128,7 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
             ).ilike(func.lower(value))
             for value in form.race
         ]
-        query = query.where(or_(*race_conditions))
+        filters.append(or_(*race_conditions))
 
     # Apply ethnicity filter
     if form.ethnicity:
@@ -140,23 +140,22 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
             ).ilike(func.lower(value))
             for value in form.ethnicity
         ]
-        query = query.where(or_(*ethnicity_conditions))
+        filters.append(or_(*ethnicity_conditions))
 
-    # Apply tags filter
+    # Apply tags filter (uses GIN index)
     if form.tags:
-        # Filter volunteers that have any of the specified tags
-        query = query.where(MyVolunteers.tags.op('&&')(form.tags))
+        filters.append(MyVolunteers.tags.op('&&')(form.tags))
 
     # Apply notes filter
     if form.notes:
         if form.notes_not:
-            query = query.where(not_(MyVolunteers.notes.ilike(f'%{form.notes}%')))
+            filters.append(not_(MyVolunteers.notes.ilike(f'%{form.notes}%')))
         else:
-            query = query.where(MyVolunteers.notes.ilike(f'%{form.notes}%'))
+            filters.append(MyVolunteers.notes.ilike(f'%{form.notes}%'))
 
     # Apply volunteer name filter
     if form.volunteer_name:
-        query = query.where(
+        filters.append(
             func.lower(
                 func.jsonb_extract_path_text(
                     MyVolunteers.display_demographic_details, 'display_name'
@@ -167,104 +166,84 @@ async def get_volunteers(form: GetVolunteersForm, db: DBSession):
     # Apply last seen days filter
     if form.last_seen_days is not None and form.last_seen_days > 0:
         cutoff_date = datetime.now() - timedelta(days=form.last_seen_days)
-        query = query.where(
+        filters.append(
             and_(
                 MyVolunteers.last_seen_datetime.isnot(None),
                 MyVolunteers.last_seen_datetime >= cutoff_date
             )
         )
 
-    # Apply conditions filter
+    # Apply conditions filter using EXISTS (more efficient than LEFT JOIN)
     if form.conditions:
-        conditions_subquery = (
-            select(
-                MyVolunteersConditions.org_id,
-                MyVolunteersConditions.volunteer_id,
-                func.array_agg(MyVolunteersConditions.condition_name).label('con_results')
-            )
-            .group_by(
-                MyVolunteersConditions.org_id,
-                MyVolunteersConditions.volunteer_id
-            )
-            .subquery()
+        conditions_exists = exists(
+            select(1)
+            .select_from(MyVolunteersConditions)
+            .where(
+                and_(
+                    MyVolunteersConditions.org_id == form.org_id,
+                    MyVolunteersConditions.volunteer_id == MyVolunteers.id,
+                    MyVolunteersConditions.condition_name.ilike(f'%{form.conditions}%')
+                )
+            ).limit(1)
         )
-
+        
         if form.conditions_not:
-            query = query.outerjoin(
-                conditions_subquery,
-                and_(
-                    MyVolunteers.org_id == conditions_subquery.c.org_id,
-                    MyVolunteers.id == conditions_subquery.c.volunteer_id
-                )
-            ).where(
-                or_(
-                    conditions_subquery.c.con_results.is_(None),
-                    not_(cast(conditions_subquery.c.con_results, String).ilike(f'%{form.conditions}%'))
-                )
-            )
+            filters.append(not_(conditions_exists))
         else:
-            query = query.outerjoin(
-                conditions_subquery,
-                and_(
-                    MyVolunteers.org_id == conditions_subquery.c.org_id,
-                    MyVolunteers.id == conditions_subquery.c.volunteer_id
-                )
-            ).where(
-                cast(conditions_subquery.c.con_results, String).ilike(f'%{form.conditions}%')
-            )
+            filters.append(conditions_exists)
 
-    # Apply medications filter
+    # Apply medications filter using EXISTS (more efficient than LEFT JOIN)
     if form.medications:
-        medications_subquery = (
-            select(
-                MyVolunteersMedications.org_id,
-                MyVolunteersMedications.volunteer_id,
-                func.array_agg(MyVolunteersMedications.med_name).label('med_results')
-            )
-            .group_by(
-                MyVolunteersMedications.org_id,
-                MyVolunteersMedications.volunteer_id
-            )
-            .subquery()
+        medications_exists = exists(
+            select(1)
+            .select_from(MyVolunteersMedications)
+            .where(
+                and_(
+                    MyVolunteersMedications.org_id == form.org_id,
+                    MyVolunteersMedications.volunteer_id == MyVolunteers.id,
+                    MyVolunteersMedications.med_name.ilike(f'%{form.medications}%')
+                )
+            ).limit(1)
         )
-
+        
         if form.medications_not:
-            query = query.outerjoin(
-                medications_subquery,
-                and_(
-                    MyVolunteers.org_id == medications_subquery.c.org_id,
-                    MyVolunteers.id == medications_subquery.c.volunteer_id
-                )
-            ).where(
-                or_(
-                    medications_subquery.c.med_results.is_(None),
-                    not_(cast(medications_subquery.c.med_results, String).ilike(f'%{form.medications}%'))
-                )
-            )
+            filters.append(not_(medications_exists))
         else:
-            query = query.outerjoin(
-                medications_subquery,
-                and_(
-                    MyVolunteers.org_id == medications_subquery.c.org_id,
-                    MyVolunteers.id == medications_subquery.c.volunteer_id
-                )
-            ).where(
-                cast(medications_subquery.c.med_results, String).ilike(f'%{form.medications}%')
-            )
+            filters.append(medications_exists)
 
-    # Order by last seen datetime
-    query = query.order_by(desc(MyVolunteers.last_seen_datetime))
+    return filters
 
-    # Get total count before pagination
-    count_query = select(func.count()).select_from(query.subquery())
+
+async def get_volunteers(form: GetVolunteersForm, db: DBSession):
+    """
+    Get volunteers with optional filters and pagination.
+    Optimized version using EXISTS clauses and shared filter logic.
+    """
+    # Build filters once for both count and data queries
+    filters = build_base_filters(form)
+
+    # Build data query with all filters
+    data_query = (
+        select(MyVolunteers)
+        .where(and_(*filters))
+        .order_by(desc(MyVolunteers.last_seen_datetime))
+    )
+
+    # Build count query with same filters (more efficient than subquery)
+    count_query = (
+        select(func.count(MyVolunteers.id))
+        .where(and_(*filters))
+    )
+
+    # Execute both queries (can be done in parallel if needed)
     count_result = await db.execute(count_query)
     total_count = count_result.scalar()
 
-    # Apply pagination
-    query = query.offset(form.page * form.limit).limit(form.limit)
+    # Apply pagination to data query
+    data_query = data_query.offset(form.page * form.limit).limit(form.limit)
 
-    # Execute query
-    result = await db.execute(query)
+    # Execute data query
+    result = await db.execute(data_query)
     volunteers = result.scalars().all()
 
     # Format response data
@@ -310,6 +289,11 @@ async def handler(form: GetVolunteersForm, db: DBSession):
     """
     Get volunteers based on search parameters.
     Returns volunteers for the specified organization with various filtering options.
+    
+    Performance optimizations:
+    - Uses EXISTS instead of LEFT JOIN for conditions/medications
+    - Shared filter logic between count and data queries
+    - Efficient use of indexes (see create_indexes_comprehensive.sql)
     """
     try:
         return await get_volunteers(form, db)

@@ -17,7 +17,7 @@ from common.utils.utils_alembic import create_table_safely
 
 # revision identifiers, used by Alembic.
 revision: str = 'cc806bb48ae4'
-down_revision: Union[str, None] = 'd8458d969a7a'
+down_revision: Union[str, None] = 'ccdaa2247de1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -2,7 +2,7 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, desc, nullslast
 from typing import Dict, Any
 from datetime import datetime
 from pydantic import BaseModel, Field
@@ -74,272 +74,402 @@ def format_date(date_value):
         return date_value
 
 
-def create_clinical_notes_query(org_id: int):
-    """Create subquery for clinical notes"""
+def create_clinical_notes_query(org_id: int, volunteer_id: int):
+    """Create subquery for clinical notes - sorted by date DESC"""
+    # Create a CTE/subquery that orders first, then aggregate
+    ordered_notes = (
+        select(
+            MyVolunteersNotes.internal_id,
+            MyVolunteersNotes.clinical_notes_date,
+            MyVolunteersNotes.clinical_notes_text,
+        )
+        .where(
+            and_(
+                MyVolunteersNotes.org_id == org_id,
+                MyVolunteersNotes.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersNotes.clinical_notes_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersNotes.org_id,
-            MyVolunteersNotes.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'clinical_notes_display_id', MyVolunteersNotes.internal_id,
-                    'clinical_notes_date', MyVolunteersNotes.clinical_notes_date,
-                    'clinical_notes_text', MyVolunteersNotes.clinical_notes_text,
+                    'clinical_notes_display_id', ordered_notes.c.internal_id,
+                    'clinical_notes_date', ordered_notes.c.clinical_notes_date,
+                    'clinical_notes_text', ordered_notes.c.clinical_notes_text,
                 )
             ).label('clinical_notes_results')
         )
-        .where(MyVolunteersNotes.org_id == org_id)
-        .group_by(
-            MyVolunteersNotes.org_id,
-            MyVolunteersNotes.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_notes)
     )
 
 
-def create_medications_subquery(org_id: int):
-    """Create subquery for medications"""
+def create_medications_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for medications - sorted by start date DESC"""
+    ordered_meds = (
+        select(
+            MyVolunteersMedications.med_code,
+            MyVolunteersMedications.med_name,
+            MyVolunteersMedications.med_other_name,
+            MyVolunteersMedications.med_start_date,
+            MyVolunteersMedications.med_end_date,
+            MyVolunteersMedications.med_dosage,
+            MyVolunteersMedications.med_frequency,
+            MyVolunteersMedications.med_route,
+            MyVolunteersMedications.med_reason,
+            MyVolunteersMedications.med_category,
+            MyVolunteersMedications.med_status,
+            MyVolunteersMedications.med_intent,
+            MyVolunteersMedications.med_reference,
+        )
+        .where(
+            and_(
+                MyVolunteersMedications.org_id == org_id,
+                MyVolunteersMedications.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersMedications.med_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersMedications.org_id,
-            MyVolunteersMedications.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'med_code', MyVolunteersMedications.med_code,
-                    'med_name', MyVolunteersMedications.med_name,
-                    'med_other_name', MyVolunteersMedications.med_other_name,
-                    'med_start_date', MyVolunteersMedications.med_start_date,
-                    'med_end_date', MyVolunteersMedications.med_end_date,
-                    'med_dosage', MyVolunteersMedications.med_dosage,
-                    'med_frequency', MyVolunteersMedications.med_frequency,
-                    'med_route', MyVolunteersMedications.med_route,
-                    'med_reason', MyVolunteersMedications.med_reason,
-                    'med_category', MyVolunteersMedications.med_category,
-                    'med_status', MyVolunteersMedications.med_status,
-                    'med_intent', MyVolunteersMedications.med_intent,
-                    'med_reference', MyVolunteersMedications.med_reference,
+                    'med_code', ordered_meds.c.med_code,
+                    'med_name', ordered_meds.c.med_name,
+                    'med_other_name', ordered_meds.c.med_other_name,
+                    'med_start_date', ordered_meds.c.med_start_date,
+                    'med_end_date', ordered_meds.c.med_end_date,
+                    'med_dosage', ordered_meds.c.med_dosage,
+                    'med_frequency', ordered_meds.c.med_frequency,
+                    'med_route', ordered_meds.c.med_route,
+                    'med_reason', ordered_meds.c.med_reason,
+                    'med_category', ordered_meds.c.med_category,
+                    'med_status', ordered_meds.c.med_status,
+                    'med_intent', ordered_meds.c.med_intent,
+                    'med_reference', ordered_meds.c.med_reference,
                 )
             ).label('med_results')
         )
-        .where(MyVolunteersMedications.org_id == org_id)
-        .group_by(
-            MyVolunteersMedications.org_id,
-            MyVolunteersMedications.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_meds)
     )
 
 
-def create_conditions_subquery(org_id: int):
-    """Create subquery for conditions"""
+def create_conditions_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for conditions - sorted by start date DESC"""
+    ordered_conditions = (
+        select(
+            MyVolunteersConditions.condition_code,
+            MyVolunteersConditions.condition_name,
+            MyVolunteersConditions.condition_start_date,
+            MyVolunteersConditions.condition_end_date,
+            MyVolunteersConditions.condition_category,
+            MyVolunteersConditions.condition_status,
+            MyVolunteersConditions.condition_severity,
+        )
+        .where(
+            and_(
+                MyVolunteersConditions.org_id == org_id,
+                MyVolunteersConditions.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersConditions.condition_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersConditions.org_id,
-            MyVolunteersConditions.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'condition_code', MyVolunteersConditions.condition_code,
-                    'condition_name', MyVolunteersConditions.condition_name,
-                    'condition_start_date', MyVolunteersConditions.condition_start_date,
-                    'condition_end_date', MyVolunteersConditions.condition_end_date,
-                    'condition_category', MyVolunteersConditions.condition_category,
-                    'condition_status', MyVolunteersConditions.condition_status,
-                    'condition_severity', MyVolunteersConditions.condition_severity,
+                    'condition_code', ordered_conditions.c.condition_code,
+                    'condition_name', ordered_conditions.c.condition_name,
+                    'condition_start_date', ordered_conditions.c.condition_start_date,
+                    'condition_end_date', ordered_conditions.c.condition_end_date,
+                    'condition_category', ordered_conditions.c.condition_category,
+                    'condition_status', ordered_conditions.c.condition_status,
+                    'condition_severity', ordered_conditions.c.condition_severity,
                 )
             ).label('con_results')
         )
-        .where(MyVolunteersConditions.org_id == org_id)
-        .group_by(
-            MyVolunteersConditions.org_id,
-            MyVolunteersConditions.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_conditions)
     )
 
 
-def create_diagnostic_reports_subquery(org_id: int):
-    """Create subquery for diagnostic reports"""
+def create_diagnostic_reports_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for diagnostic reports - sorted by start date DESC"""
+    ordered_reports = (
+        select(
+            MyVolunteersDiagnosticReport.report_name,
+            MyVolunteersDiagnosticReport.report_start_date,
+            MyVolunteersDiagnosticReport.report_end_date,
+            MyVolunteersDiagnosticReport.report_category,
+            MyVolunteersDiagnosticReport.report_status,
+            MyVolunteersDiagnosticReport.report_type,
+        )
+        .where(
+            and_(
+                MyVolunteersDiagnosticReport.org_id == org_id,
+                MyVolunteersDiagnosticReport.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersDiagnosticReport.report_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersDiagnosticReport.org_id,
-            MyVolunteersDiagnosticReport.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'report_name', MyVolunteersDiagnosticReport.report_name,
-                    'report_start_date', MyVolunteersDiagnosticReport.report_start_date,
-                    'report_end_date', MyVolunteersDiagnosticReport.report_end_date,
-                    'report_category', MyVolunteersDiagnosticReport.report_category,
-                    'report_status', MyVolunteersDiagnosticReport.report_status,
-                    'report_type', MyVolunteersDiagnosticReport.report_type,
+                    'report_name', ordered_reports.c.report_name,
+                    'report_start_date', ordered_reports.c.report_start_date,
+                    'report_end_date', ordered_reports.c.report_end_date,
+                    'report_category', ordered_reports.c.report_category,
+                    'report_status', ordered_reports.c.report_status,
+                    'report_type', ordered_reports.c.report_type,
                 )
             ).label('dig_results')
         )
-        .where(MyVolunteersDiagnosticReport.org_id == org_id)
-        .group_by(
-            MyVolunteersDiagnosticReport.org_id,
-            MyVolunteersDiagnosticReport.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_reports)
     )
 
 
-def create_vital_signs_subquery(org_id: int):
-    """Create subquery for vital signs"""
+def create_vital_signs_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for vital signs - sorted by start date DESC"""
+    ordered_vs = (
+        select(
+            MyVolunteersVitalSigns.vs_code,
+            MyVolunteersVitalSigns.vs_name,
+            MyVolunteersVitalSigns.vs_start_date,
+            MyVolunteersVitalSigns.vs_result_value,
+            MyVolunteersVitalSigns.vs_result_unit,
+            MyVolunteersVitalSigns.vs_category,
+            MyVolunteersVitalSigns.vs_status,
+        )
+        .where(
+            and_(
+                MyVolunteersVitalSigns.org_id == org_id,
+                MyVolunteersVitalSigns.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersVitalSigns.vs_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersVitalSigns.org_id,
-            MyVolunteersVitalSigns.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'vs_code', MyVolunteersVitalSigns.vs_code,
-                    'vs_name', MyVolunteersVitalSigns.vs_name,
-                    'vs_start_date', MyVolunteersVitalSigns.vs_start_date,
-                    'vs_result_value', MyVolunteersVitalSigns.vs_result_value,
-                    'vs_result_unit', MyVolunteersVitalSigns.vs_result_unit,
-                    'vs_category', MyVolunteersVitalSigns.vs_category,
-                    'vs_status', MyVolunteersVitalSigns.vs_status,
+                    'vs_code', ordered_vs.c.vs_code,
+                    'vs_name', ordered_vs.c.vs_name,
+                    'vs_start_date', ordered_vs.c.vs_start_date,
+                    'vs_result_value', ordered_vs.c.vs_result_value,
+                    'vs_result_unit', ordered_vs.c.vs_result_unit,
+                    'vs_category', ordered_vs.c.vs_category,
+                    'vs_status', ordered_vs.c.vs_status,
                 )
             ).label('vs_results')
         )
-        .where(MyVolunteersVitalSigns.org_id == org_id)
-        .group_by(
-            MyVolunteersVitalSigns.org_id,
-            MyVolunteersVitalSigns.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_vs)
     )
 
 
-def create_lab_results_subquery(org_id: int):
-    """Create subquery for lab results"""
+def create_lab_results_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for lab results - sorted by start date DESC"""
+    ordered_labs = (
+        select(
+            MyVolunteersLabResults.lb_code,
+            MyVolunteersLabResults.lb_name,
+            MyVolunteersLabResults.lb_start_date,
+            MyVolunteersLabResults.lb_result_value,
+            MyVolunteersLabResults.lb_result_unit,
+            MyVolunteersLabResults.lb_category,
+            MyVolunteersLabResults.lb_status,
+        )
+        .where(
+            and_(
+                MyVolunteersLabResults.org_id == org_id,
+                MyVolunteersLabResults.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersLabResults.lb_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersLabResults.org_id,
-            MyVolunteersLabResults.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'lb_code', MyVolunteersLabResults.lb_code,
-                    'lb_name', MyVolunteersLabResults.lb_name,
-                    'lb_start_date', MyVolunteersLabResults.lb_start_date,
-                    'lb_result_value', MyVolunteersLabResults.lb_result_value,
-                    'lb_result_unit', MyVolunteersLabResults.lb_result_unit,
-                    'lb_category', MyVolunteersLabResults.lb_category,
-                    'lb_status', MyVolunteersLabResults.lb_status,
+                    'lb_code', ordered_labs.c.lb_code,
+                    'lb_name', ordered_labs.c.lb_name,
+                    'lb_start_date', ordered_labs.c.lb_start_date,
+                    'lb_result_value', ordered_labs.c.lb_result_value,
+                    'lb_result_unit', ordered_labs.c.lb_result_unit,
+                    'lb_category', ordered_labs.c.lb_category,
+                    'lb_status', ordered_labs.c.lb_status,
                 )
             ).label('lab_results')
         )
-        .where(MyVolunteersLabResults.org_id == org_id)
-        .group_by(
-            MyVolunteersLabResults.org_id,
-            MyVolunteersLabResults.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_labs)
     )
 
 
-def create_care_plans_subquery(org_id: int):
-    """Create subquery for care plans"""
+def create_care_plans_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for care plans - sorted by created date DESC"""
+    ordered_care_plans = (
+        select(
+            MyVolunteersCarePlan.care_plan_text,
+            MyVolunteersCarePlan.created_date,
+            MyVolunteersCarePlan.care_plan_category,
+            MyVolunteersCarePlan.care_plan_status,
+            MyVolunteersCarePlan.care_plan_intent,
+        )
+        .where(
+            and_(
+                MyVolunteersCarePlan.org_id == org_id,
+                MyVolunteersCarePlan.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersCarePlan.created_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersCarePlan.org_id,
-            MyVolunteersCarePlan.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'care_plan_text', MyVolunteersCarePlan.care_plan_text,
-                    'created_date', MyVolunteersCarePlan.created_date,
-                    'care_plan_category', MyVolunteersCarePlan.care_plan_category,
-                    'care_plan_status', MyVolunteersCarePlan.care_plan_status,
-                    'care_plan_intent', MyVolunteersCarePlan.care_plan_intent,
+                    'care_plan_text', ordered_care_plans.c.care_plan_text,
+                    'created_date', ordered_care_plans.c.created_date,
+                    'care_plan_category', ordered_care_plans.c.care_plan_category,
+                    'care_plan_status', ordered_care_plans.c.care_plan_status,
+                    'care_plan_intent', ordered_care_plans.c.care_plan_intent,
                 )
             ).label('care_plan_results')
         )
-        .where(MyVolunteersCarePlan.org_id == org_id)
-        .group_by(
-            MyVolunteersCarePlan.org_id,
-            MyVolunteersCarePlan.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_care_plans)
     )
 
 
-def create_documents_subquery(org_id: int):
-    """Create subquery for documents"""
+def create_documents_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for documents - sorted by doc date DESC"""
+    ordered_docs = (
+        select(
+            MyVolunteersDocuments.doc_date,
+            MyVolunteersDocuments.doc_type,
+            MyVolunteersDocuments.doc_category,
+            MyVolunteersDocuments.source,
+            MyVolunteersDocuments.doc_title,
+            MyVolunteersDocuments.doc_filetype,
+            MyVolunteersDocuments.ocr_status,
+            MyVolunteersDocuments.doc_status,
+            MyVolunteersDocuments.s3_key,
+        )
+        .where(
+            and_(
+                MyVolunteersDocuments.org_id == org_id,
+                MyVolunteersDocuments.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersDocuments.doc_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersDocuments.org_id,
-            MyVolunteersDocuments.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'doc_date', MyVolunteersDocuments.doc_date,
-                    'doc_type', MyVolunteersDocuments.doc_type,
-                    'doc_category', MyVolunteersDocuments.doc_category,
-                    'source', MyVolunteersDocuments.source,
-                    'doc_title', MyVolunteersDocuments.doc_title,
-                    'doc_filetype', MyVolunteersDocuments.doc_filetype,
-                    'ocr_status', MyVolunteersDocuments.ocr_status,
-                    'doc_status', MyVolunteersDocuments.doc_status,
-                    's3_key', MyVolunteersDocuments.s3_key,
+                    'doc_date', ordered_docs.c.doc_date,
+                    'doc_type', ordered_docs.c.doc_type,
+                    'doc_category', ordered_docs.c.doc_category,
+                    'source', ordered_docs.c.source,
+                    'doc_title', ordered_docs.c.doc_title,
+                    'doc_filetype', ordered_docs.c.doc_filetype,
+                    'ocr_status', ordered_docs.c.ocr_status,
+                    'doc_status', ordered_docs.c.doc_status,
+                    's3_key', ordered_docs.c.s3_key,
                 )
             ).label('doc_results')
         )
-        .where(MyVolunteersDocuments.org_id == org_id)
-        .group_by(
-            MyVolunteersDocuments.org_id,
-            MyVolunteersDocuments.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_docs)
     )
 
 
-def create_procedures_subquery(org_id: int):
-    """Create subquery for procedures"""
+def create_procedures_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for procedures - sorted by start date DESC"""
+    ordered_procedures = (
+        select(
+            MyVolunteersProcedures.proc_code,
+            MyVolunteersProcedures.proc_name,
+            MyVolunteersProcedures.proc_start_date,
+            MyVolunteersProcedures.proc_status,
+            MyVolunteersProcedures.proc_category,
+        )
+        .where(
+            and_(
+                MyVolunteersProcedures.org_id == org_id,
+                MyVolunteersProcedures.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersProcedures.proc_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersProcedures.org_id,
-            MyVolunteersProcedures.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'proc_code', MyVolunteersProcedures.proc_code,
-                    'proc_name', MyVolunteersProcedures.proc_name,
-                    'proc_start_date', MyVolunteersProcedures.proc_start_date,
-                    'proc_status', MyVolunteersProcedures.proc_status,
-                    'proc_category', MyVolunteersProcedures.proc_category,
+                    'proc_code', ordered_procedures.c.proc_code,
+                    'proc_name', ordered_procedures.c.proc_name,
+                    'proc_start_date', ordered_procedures.c.proc_start_date,
+                    'proc_status', ordered_procedures.c.proc_status,
+                    'proc_category', ordered_procedures.c.proc_category,
                 )
             ).label('procedure_results')
         )
-        .where(MyVolunteersProcedures.org_id == org_id)
-        .group_by(
-            MyVolunteersProcedures.org_id,
-            MyVolunteersProcedures.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_procedures)
     )
 
 
-def create_allergy_subquery(org_id: int):
-    """Create subquery for allergies"""
+def create_allergy_subquery(org_id: int, volunteer_id: int):
+    """Create subquery for allergies - sorted by start date DESC"""
+    ordered_allergies = (
+        select(
+            MyVolunteersAllergyIntolerance.alrgint_code,
+            MyVolunteersAllergyIntolerance.alrgint_name,
+            MyVolunteersAllergyIntolerance.alrgint_start_date,
+            MyVolunteersAllergyIntolerance.alrgint_reaction,
+            MyVolunteersAllergyIntolerance.alrgint_category,
+            MyVolunteersAllergyIntolerance.alrgint_status,
+            MyVolunteersAllergyIntolerance.alrgint_severity,
+        )
+        .where(
+            and_(
+                MyVolunteersAllergyIntolerance.org_id == org_id,
+                MyVolunteersAllergyIntolerance.volunteer_id == volunteer_id
+            )
+        )
+        .order_by(nullslast(desc(MyVolunteersAllergyIntolerance.alrgint_start_date)))
+        .subquery()
+    )
+    
     return (
         select(
-            MyVolunteersAllergyIntolerance.org_id,
-            MyVolunteersAllergyIntolerance.volunteer_id,
             func.json_agg(
                 func.json_build_object(
-                    'alrgint_code', MyVolunteersAllergyIntolerance.alrgint_code,
-                    'alrgint_name', MyVolunteersAllergyIntolerance.alrgint_name,
-                    'alrgint_start_date', MyVolunteersAllergyIntolerance.alrgint_start_date,
-                    'alrgint_reaction', MyVolunteersAllergyIntolerance.alrgint_reaction,
-                    'alrgint_category', MyVolunteersAllergyIntolerance.alrgint_category,
-                    'alrgint_status', MyVolunteersAllergyIntolerance.alrgint_status,
-                    'alrgint_severity', MyVolunteersAllergyIntolerance.alrgint_severity,
+                    'alrgint_code', ordered_allergies.c.alrgint_code,
+                    'alrgint_name', ordered_allergies.c.alrgint_name,
+                    'alrgint_start_date', ordered_allergies.c.alrgint_start_date,
+                    'alrgint_reaction', ordered_allergies.c.alrgint_reaction,
+                    'alrgint_category', ordered_allergies.c.alrgint_category,
+                    'alrgint_status', ordered_allergies.c.alrgint_status,
+                    'alrgint_severity', ordered_allergies.c.alrgint_severity,
                 )
             ).label('allergy_results')
         )
-        .where(MyVolunteersAllergyIntolerance.org_id == org_id)
-        .group_by(
-            MyVolunteersAllergyIntolerance.org_id,
-            MyVolunteersAllergyIntolerance.volunteer_id
-        )
-        .subquery()
+        .select_from(ordered_allergies)
     )
 
 
@@ -392,120 +522,63 @@ def post_process_results(results: Dict[str, Any]) -> Dict[str, Any]:
 async def get_volunteer_details(form: GetVolunteerDetailsForm, db: DBSession):
     """
     Get complete volunteer information including demographics and all clinical data
+    
+    Performance optimized version:
+    - Uses scalar subqueries instead of joins to avoid cartesian products
+    - Each subquery is filtered by volunteer_id for better performance
+    - Results are sorted by date in descending order
     """
-    # Create all subqueries
-    clinical_notes_query = create_clinical_notes_query(form.org_id)
-    meds_sub_query = create_medications_subquery(form.org_id)
-    conditions_subquery = create_conditions_subquery(form.org_id)
-    diagnostic_reports_subquery = create_diagnostic_reports_subquery(form.org_id)
-    obs_vs_subquery = create_vital_signs_subquery(form.org_id)
-    obs_lb_subquery = create_lab_results_subquery(form.org_id)
-    care_plans_subquery = create_care_plans_subquery(form.org_id)
-    documents_subquery = create_documents_subquery(form.org_id)
-    procedures_subquery = create_procedures_subquery(form.org_id)
-    allergy_subquery = create_allergy_subquery(form.org_id)
-
-    # Main query that joins everything including demographics
-    main_query = (
-        select(
-            MyVolunteers.id,
-            MyVolunteers.source_id,
-            MyVolunteers.gender,
-            MyVolunteers.birth_date,
-            MyVolunteers.age,
-            MyVolunteers.name,
-            MyVolunteers.display_demographic_details,
-            MyVolunteers.key_trial,
-            MyVolunteers.display_enrollment_status,
-            MyVolunteers.last_seen_datetime,
-            MyVolunteers.closest_facility,
-            MyVolunteers.observations,
-            MyVolunteers.notes,
-            MyVolunteers.tags,
-            MyVolunteers.volunteer_list_names,
-            clinical_notes_query.c.clinical_notes_results,
-            meds_sub_query.c.med_results,
-            conditions_subquery.c.con_results,
-            diagnostic_reports_subquery.c.dig_results,
-            obs_vs_subquery.c.vs_results,
-            obs_lb_subquery.c.lab_results,
-            care_plans_subquery.c.care_plan_results,
-            documents_subquery.c.doc_results,
-            procedures_subquery.c.procedure_results,
-            allergy_subquery.c.allergy_results
-        )
-        .select_from(MyVolunteers)
-        .outerjoin(
-            clinical_notes_query,
-            and_(
-                MyVolunteers.org_id == clinical_notes_query.c.org_id,
-                MyVolunteers.id == clinical_notes_query.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            meds_sub_query,
-            and_(
-                MyVolunteers.org_id == meds_sub_query.c.org_id,
-                MyVolunteers.id == meds_sub_query.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            conditions_subquery,
-            and_(
-                MyVolunteers.org_id == conditions_subquery.c.org_id,
-                MyVolunteers.id == conditions_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            diagnostic_reports_subquery,
-            and_(
-                MyVolunteers.org_id == diagnostic_reports_subquery.c.org_id,
-                MyVolunteers.id == diagnostic_reports_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            obs_vs_subquery,
-            and_(
-                MyVolunteers.org_id == obs_vs_subquery.c.org_id,
-                MyVolunteers.id == obs_vs_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            obs_lb_subquery,
-            and_(
-                MyVolunteers.org_id == obs_lb_subquery.c.org_id,
-                MyVolunteers.id == obs_lb_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            care_plans_subquery,
-            and_(
-                MyVolunteers.org_id == care_plans_subquery.c.org_id,
-                MyVolunteers.id == care_plans_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            documents_subquery,
-            and_(
-                MyVolunteers.org_id == documents_subquery.c.org_id,
-                MyVolunteers.id == documents_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            procedures_subquery,
-            and_(
-                MyVolunteers.org_id == procedures_subquery.c.org_id,
-                MyVolunteers.id == procedures_subquery.c.volunteer_id
-            )
-        )
-        .outerjoin(
-            allergy_subquery,
-            and_(
-                MyVolunteers.org_id == allergy_subquery.c.org_id,
-                MyVolunteers.id == allergy_subquery.c.volunteer_id
-            )
-        )
+    
+    # First, verify volunteer exists and get basic info
+    volunteer_query = (
+        select(MyVolunteers)
         .where(
+            and_(
+                MyVolunteers.org_id == form.org_id,
+                MyVolunteers.id == form.volunteer_id
+            )
+        )
+    )
+    
+    volunteer_result = await db.execute(volunteer_query)
+    volunteer = volunteer_result.scalar_one_or_none()
+    
+    if not volunteer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Volunteer not found"
+        )
+    
+    # Execute all subqueries in parallel using scalar subqueries
+    # This is more efficient than multiple left joins
+    main_query = select(
+        MyVolunteers.id,
+        MyVolunteers.source_id,
+        MyVolunteers.gender,
+        MyVolunteers.birth_date,
+        MyVolunteers.age,
+        MyVolunteers.name,
+        MyVolunteers.display_demographic_details,
+        MyVolunteers.key_trial,
+        MyVolunteers.display_enrollment_status,
+        MyVolunteers.last_seen_datetime,
+        MyVolunteers.closest_facility,
+        MyVolunteers.observations,
+        MyVolunteers.notes,
+        MyVolunteers.tags,
+        MyVolunteers.volunteer_list_names,
+        create_clinical_notes_query(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_medications_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_conditions_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_diagnostic_reports_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_vital_signs_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_lab_results_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_care_plans_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_documents_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_procedures_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+        create_allergy_subquery(form.org_id, form.volunteer_id).scalar_subquery(),
+    ).where(
+        and_(
             MyVolunteers.org_id == form.org_id,
             MyVolunteers.id == form.volunteer_id
         )
@@ -568,7 +641,7 @@ async def get_volunteer_details(form: GetVolunteerDetailsForm, db: DBSession):
         'notes': notes,
         'tags': tags,
         'volunteer_list_names': volunteer_list_names,
-        # Clinical data
+        # Clinical data (all sorted by date DESC with nulls last)
         "clinical_notes": clinical_notes_results or [],
         "med_results": med_results or [],
         "con_results": con_results or [],
@@ -589,6 +662,8 @@ async def handler(form: GetVolunteerDetailsForm, db: DBSession):
     """
     Get complete volunteer details.
     Returns all demographic and clinical data for a specific volunteer.
+    
+    All sub-results are sorted by date in descending order (most recent first).
     """
     try:
         volunteer_data = await get_volunteer_details(form, db)
