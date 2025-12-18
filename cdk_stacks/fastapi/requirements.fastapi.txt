@@ -30,3 +30,4 @@ pgvector
 openpyxl
 Pillow
 websockets
+qrcode[pil]

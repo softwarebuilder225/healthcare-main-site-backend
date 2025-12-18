@@ -11,7 +11,7 @@ from common.security            import with_rate_limit
 # PROFILE - SITES
 # -----------------------
 
-from profiles.sites.info.handler_profile_site_get_site_info                           import handler as handler_get_site_info, SiteDetailRequest
+from profiles.sites.info.handler_profile_site_get_info                                import handler as handler_get_site_info, SiteDetailRequest
 from profiles.sites.info.handler_profile_site_get_simplified_detail                   import handler as handler_get_site_simplified_detail, SiteSimplifiedDetailRequest
 from profiles.sites.info.handler_profile_site_get_profile_id                          import handler as handler_get_site_profile_id, SiteProfileIdRequest
 from profiles.sites.info.handler_profile_sites_update_contact                         import handler as handler_profile_sites_update_contact, UpdateSiteContactForm
@@ -36,10 +36,44 @@ from profiles.sites.team_members.handler_profile_sites_delete_team_member       
 
 from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm, GoogleMapsDataResponse
 from profiles.common.google_maps.sync.handler_profile_google_maps_sync          import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
+from profiles.common.qr_code.handler_qr_redirect                                import handler as handler_qr_redirect, QRRedirectRequest
 
 
 # Create router for site management
 profile_sites_router = APIRouter()
+
+
+# -----------------------------------------
+# QR Code Redirect
+# -----------------------------------------
+
+@with_rate_limit(requests=100, window=60)  # 100 QR code scans per minute
+@profile_sites_router.get("/qrs/{kitsa_id}", summary="Redirect site QR code to profile")
+@with_cache(key="site_detail/qr_redirect", invalidation_keys=["kitsa_id"], ttl=86400)  # 24 hour cache
+async def redirect_site_qr_code(
+    kitsa_id: str,
+    db: DBSession
+):
+    """
+    Redirect site QR code URL to the site's profile page.
+    
+    **Public Access:**
+    - This endpoint is publicly accessible (no authentication required)
+    - Used when scanning site QR codes
+    
+    **Parameters:**
+    - **kitsa_id**: Unique site ID (e.g., 'ks-87654321')
+    
+    **Returns:**
+    - HTTP 301 redirect to `/s/{profile_id}`
+    - HTTP 404 if site not found
+    
+    **Example:**
+    - QR code URL: `https://kitsa.com/profile/sites/qrs/ks-87654321`
+    - Redirects to: `https://kitsa.com/s/johns-hopkins-baltimore`
+    """
+    request = QRRedirectRequest(profile_type="site", unique_id=kitsa_id)
+    return await handler_qr_redirect(request, db)
 
 
 # -----------------------------------------
