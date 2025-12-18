@@ -67,8 +67,11 @@ async def get_location_data_google_maps(
     **Returns:**
     Structured location data including address components, contact info, hours, and more.
     """
+    from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch import ProfileType
+    
     form.user_id = user_context['user_id']
     form.active_org_id = user_context['active_org_id']
+    form.type = ProfileType.ORG
     
     return await handler_profile_google_maps_fetch(form, db)
 
@@ -90,8 +93,11 @@ async def sync_org_data_google_maps(
     **Returns:**
     Confirmation of updated organization data with details of changes made.
     """
+    from profiles.common.google_maps.sync.handler_profile_google_maps_sync import ProfileType
+    
     form.user_id = user_context['user_id']
     form.active_org_id = user_context['active_org_id']
+    form.type = ProfileType.ORG
     
     return await handler_profile_google_maps_sync(form, db)
 

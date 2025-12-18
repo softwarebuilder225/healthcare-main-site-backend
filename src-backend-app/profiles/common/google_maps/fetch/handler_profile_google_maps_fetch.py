@@ -6,6 +6,7 @@ import os
 import json
 import logging
 import requests
+import enum
 from datetime import datetime
 from tqdm import tqdm
 from typing import Dict, Any, Optional, List
@@ -20,6 +21,7 @@ from common.utils.config_settings import get_settings
 from common.models.api_models import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
+from common.sqlalchemy_models.user.org import Organization
 from common.sqlalchemy_models.sites.site_data import SiteDataGoogleMaps
 from common.sqlalchemy_models.sites.site_data import (
     SiteDataGoogleMaps,
@@ -37,11 +39,16 @@ logging.basicConfig(
 )
 
 
+class ProfileType(enum.Enum):
+    SITE = "site"
+    ORG = "org" 
+
 class GetLocationDataGoogleMapsForm(BaseModel):
     """Request model for extraction of location data from Google Maps"""
 
     profile_id                      : Optional[str] = Field(None, description="Profile ID associated with the site")
     place_url                       : Optional[str] = Field(None, description="Google Maps Place URL")
+    type                            : ProfileType = Field(ProfileType.SITE, description="Type of profile")
     
     # System fields - will be set by the route handler
     user_id                         : Optional[int] = Field(None, description="User ID making the request - Added by system")
@@ -62,6 +69,7 @@ class GetLocationDataGoogleMapsForm(BaseModel):
             "example": {
                 "profile_id": '123',
                 "place_url": "https://maps.app.goo.gl/EWgpZyqgezt5j4yF6",
+                "type": "site",
                 "limit": 1,
                 "lat": 39.7796321,
                 "lng": -86.1830323,
@@ -311,7 +319,7 @@ def process_google_maps_data(
         }
         
         if google_data.get('status') != 'OK' or 'data' not in google_data:
-            return
+            return []
 
         for business in google_data['data']:
             place_id            = business.get('place_id', '')
@@ -442,20 +450,22 @@ async def insert_google_maps_data(session, google_data):
         raise    
 
 
-async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleMapsDataResponse:
+async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> StandardResponse:
     """
     Main handler for extracting location data from Google Maps.
     Returns:
-        GoogleMapsDataResponse: Structured response with validated Google Maps data
+        StandardResponse: Structured response with validated Google Maps data
     """
     try:
         profile_id = form.profile_id
+        type = form.type
         place_url = form.place_url
 
-        if not profile_id and not place_url:
-            return GoogleMapsDataResponse(
+        if not profile_id and not place_url and not type:
+            return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Either profile_id or place_url must be provided to extract Google Maps data."
+                message="Either profile_id or place_url or type must be provided to extract Google Maps data.",
+                data=None
             )
         
         # Get settings for dynamic parameter paths
@@ -491,9 +501,10 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 resolved_url = place_url
 
             else:
-                return GoogleMapsDataResponse(
+                return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message="Provided place_url is not a valid Google Maps URL."
+                    message="Provided place_url is not a valid Google Maps URL.",
+                    data=None
                 )
 
             # First extract business IDs from the resolved URL
@@ -507,9 +518,10 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 coordinates = rapid_api.extract_coordinates(resolved_url)
 
                 if not place_name or not coordinates:
-                    return GoogleMapsDataResponse(
+                    return StandardResponse(
                         status=ResponseStatus.ERROR,
-                        message="Could not extract place name or coordinates from the provided place_url."
+                        message="Could not extract place name or coordinates from the provided place_url.",
+                        data=None
                     )
                 lat, lng = coordinates
                 querystring.update({
@@ -526,47 +538,86 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 })
 
         elif profile_id:
-            # 1. Check if site exists
-            site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
-            site_result = await db.execute(site_query)
-            site = site_result.scalars().first()
+
+            if type == ProfileType.SITE:
+                # Check type of profile and fetch site details accordingly
+                # Fetch site details for the given profile_id
+
+                site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
+                site_result = await db.execute(site_query)
+                site = site_result.scalars().first()
+                
+                if not site:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Site with profile ID {profile_id} not found",
+                        data=None
+                    )
+
+                # 2. Get site name, city, state.
+                site_query = select(KitsaSiteNameLocation.name,
+                                    KitsaSiteNameLocation.city,
+                                    KitsaSiteNameLocation.state,
+                                    KitsaSiteNameLocation.latitude,
+                                    KitsaSiteNameLocation.longitude
+                                ).where(KitsaSiteNameLocation.site_id == site.id)
+
+                site_result = await db.execute(site_query)
+                site_data = site_result.first()
+
+                if not site_data:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Site name, city, state not found",
+                        data=None
+                    )
+
+                site_name, city, state, latitude, longitude = site_data
+
+                querystring.update({
+                    "query": f"{site_name}, {city}, {state}",
+                    "lat": latitude,
+                    "lng": longitude,
+                    "zoom": form.zoom
+                })
+
+            elif type == ProfileType.ORG:
+                org_query = select(Organization).where(Organization.profile_id == profile_id)
+                org_result = await db.execute(org_query)
+                org = org_result.scalars().first()
+
+                if not org:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Organization with profile ID {profile_id} not found",
+                        data=None
+                    )
+
+                org_name = org.name
+                city = org.city
+                state = org.state
+                latitude = org.latitude
+                longitude = org.longitude
+
+                querystring.update({
+                    "query": f"{org_name}, {city}, {state}",
+                    "lat": latitude,
+                    "lng": longitude,
+                    "zoom": form.zoom
+                })
             
-            if not site:
-                return GoogleMapsDataResponse(
+            else:
+                return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Site with profile ID {profile_id} not found"
-                )
-
-            # 2. Get site name, city, state.
-            site_query = select(KitsaSiteNameLocation.name,
-                                KitsaSiteNameLocation.city,
-                                KitsaSiteNameLocation.state,
-                                KitsaSiteNameLocation.latitude,
-                                KitsaSiteNameLocation.longitude
-                            ).where(KitsaSiteNameLocation.site_id == site.id)
-
-            site_result = await db.execute(site_query)
-            site_data = site_result.first()
-
-            if not site_data:
-                return GoogleMapsDataResponse(
-                    status=ResponseStatus.ERROR,
-                    message="Site name, city, state not found"
-                )
-
-            site_name, city, state, latitude, longitude = site_data
-
-            querystring.update({
-                "query": f"{site_name}, {city}, {state}",
-                "lat": latitude,
-                "lng": longitude,
-                "zoom": form.zoom
-            })
+                    message=f"Invalid profile type: {type}. Must be 'site' or 'org'.",
+                    data=None
+                )    
         
         else:
-            return GoogleMapsDataResponse(
+            return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Either site_id or place_url must be provided to extract Google Maps data."
+                message="Either site_id or place_url must be provided to extract Google Maps data.",
+                data=None
             )
 
         if querystring.get('business_ids'):
@@ -579,6 +630,7 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                 # We will track the best business ID and Data based on null field count
             
                 best_data = None
+                best_response = None
                 best_business_id = None
                 min_null_count = float('inf')
 
@@ -616,50 +668,60 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
                             min_null_count = null_count
                             best_business_id = business_id
                             best_data = data # Store the best data found, No need to validate as it is already validated
+                            best_response = response # Store the full API response to reuse
 
                     except Exception as e:
                         logger.warning(f"Business ID {business_id} - Validation error: {e}")
                         continue        
 
                  # Use the best business_id found, or fall back to first one
-                if best_business_id and best_data:
+                if best_business_id and best_data and best_response:
                     try: 
                         querystring['business_id'] = best_business_id
                         logger.info(f"Selected business ID: {best_business_id} (null count: {min_null_count})")
 
-                        processed_google_maps_data = process_google_maps_data(best_data)
+                        # Reuse the already-fetched data for the best business_id (no redundant API call)
+                        google_maps_data = best_response
+                        
+                        if not google_maps_data or google_maps_data.get('success') is False:
+                            raise Exception("Failed to use data for best business ID")
+                        
+                        raw_business_data = google_maps_data.get('data', {})
+                        processed_google_maps_data = process_google_maps_data(raw_business_data)
 
                         # Insert google maps data into database
                         insert_result = await insert_google_maps_data(db, processed_google_maps_data)
 
-                        # Return structured response with validated data
-                        return GoogleMapsDataResponse(
+                        # Validate the response
+                        try:
+                            validated_response = GoogleMapsAPIResponse(**raw_business_data)
+                        except Exception as validation_error:
+                            logger.warning(f"Response validation warning: {validation_error}")
+                            validated_response = None
+
+                        return StandardResponse(
                             status=ResponseStatus.SUCCESS,
                             message="Location data from Google Maps retrieved successfully",
-                            google_maps_data=validated_response if validated_response else google_maps_data.get('data'),
-                            field_descriptions=GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
-                            records_processed=insert_result.get('processed'),
-                            records_deleted=insert_result.get('deleted')
+                            data={
+                                "google_maps_data": validated_response.model_dump() if validated_response else raw_business_data,
+                                "field_descriptions": GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
+                                "records_processed": insert_result.get('processed'),
+                                "records_deleted": insert_result.get('deleted')
+                            }
                         )
                     except Exception as e:
                         logger.error(f"Error updating site data google maps: {e}", exc_info=True)
-                        return GoogleMapsDataResponse(
+                        return StandardResponse(
                             status=ResponseStatus.ERROR,
                             message=f"Error updating site data google maps: {str(e)}",
-                            google_maps_data=None,
-                            field_descriptions=None,
-                            records_processed=None,
-                            records_deleted=None
+                            data=None
                         )
                 else:
                     logger.error("No valid business data found for any business ID")
-                    return GoogleMapsDataResponse(
+                    return StandardResponse(
                         status=ResponseStatus.ERROR,
                         message="No valid business data found for any business ID in the URL",
-                        google_maps_data=None,
-                        field_descriptions=None,
-                        records_processed=None,
-                        records_deleted=None
+                        data=None
                     )
 
         # Get details using RapidAPI Google Maps fetcher
@@ -670,15 +732,17 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
         )
 
         if not google_maps_data:
-            return GoogleMapsDataResponse(
+            return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="No data retrieved from Google Maps"
+                message="No data retrieved from Google Maps",
+                data=None
             )
         
         if google_maps_data.get('success') is False:
-            return GoogleMapsDataResponse(
+            return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Error from Google Maps API: {google_maps_data.get('error')}"
+                message=f"Error from Google Maps API: {google_maps_data.get('error')}",
+                data=None
             )
         
         # Validate and parse the API response using Pydantic
@@ -697,24 +761,23 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> GoogleM
         insert_result = await insert_google_maps_data(db, processed_google_maps_data)
 
         # Return structured response with validated data
-        return GoogleMapsDataResponse(
+        return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Location data from Google Maps retrieved successfully",
-            google_maps_data=validated_response if validated_response else google_maps_data.get('data'),
-            field_descriptions=GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
-            records_processed=insert_result.get('processed'),
-            records_deleted=insert_result.get('deleted')
+            data={
+                "google_maps_data": validated_response.model_dump() if validated_response else google_maps_data.get('data'),
+                "field_descriptions": GOOGLE_MAPS_QA_MAPPING.get('field_descriptions', {}),
+                "records_processed": insert_result.get('processed'),
+                "records_deleted": insert_result.get('deleted')
+            }
         )
 
     except Exception as e:
         logger.error(f"Error updating site data google maps: {e}", exc_info=True)
-        return GoogleMapsDataResponse(
+        return StandardResponse(
             status=ResponseStatus.ERROR,
             message=f"Error updating site data google maps: {str(e)}",
-            google_maps_data=None,
-            field_descriptions=None,
-            records_processed=None,
-            records_deleted=None
+            data=None
         )
 
 if __name__ == "__main__":
@@ -723,8 +786,9 @@ if __name__ == "__main__":
     # Test with all question types from the schema
     request = GetLocationDataGoogleMapsForm(
         user_id=33,
-        profile_id='dana-farber-mas-boston-massachusetts-a724c1',
-        place_url="https://maps.app.goo.gl/4LbsN7LL2HYZiAVNA"
+        profile_id='kitsa',
+        type='site',
+        place_url="https://maps.app.goo.gl/Qy7JU4BWjHRwtozRA"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)

@@ -6,6 +6,7 @@ and populates KitsaSiteContact, KitsaSiteNameLocation, and SiteMedia tables.
 Uses common/utils/google_maps/google_maps_qa_mapping.py for field mappings.
 """
 
+import enum
 import logging
 from datetime import datetime
 from typing import Dict, Any, Optional, List
@@ -26,17 +27,27 @@ from common.sqlalchemy_models.sites.site import (
     KitsaSiteContact,
     SiteMedia
 )
+from common.sqlalchemy_models.user.org import (
+    Organization,
+    OrganizationContact,
+    OrganizationMedia,
+)
 from common.sqlalchemy_models.sites.enums import MediaType
 from common.sqlalchemy_models.sites.site_data import SiteDataGoogleMaps, SiteDataAnswerRegistry, SiteDataQuestionRegistry
 
+from common.sqlalchemy_models.user.org_data import (
+    OrgDataAnswerRegistry, 
+    OrgDataQuestionRegistry
+)
 from common.utils.utils_photos import (
     validate_image_file, process_image, upload_photo_to_s3, 
     delete_s3_objects, list_profile_objects, generate_random_key,
-    get_site_profile_prefix
+    get_site_profile_prefix, get_org_profile_prefix
 )
 from common.utils.google_maps.sync_table_mapping import (
     CONTACT_MAPPING,
     SITE_LOCATION_MAPPING,
+    ORG_LOCATION_MAPPING,
     MEDIA_MAPPING,
     DATA_ANSWER_REGISTRY_MAPPING,
     NUMERIC_FIELDS,
@@ -57,13 +68,16 @@ logging.basicConfig(
 
 # Get application settings
 settings = get_settings()
-
+class ProfileType(enum.Enum):
+    SITE = "site"
+    ORG = "org" 
 
 class SyncGoogleMapsDataForm(BaseModel):
     """Request model for syncing Google Maps data to site tables"""
     
     place_id                        : str = Field(..., description="Google Maps place_id")
     profile_id                      : str = Field(..., description="Profile ID of the site to sync data to")
+    type                            : ProfileType = Field(ProfileType.SITE, description="Type of profile")
     
     # List of photo IDs to sync (if empty, sync first 10 photos)
     photo_ids                       : List[str] = Field([], description="List of photo IDs to sync from Google Maps data")
@@ -77,6 +91,7 @@ class SyncGoogleMapsDataForm(BaseModel):
         "json_schema_extra": {
             "example": {
                 "place_id": "ChIJN1t_tDeuEmsRUsoyG83frY4",
+                "type" : "site",
                 "site_id": 46941,
                 "photo_ids": ["123", "456", "789"]
             }
@@ -130,7 +145,7 @@ def convert_timestamp_to_datetime(timestamp: Any) -> Optional[datetime]:
         logger.warning(f"Could not convert timestamp {timestamp} to datetime: {e}")
         return None
     
-def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any) -> Dict[str, Any]:
+def validate_answer_value(question, answer_value: Any) -> Dict[str, Any]:
     """
     Basic validation and formatting of answer value.
     Returns properly formatted value for storage in value_override.
@@ -173,6 +188,28 @@ def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any)
                     return None
             
             return {"value": answer_value}
+        
+        elif isinstance(answer_value, list):
+            # Convert list to multiselect_with_other format
+            logger.info(f"Converting list to multiselect_with_other format for {question.id}")
+            converted_value = {
+                "standard": answer_value,
+            }
+            
+            # Validate standard values against allowed options
+            if question.allowed_values and "options" in question.allowed_values:
+                options = question.allowed_values["options"]
+                if options and isinstance(options[0], dict):
+                    valid_values = [opt["value"] for opt in options]
+                else:
+                    valid_values = options
+                
+                invalid_standard_values = [v for v in answer_value if v not in valid_values]
+                if invalid_standard_values:
+                    logger.warning(f"Invalid standard values {invalid_standard_values} for {question.id}. Allowed values: {valid_values}")
+                    return None
+            
+            return {"value": converted_value}
         else:
             logger.warning(f"multiselect_with_other expects dict with 'standard' and 'custom' keys for {question.id}, got {type(answer_value)}")
             return None
@@ -252,49 +289,69 @@ def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any)
     return {"value": answer_value}
 
 
-async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+def _map_contact_data(data: Dict[str, Any], id_key: str, id_value: int) -> Dict[str, Any]:
+    """Helper function to map contact data from Google Maps"""
+    contact_data = {id_key: id_value}
+    
+    # Map website_url
+    website = get_mapped_value(data, CONTACT_MAPPING['website_url'])
+    if website:
+        contact_data['website_url'] = str(website)
+    
+    # Map phone number
+    phone = get_mapped_value(data, CONTACT_MAPPING['phone'])
+    if phone:
+        contact_data['phone'] = str(phone)
+    
+    # Map email
+    email = get_mapped_value(data, CONTACT_MAPPING['email'])
+    if email:
+        # If email is a list, take the first one
+        if isinstance(email, list) and len(email) > 0:
+            contact_data['email'] = str(email[0])
+        elif isinstance(email, str):
+            contact_data['email'] = email
+    
+    # Map primary_contact_info (JSONB)
+    if CONTACT_MAPPING['primary_contact_info']:
+        primary_info = get_mapped_value(data, CONTACT_MAPPING['primary_contact_info'])
+        if primary_info:
+            contact_data['primary_contact_info'] = primary_info
+    
+    # Map secondary_contact_info (JSONB)
+    if CONTACT_MAPPING['secondary_contact_info']:
+        secondary_info = get_mapped_value(data, CONTACT_MAPPING['secondary_contact_info'])
+        if secondary_info:
+            contact_data['secondary_contact_info'] = secondary_info
+    
+    return contact_data
+
+
+async def sync_contact_info(session, id: int, data: Dict[str, Any], is_org: bool) -> Dict[str, Any]:
     """
-    Sync contact information to KitsaSiteContact table using mapping configuration
+    Sync contact information to KitsaSiteContact or OrganizationContact table using mapping configuration
     """
     try:
-        contact_data = {'site_id': site_id}
+        # Determine table type and constraint
+        if is_org:
+            id_key = 'org_id'
+            table_class = OrganizationContact
+            constraint = 'uq_users_organization_contact'
+            entity_type = 'org_id'
+        else:
+            id_key = 'site_id'
+            table_class = KitsaSiteContact
+            constraint = 'uq_sites_site_contact'
+            entity_type = 'site_id'
         
-        # Map website_url
-        website = get_mapped_value(data, CONTACT_MAPPING['website_url'])
-        if website:
-            contact_data['website_url'] = str(website)
-        
-        # Map phone number
-        phone = get_mapped_value(data, CONTACT_MAPPING['phone'])
-        if phone:
-            contact_data['phone'] = str(phone)
-        
-        # Map email
-        email = get_mapped_value(data, CONTACT_MAPPING['email'])
-        if email:
-            # If email is a list, take the first one
-            if isinstance(email, list) and len(email) > 0:
-                contact_data['email'] = str(email[0])
-            elif isinstance(email, str):
-                contact_data['email'] = email
-        
-        # Map primary_contact_info (JSONB)
-        if CONTACT_MAPPING['primary_contact_info']:
-            primary_info = get_mapped_value(data, CONTACT_MAPPING['primary_contact_info'])
-            if primary_info:
-                contact_data['primary_contact_info'] = primary_info
-        
-        # Map secondary_contact_info (JSONB)
-        if CONTACT_MAPPING['secondary_contact_info']:
-            secondary_info = get_mapped_value(data, CONTACT_MAPPING['secondary_contact_info'])
-            if secondary_info:
-                contact_data['secondary_contact_info'] = secondary_info
+        # Map contact data using helper function
+        contact_data = _map_contact_data(data, id_key, id)
         
         # Upsert contact data
-        if len(contact_data) > 1:  # More than just site_id
-            stmt = insert(KitsaSiteContact).values(**contact_data)
+        if len(contact_data) > 1:  # More than just the id field
+            stmt = insert(table_class).values(**contact_data)
             stmt = stmt.on_conflict_do_update(
-                constraint='uq_sites_site_contact',
+                constraint=constraint,
                 set_={
                     'website_url': stmt.excluded.website_url,
                     'phone': stmt.excluded.phone,
@@ -306,14 +363,14 @@ async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict
             await session.execute(stmt)
             await session.commit()
             
-            logger.info(f"Contact info synced for site_id: {site_id} - {len(contact_data)-1} fields")
+            logger.info(f"Contact info synced for {entity_type}: {id} - {len(contact_data)-1} fields")
             return {
                 "success": True, 
                 "message": f"Contact info synced: {len(contact_data)-1} fields", 
                 "fields": list(contact_data.keys())
             }
         else:
-            logger.info(f"No contact info found to sync for site_id: {site_id}")
+            logger.info(f"No contact info found to sync for {entity_type}: {id}")
             return {"success": True, "message": "No contact info to sync"}
             
     except Exception as e:
@@ -322,85 +379,139 @@ async def sync_contact_info(session, site_id: int, data: Dict[str, Any]) -> Dict
         raise
 
 
-async def sync_location_info(session, site_id: int, place_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+
+
+def _map_location_fields(data: Dict[str, Any], field_mappings: Dict[str, List[str]]) -> Dict[str, Any]:
+    """Helper function to map location fields from Google Maps"""
+    location_data = {}
+    
+    for db_field, mapping_list in field_mappings.items():
+        value = get_mapped_value(data, mapping_list)
+        if value:
+            # Skip if in SKIP_IF_EMPTY and value is empty
+            if db_field in SKIP_IF_EMPTY and (value == '' or value is None):
+                continue
+            location_data[db_field] = str(value)
+    
+    return location_data
+
+
+async def sync_location_info(session, id: int, place_id: str, data: Dict[str, Any], is_org: bool) -> Dict[str, Any]:
     """
-    Sync location information to KitsaSiteNameLocation table using mapping configuration
+    Sync location information to KitsaSiteNameLocation or Organization table using mapping configuration
     """
     try:
-        location_data = {
-            'site_id': site_id,
-            'google_place_id': place_id
-        }
+        if is_org:
+            # Organization: location fields are in the Organization table itself
+            field_mappings = {
+                'address1': ORG_LOCATION_MAPPING['address1'],
+                'address2': ORG_LOCATION_MAPPING['address2'],
+                'city': ORG_LOCATION_MAPPING['city'],
+                'state': ORG_LOCATION_MAPPING['state'],
+                'postal_code': ORG_LOCATION_MAPPING['postal_code'],
+                'country': ORG_LOCATION_MAPPING['country']
+            }
+            
+            location_data = _map_location_fields(data, field_mappings)
+            
+            # Map coordinates
+            latitude = get_mapped_value(data, ORG_LOCATION_MAPPING['latitude'])
+            if latitude is not None:
+                location_data['latitude'] = convert_to_decimal(latitude, 'latitude')
+            
+            longitude = get_mapped_value(data, ORG_LOCATION_MAPPING['longitude'])
+            if longitude is not None:
+                location_data['longitude'] = convert_to_decimal(longitude, 'longitude')
+            
+            # Update organization table
+            if location_data:  # Only update if we have data to update
+                stmt = update(Organization).where(
+                    Organization.id == id
+                ).values(**location_data)
+                
+                await session.execute(stmt)
+                await session.commit()
+
+                logger.info(f"Location info synced for org_id: {id} - {len(location_data)} fields")
+                return {
+                    "success": True, 
+                    "message": f"Location info synced: {len(location_data)} fields", 
+                    "fields": list(location_data.keys())
+                }
+            else: 
+                logger.info(f"No location info found to sync for org_id: {id}")
+                return {"success": True, "message": "No location info to sync"}
         
-        # Map name (required field)
-        name = get_mapped_value(data, SITE_LOCATION_MAPPING['name'])
-        if name:
-            location_data['name'] = str(name)
         else:
-            # Name is required - check existing or use site_id
-            existing_location = await session.execute(
-                select(KitsaSiteNameLocation.name).where(
-                    KitsaSiteNameLocation.site_id == site_id
+            # Site: location fields are in KitsaSiteNameLocation table
+            location_data = {
+                'site_id': id,
+                'google_place_id': place_id
+            }
+            
+            # Map name (required field)
+            name = get_mapped_value(data, SITE_LOCATION_MAPPING['name'])
+            if name:
+                location_data['name'] = str(name)
+            else:
+                # Name is required - check existing or use site_id
+                existing_location = await session.execute(
+                    select(KitsaSiteNameLocation.name).where(
+                        KitsaSiteNameLocation.site_id == id
+                    )
                 )
+                existing = existing_location.scalar()
+                location_data['name'] = existing if existing else f"Location {id}"
+            
+            # Map other fields
+            field_mappings = {
+                'alternate_name': SITE_LOCATION_MAPPING['alternate_name'],
+                'address': SITE_LOCATION_MAPPING['address'],
+                'address2': SITE_LOCATION_MAPPING['address2'],
+                'city': SITE_LOCATION_MAPPING['city'],
+                'state': SITE_LOCATION_MAPPING['state'],
+                'zip': SITE_LOCATION_MAPPING['zip'],
+                'country': SITE_LOCATION_MAPPING['country']
+            }
+            
+            location_data.update(_map_location_fields(data, field_mappings))
+            
+            # Map coordinates
+            latitude = get_mapped_value(data, SITE_LOCATION_MAPPING['latitude'])
+            if latitude is not None:
+                location_data['latitude'] = convert_to_decimal(latitude, 'latitude')
+            
+            longitude = get_mapped_value(data, SITE_LOCATION_MAPPING['longitude'])
+            if longitude is not None:
+                location_data['longitude'] = convert_to_decimal(longitude, 'longitude')
+            
+            # Check if location exists for this site_id
+            # Note: Cannot use ON CONFLICT with deferrable constraints, so we do manual upsert
+            existing_location_query = select(KitsaSiteNameLocation).where(
+                KitsaSiteNameLocation.site_id == id
             )
-            existing = existing_location.scalar()
-            location_data['name'] = existing if existing else f"Location {site_id}"
-        
-        # Map other fields
-        field_mappings = {
-            'alternate_name': SITE_LOCATION_MAPPING['alternate_name'],
-            'address': SITE_LOCATION_MAPPING['address'],
-            'address2': SITE_LOCATION_MAPPING['address2'],
-            'city': SITE_LOCATION_MAPPING['city'],
-            'state': SITE_LOCATION_MAPPING['state'],
-            'zip': SITE_LOCATION_MAPPING['zip'],
-            'country': SITE_LOCATION_MAPPING['country']
-        }
-        
-        for db_field, mapping_list in field_mappings.items():
-            value = get_mapped_value(data, mapping_list)
-            if value:
-                # Skip if in SKIP_IF_EMPTY and value is empty
-                if db_field in SKIP_IF_EMPTY and (value == '' or value is None):
-                    continue
-                location_data[db_field] = str(value)
-        
-        # Map coordinates
-        latitude = get_mapped_value(data, SITE_LOCATION_MAPPING['latitude'])
-        if latitude is not None:
-            location_data['latitude'] = convert_to_decimal(latitude, 'latitude')
-        
-        longitude = get_mapped_value(data, SITE_LOCATION_MAPPING['longitude'])
-        if longitude is not None:
-            location_data['longitude'] = convert_to_decimal(longitude, 'longitude')
-        
-        # Check if location exists for this site_id
-        # Note: Cannot use ON CONFLICT with deferrable constraints, so we do manual upsert
-        existing_location_query = select(KitsaSiteNameLocation).where(
-            KitsaSiteNameLocation.site_id == site_id
-        )
-        existing_location_result = await session.execute(existing_location_query)
-        existing_location = existing_location_result.scalars().first()
-        
-        if existing_location:
-            # Update existing location
-            update_stmt = update(KitsaSiteNameLocation).where(
-                KitsaSiteNameLocation.site_id == site_id
-            ).values(**{k: v for k, v in location_data.items() if k != 'site_id'})
-            await session.execute(update_stmt)
-        else:
-            # Insert new location
-            new_location = KitsaSiteNameLocation(**location_data)
-            session.add(new_location)
-        
-        await session.commit()
-        
-        logger.info(f"Location info synced for site_id: {site_id} - {len(location_data)} fields")
-        return {
-            "success": True, 
-            "message": f"Location info synced: {len(location_data)} fields", 
-            "fields": list(location_data.keys())
-        }
+            existing_location_result = await session.execute(existing_location_query)
+            existing_location = existing_location_result.scalars().first()
+            
+            if existing_location:
+                # Update existing location
+                update_stmt = update(KitsaSiteNameLocation).where(
+                    KitsaSiteNameLocation.site_id == id
+                ).values(**{k: v for k, v in location_data.items() if k != 'site_id'})
+                await session.execute(update_stmt)
+            else:
+                # Insert new location
+                new_location = KitsaSiteNameLocation(**location_data)
+                session.add(new_location)
+            
+            await session.commit()
+            
+            logger.info(f"Location info synced for site_id: {id} - {len(location_data)} fields")
+            return {
+                "success": True, 
+                "message": f"Location info synced: {len(location_data)} fields", 
+                "fields": list(location_data.keys())
+            }
             
     except Exception as e:
         logger.error(f"Error syncing location info: {e}")
@@ -408,165 +519,251 @@ async def sync_location_info(session, site_id: int, place_id: str, data: Dict[st
         raise
 
 
-async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[str], data: Dict[str, Any]) -> Dict[str, Any]:
+
+def _get_photos_from_data(data: Dict[str, Any], photo_ids: List[str]) -> List[Dict[str, Any]]:
+    """Helper function to extract and filter photos from Google Maps data"""
+    photos = []
+    for array_field in MEDIA_MAPPING['photo_arrays']:
+        photo_data = data.get(array_field)
+        if photo_data:
+            if isinstance(photo_data, list):
+                photos.extend(photo_data)
+                logger.info(f"Found photos array in field '{array_field}' with {len(photos)} photos")
+                break
+            elif isinstance(photo_data, dict):
+                # Single photo object, convert to list
+                photos.append(photo_data)
+                logger.info(f"Found single photo object in field '{array_field}'")
+                break
+    
+    if not photos:
+        return []
+    
+    # Filter photos if photo_ids provided
+    if photo_ids:
+        filtered_photos = []
+        for photo in photos:
+            photo_id = get_mapped_value(photo, MEDIA_MAPPING['file_metadata'].get('photo_id', []))
+            if photo_id and str(photo_id) in map(str, photo_ids):
+                filtered_photos.append(photo)
+        photos = filtered_photos
+        logger.info(f"Filtered photos to {len(photos)} based on provided photo_ids")
+    else:
+        # Limit to first 10 photos if no photo_ids provided
+        photos = photos[:10]
+        logger.info(f"No photo_ids provided, limiting to first {len(photos)} photos")
+    
+    return photos
+
+
+def _map_media_metadata(photo: Dict[str, Any], idx: int, id_key: str, id_value: int) -> Dict[str, Any]:
+    """Helper function to map media metadata from photo object"""
+    media_data = {
+        id_key: id_value,
+        'media_order': idx + 1,
+        'is_primary': (idx == 0),  # First photo is primary
+        'is_active': DEFAULT_VALUES.get('is_active', True),
+        'source': DEFAULT_VALUES.get('source', 'Google Maps')
+    }
+    
+    # Map media_type
+    media_type_value = get_mapped_value(photo, MEDIA_MAPPING.get('media_type', []))
+    if media_type_value:
+        # Convert type string to MediaType enum
+        type_str = str(media_type_value).upper()
+        if type_str == 'PHOTO' or type_str == 'STREET_VIEW':
+            media_data['media_type'] = MediaType.PHOTO
+        elif type_str == 'VIDEO':
+            media_data['media_type'] = MediaType.VIDEO
+        else:
+            media_data['media_type'] = MediaType.PHOTO
+    else:
+        media_data['media_type'] = MediaType.PHOTO
+
+    # Map optional fields
+    title = get_mapped_value(photo, MEDIA_MAPPING.get('title', []))
+    if title and 'title' not in SKIP_IF_EMPTY:
+        media_data['title'] = str(title)
+    
+    description = get_mapped_value(photo, MEDIA_MAPPING.get('description', []))
+    if description and 'description' not in SKIP_IF_EMPTY:
+        media_data['description'] = str(description)
+    
+    source = get_mapped_value(photo, MEDIA_MAPPING.get('source', []))
+    if source:
+        media_data['source'] = str(source)
+    
+    source_url = get_mapped_value(photo, MEDIA_MAPPING.get('source_url', []))
+    if source_url:
+        media_data['source_url'] = str(source_url)
+    
+    # Map latitude/longitude to media table if available
+    latitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('latitude', []))
+    if latitude_value is not None:
+        media_data['latitude'] = convert_to_decimal(latitude_value, 'latitude')
+    
+    longitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('longitude', []))
+    if longitude_value is not None:
+        media_data['longitude'] = convert_to_decimal(longitude_value, 'longitude')
+    
+    # Map source_timestamp
+    timestamp_value = get_mapped_value(photo, MEDIA_MAPPING.get('source_timestamp', []))
+    if timestamp_value:
+        media_data['source_timestamp'] = convert_timestamp_to_datetime(timestamp_value)
+    
+    return media_data
+
+
+async def _delete_existing_photos(session, id: int, media_table, id_key: str, entity_type: str):
+    """Helper function to delete existing photos from S3 and database"""
+    logger.info(f"Processing deletion of existing photos for {entity_type}: {id}")
+    
+    # Build query dynamically based on id_key
+    photos_to_delete_query = select(media_table).where(
+        getattr(media_table, id_key) == id,
+        media_table.media_type == MediaType.PHOTO
+    )
+    photos_to_delete_result = await session.execute(photos_to_delete_query)
+    photos_to_delete = photos_to_delete_result.scalars().all()
+
+    s3_objects_to_delete = []
+    if photos_to_delete:
+        for photo in photos_to_delete:
+            if photo.url:
+                s3_objects_to_delete.append(photo.url)
+            if photo.thumbnail_url:
+                s3_objects_to_delete.append(photo.thumbnail_url)
+            if photo.medium_url:
+                s3_objects_to_delete.append(photo.medium_url)
+
+    if s3_objects_to_delete:
+        logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
+        delete_s3_objects(s3_objects_to_delete)
+        logger.info("S3 documents deleted successfully")
+
+    # Delete from database
+    delete_stmt = delete(media_table).where(
+        getattr(media_table, id_key) == id,
+        media_table.media_type == MediaType.PHOTO
+    )
+    await session.execute(delete_stmt)
+    logger.info(f"Deleted {len(photos_to_delete)} {entity_type} media records from database")
+
+
+def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_key: str, is_org: bool) -> Dict[str, str]:
+    """Helper function to process and upload image variants to S3
+    
+    Args:
+        file_data: Image file data as bytes
+        path_id: Identifier for S3 path - for sites: kitsa_id string, for orgs: numeric org_id as string
+        idx: Photo index
+        upload_key: Random key for upload
+        is_org: Whether this is for an organization
     """
-    Sync media (photos) information to SiteMedia table using mapping configuration.
+    uploaded_urls = {}
+    
+    # Get base prefix using helper functions
+    if is_org:
+        base_prefix = get_org_profile_prefix(int(path_id))  # Returns "public/org_profile/{org_id}/"
+    else:
+        base_prefix = get_site_profile_prefix(path_id)  # Returns "public/site_profile/{kitsa_id}/"
+    
+    # Define image variants to process
+    image_variants = [
+        ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 100),
+        ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 100),
+        ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 100)
+    ]
+
+    for variant_name, size, quality in image_variants:
+        # Process image
+        processed_data = process_image(file_data, size, quality=quality)
+        
+        # Generate CloudFront path using base prefix
+        cloudfront_path = f"{base_prefix}{idx+1}/{upload_key}/photo_{variant_name}.webp"
+        
+        # For S3 upload, we need to add the "public/" prefix if not already there
+        # The helper functions return paths with "public/" prefix, so we can use directly
+        s3_key = f"{base_prefix}{idx+1}/{upload_key}/photo_{variant_name}.webp"
+        
+        logger.debug(f"CloudFront path: {cloudfront_path}")
+        logger.debug(f"S3 key for upload: {s3_key}")
+        
+        # Upload to S3
+        if not upload_photo_to_s3(processed_data, s3_key):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to upload {variant_name} image for photo {idx+1}"
+            )
+        
+        # Store CloudFront path (not full URL)
+        uploaded_urls[variant_name] = cloudfront_path
+        logger.info(f"Uploaded {variant_name} image for photo {idx+1} with key: {cloudfront_path}")
+    
+    return uploaded_urls
+
+
+
+
+async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[str], data: Dict[str, Any], is_org: bool) -> Dict[str, Any]:
+    """
+    Sync media (photos) information to SiteMedia or OrganizationMedia table using mapping configuration.
     
     Handles photos array structure where each photo object contains fields
-    defined in SITE_MEDIA_MAPPING.
+    defined in MEDIA_MAPPING.
     
     Args:
         session: Database session
-        site_id: Site ID (integer)
-        kitsa_id: Site Kitsa ID (string)
+        site_id: Site ID or Org ID (integer)
+        path_id: Identifier for S3 path - for sites: kitsa_id string, for orgs: numeric org_id as string
         photo_ids: List of photo IDs to sync
         data: Parsed Google Maps data dictionary
+        is_org: Whether this is for an organization (True) or site (False)
     """
     try:
+        # Determine table types and keys based on entity type
+        if is_org:
+            id_key = 'org_id'
+            media_table = OrganizationMedia
+            entity_type = 'org'
+            profile_type = "org_profile"
+        else:
+            id_key = 'site_id'
+            media_table = SiteMedia
+            entity_type = 'site'
+            profile_type = "site_profile"
         
-        # Get photos array from data using mapping
-        photos = []
-        for array_field in MEDIA_MAPPING['photo_arrays']:
-            photo_data = data.get(array_field)
-            if photo_data:
-                if isinstance(photo_data, list):
-                    photos.extend(photo_data)
-                    logger.info(f"Found photos array in field '{array_field}' with {len(photos)} photos")
-                    break
-                elif isinstance(photo_data, dict):
-                    # Single photo object, convert to list
-                    photos.append(photo_data)
-                    logger.info(f"Found single photo object in field '{array_field}'")
-                    break
+        # Get and filter photos using helper function
+        photos = _get_photos_from_data(data, photo_ids)
         
         if not photos:
-            logger.info(f"No photos found to sync for site_id: {site_id}")
+            logger.info(f"No photos found to sync for {entity_type}_id: {site_id}")
             return {"success": True, "message": "No media to sync"}
         
-        # if photo_ids provided, filter photos to only those IDs
-        if photo_ids:
-            filtered_photos = []
-            for photo in photos:
-                photo_id = get_mapped_value(photo, MEDIA_MAPPING['file_metadata'].get('photo_id', []))
-                if photo_id and str(photo_id) in map(str, photo_ids):
-                    filtered_photos.append(photo)
-            photos = filtered_photos
-            logger.info(f"Filtered photos to {len(photos)} based on provided photo_ids")
-        else:
-            # Limit to first 10 photos if no photo_ids provided
-            photos = photos[:10]
-            logger.info(f"No photo_ids provided, limiting to first {len(photos)} photos")
+        # Delete existing photos using helper function
+        await _delete_existing_photos(session, site_id, media_table, id_key, entity_type)
         
-
-        if photos:
-            # Delete photos for this site_id before inserting new ones
-            logger.info(f"Processing deletion of existing photos for site_id: {site_id}")
-            # Get the photos to delete
-            photos_to_delete_query = select(SiteMedia).where(
-                SiteMedia.site_id == site_id,
-                SiteMedia.media_type == MediaType.PHOTO
-            )
-            photos_to_delete_result = await session.execute(photos_to_delete_query)
-            photos_to_delete = photos_to_delete_result.scalars().all()
-
-            s3_objects_to_delete = []
-
-            if photos_to_delete:
-                for photo in photos_to_delete:
-                    if photo.url:
-                        s3_objects_to_delete.append(photo.url)
-
-                    if photo.thumbnail_url:
-                        s3_objects_to_delete.append(photo.thumbnail_url)
-
-                    if photo.medium_url:
-                        s3_objects_to_delete.append(photo.medium_url)
-
-            if s3_objects_to_delete:
-                logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
-                delete_s3_objects(s3_objects_to_delete)
-                logger.info("S3 documents deleted successfully")
-
-            # Delete from database
-            delete_stmt = delete(SiteMedia).where(
-                SiteMedia.site_id == site_id,
-                SiteMedia.media_type == MediaType.PHOTO
-            )
-            await session.execute(delete_stmt)
-            logger.info(f"Deleted {len(photos_to_delete)} site media records from database")
-    
-
-
         # Process each photo and insert new records
         uploaded_photos = []
-
-        # Process each photo object in the array
+        
         for idx, photo in enumerate(photos):
             if not isinstance(photo, dict):
                 logger.warning(f"Skipping photo at index {idx} - not a dict object")
                 continue
             
-            media_data = {
-                'site_id': site_id,
-                'media_order': idx + 1,
-                'is_primary': (idx == 0),  # First photo is primary
-                'is_active': DEFAULT_VALUES.get('is_active', True),
-                'source': DEFAULT_VALUES.get('source', 'Google Maps')
-            }
+            # Map media metadata using helper function
+            media_data = _map_media_metadata(photo, idx, id_key, site_id)
             
-            # Map media_type
-            media_type_value = get_mapped_value(photo, MEDIA_MAPPING.get('media_type', []))
-            if media_type_value:
-                # Convert type string to MediaType enum
-                type_str = str(media_type_value).upper()
-                if type_str == 'PHOTO' or type_str == 'STREET_VIEW':
-                    media_data['media_type'] = MediaType.PHOTO
-                elif type_str == 'VIDEO':
-                    media_data['media_type'] = MediaType.VIDEO
-                else:
-                    media_data['media_type'] = MediaType.PHOTO
-            else:
-                media_data['media_type'] = MediaType.PHOTO
-
-            # Map optional fields
-            title = get_mapped_value(photo, MEDIA_MAPPING.get('title', []))
-            if title and 'title' not in SKIP_IF_EMPTY:
-                media_data['title'] = str(title)
-            
-            description = get_mapped_value(photo, MEDIA_MAPPING.get('description', []))
-            if description and 'description' not in SKIP_IF_EMPTY:
-                media_data['description'] = str(description)
-            
-            source = get_mapped_value(photo, MEDIA_MAPPING.get('source', []))
-            if source:
-                media_data['source'] = str(source)
-            
-            source_url = get_mapped_value(photo, MEDIA_MAPPING.get('source_url', []))
-            if source_url:
-                media_data['source_url'] = str(source_url)
-            
-            # Map latitude/longitude to media table if available
-            latitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('latitude', []))
-            if latitude_value is not None:
-                media_data['latitude'] = convert_to_decimal(latitude_value, 'latitude')
-            
-            longitude_value = get_mapped_value(photo, MEDIA_MAPPING.get('longitude', []))
-            if longitude_value is not None:
-                media_data['longitude'] = convert_to_decimal(longitude_value, 'longitude')
-            
-            # Map source_timestamp
-            timestamp_value = get_mapped_value(photo, MEDIA_MAPPING.get('source_timestamp', []))
-            if timestamp_value:
-                media_data['source_timestamp'] = convert_timestamp_to_datetime(timestamp_value)
-
-            ### Map URL (required field) ###
+            # Get URL from photo
             url = get_mapped_value(photo, MEDIA_MAPPING.get('url', []))
-            if url:
+            if not url:
+                logger.warning(f"Skipping photo at index {idx} - no URL found")
+                continue
+            
+            try:
                 # Download the image from URL
                 response = requests.get(url)
-                response.raise_for_status()  # Raise an error if the request failed
-                
-                # Get image data
+                response.raise_for_status()
                 file_data = response.content
                 
                 # Validate file size
@@ -574,69 +771,51 @@ async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[
                     logger.warning(f"Skipping photo at index {idx} - file too large ({len(file_data)} bytes)")
                     continue
                 
-                # Validate it's a valid image by trying to open with PIL
+                # Validate it's a valid image
                 try:
                     image = Image.open(BytesIO(file_data))
-                    image.verify()  # Verify it's a valid image
+                    image.verify()
                     # Re-open since verify() closes the file
                     image = Image.open(BytesIO(file_data))
                 except Exception as e:
                     logger.warning(f"Skipping photo at index {idx} - invalid image: {e}")
                     continue
-            
-                # Generate unique filename base (temp variable, not stored in metadata)
+                
+                # Generate unique filename base
                 upload_key = generate_random_key()
-            
-                # Process and upload images
-                uploaded_urls = {}
                 
-                # Define image variants to process
-                image_variants = [
-                    ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 100),
-                    ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 100),
-                    ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 100)
-                ]
-            
-                for variant_name, size, quality in image_variants:
-                    # Process image
-                    processed_data = process_image(file_data, size, quality=quality)
+                # Process and upload images using helper function
+                try:
+                    uploaded_urls = _process_and_upload_image(file_data, path_id, idx, upload_key, is_org)
+                except HTTPException as upload_error:
+                    # Clean up any previously uploaded files for this batch (NOT existing photos)
+                    logger.error(f"Upload failed for photo {idx+1}, cleaning up {len(uploaded_photos)} previously uploaded photos")
                     
-                    # Generate CloudFront path with photo_id  
-                    # Store with public/ prefix for site photos (they are public)
-                    cloudfront_path = f"public/site_profile/{kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp"
-                    
-                    # Generate S3 key for upload (already has public/ prefix)
-                    s3_key = settings.get_public_s3_key(f"site_profile/{kitsa_id}/{idx+1}/{upload_key}/photo_{variant_name}.webp")
-                    
-                    logger.debug(f"CloudFront path: {cloudfront_path}")
-                    logger.debug(f"S3 key for upload: {s3_key}")
-                    
-                    # Upload to S3
-                    if not upload_photo_to_s3(processed_data, s3_key):
-                        # Clean up any previously uploaded files for this batch (NOT existing photos)
-                        for prev_photo in uploaded_photos:
-                            prev_photo_id = prev_photo["photo_id"]
-                            prev_upload_key = prev_photo["upload_key"]
-                            # Use config settings for cleanup prefix
-                            cleanup_site_prefix = get_site_profile_prefix(kitsa_id)
-                            prev_prefix = f"{cleanup_site_prefix}{kitsa_id}/{prev_photo_id}/{prev_upload_key}/"
-                            prev_objects = list_profile_objects(prev_prefix)
-                            if prev_objects:
-                                logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")
-                                delete_s3_objects(prev_objects)
+                    for prev_photo in uploaded_photos:
+                        prev_photo_id = prev_photo["photo_id"]
+                        prev_upload_key = prev_photo["upload_key"]
                         
-                        raise HTTPException(
-                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail=f"Failed to upload {variant_name} image for photo {idx+1}"
-                        )
+                        # Build cleanup prefix using helper functions
+                        if is_org:
+                            # For orgs: public/org_profile/{org_id}/{photo_id}/{upload_key}/
+                            base_prefix = get_org_profile_prefix(int(path_id))  # Returns "public/org_profile/{org_id}/"
+                            cleanup_prefix = f"{base_prefix}{prev_photo_id}/{prev_upload_key}/"
+                        else:
+                            # For sites: public/site_profile/{kitsa_id}/{photo_id}/{upload_key}/
+                            base_prefix = get_site_profile_prefix(path_id)  # Returns "public/site_profile/{kitsa_id}/"
+                            cleanup_prefix = f"{base_prefix}{prev_photo_id}/{prev_upload_key}/"
+                        
+                        prev_objects = list_profile_objects(cleanup_prefix)
+                        if prev_objects:
+                            logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")
+                            delete_s3_objects(prev_objects)
                     
-                    # Store CloudFront path (not full URL)
-                    uploaded_urls[variant_name] = cloudfront_path
-                    logger.info(f"Uploaded {variant_name} image for photo {idx+1} with key: {cloudfront_path}")
+                    # Re-raise the exception to stop processing
+                    raise upload_error
                 
-                # Create SiteMedia record with media_order and empty file_metadata
-                site_media = SiteMedia(
-                    site_id=site_id,
+                # Create media record (dynamically choose the right table)
+                media_record = media_table(
+                    **{id_key: site_id},  # Dynamically set site_id or org_id
                     media_type=media_data.get('media_type', MediaType.PHOTO),
                     media_order=idx+1,
                     title=media_data.get('title', ''),
@@ -654,9 +833,9 @@ async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[
                     file_metadata={}
                 )
                 
-                session.add(site_media)
+                session.add(media_record)
                 
-                # Store info for response (include upload_key for cleanup purposes)
+                # Store info for response
                 uploaded_photos.append({
                     "photo_id": idx + 1,
                     "title": media_data.get('title', ''),
@@ -667,14 +846,16 @@ async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[
                         "thumbnail": settings.s3_key_to_datastore_url(uploaded_urls["thumbnail"]),
                         "medium": settings.s3_key_to_datastore_url(uploaded_urls["medium"])
                     },
-                    "upload_key": upload_key  # Store in temp response for cleanup
+                    "upload_key": upload_key
                 })
-            else:
-                logger.warning(f"Skipping photo at index {idx} - no URL found")
+            
+            except Exception as e:
+                logger.error(f"Error processing photo at index {idx}: {e}")
+                # Continue with next photo instead of failing entire batch
                 continue
         
         await session.commit()
-        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for site {site_id}")
+        logger.info(f"Successfully uploaded {len(uploaded_photos)} photos for {entity_type} {site_id}")
 
         return {
             "success": True, 
@@ -688,47 +869,67 @@ async def sync_media_info(session, site_id: int, kitsa_id: str, photo_ids: List[
         raise
 
 
-async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+
+
+def _extract_registry_answers(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Helper function to extract registry answers from Google Maps data"""
+    registry_answers_data = {}
+    
+    for question_id, search_fields in DATA_ANSWER_REGISTRY_MAPPING.items():
+        if isinstance(search_fields, str):
+            answer_value = get_mapped_value(data, [search_fields])
+        elif isinstance(search_fields, list):
+            answer_value = get_mapped_value_list(data, search_fields)
+        else:
+            answer_value = None
+            logger.warning(f"No mapping found for question_id: {question_id}")
+            continue
+
+        if answer_value is not None:
+            # Store as plain value - validate_answer_value will wrap it properly
+            registry_answers_data[question_id] = answer_value
+    
+    return registry_answers_data
+
+
+async def sync_registry_answers(session, id: int, place_id: str, data: Dict[str, Any], is_org: bool) -> Dict[str, Any]:
     """
-    Sync registry question answers to SiteDataAnswerRegistry table using mapping configuration
-    TO DO: Implement this function based on registry question mappings
+    Sync registry question answers to SiteDataAnswerRegistry or OrgDataAnswerRegistry table using mapping configuration
     """
     try:
-        # Placeholder implementation
-        logger.info(f"Syncing registry answers for site_id: {site_id}")
-        registry_answers_data = {}
-
-        for question_id, search_fields in DATA_ANSWER_REGISTRY_MAPPING.items():
-            if isinstance(search_fields, str):
-                answer_value = get_mapped_value(data, [search_fields])
-            elif isinstance(search_fields, list):
-                answer_value = get_mapped_value_list(data, search_fields)
-            else:
-                answer_value = None
-                logger.warning(f"No mapping found for question_id: {question_id}")
-                continue
-
-            if answer_value is not None:
-                # Store as plain value - validate_answer_value will wrap it properly
-                registry_answers_data[question_id] = answer_value
-
+        # Determine table types and keys based on entity type
+        if is_org:
+            id_key = 'org_id'
+            answer_table = OrgDataAnswerRegistry
+            question_table = OrgDataQuestionRegistry
+            value_field = 'value_google'  # Orgs use value_google for Google Maps data
+            entity_type = 'org'
+        else:
+            id_key = 'site_id'
+            answer_table = SiteDataAnswerRegistry
+            question_table = SiteDataQuestionRegistry
+            value_field = 'value_google'  # Sites use value_google
+            entity_type = 'site'
+        
+        logger.info(f"Syncing registry answers for {entity_type}_id: {id}")
+        
+        # Extract registry answers using helper function
+        registry_answers_data = _extract_registry_answers(data)
+        
         print(f"Registry answers data to sync: {registry_answers_data}")
 
         if not registry_answers_data:
-            logger.info(f"No registry answers found to sync for site_id: {site_id}")
+            logger.info(f"No registry answers found to sync for {entity_type}_id: {id}")
             return {"success": True, "message": "No registry answers to sync"}
         
         # Get question details for validation
         question_names = list(registry_answers_data.keys())
-        if not question_names:
-            logger.info(f"No registry answers found to sync for site_id: {site_id}")
-            return {"success": True, "message": "No registry answers to sync"}
         
         # Get full question details for validation
-        questions_query = select(SiteDataQuestionRegistry).where(
+        questions_query = select(question_table).where(
             and_(
-                SiteDataQuestionRegistry.id.in_(question_names),
-                SiteDataQuestionRegistry.is_active == True
+                question_table.id.in_(question_names),
+                question_table.is_active == True
             )
         )
         questions_result = await session.execute(questions_query)
@@ -739,12 +940,12 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
         if invalid_question_names:
             return {"success": False, "message": f"Invalid question names: {list(invalid_question_names)}"}
 
-        # Reset the existing answers for the site to null before updating
-        reset_stmt = update(SiteDataAnswerRegistry).where(
-            SiteDataAnswerRegistry.site_id == site_id
-        ).values(
-            value_google={}
-        )
+        # Reset the existing answers to empty before updating (same for both sites and orgs)
+        reset_values = {value_field: {}}
+            
+        reset_stmt = update(answer_table).where(
+            getattr(answer_table, id_key) == id
+        ).values(**reset_values)
 
         await session.execute(reset_stmt)
 
@@ -762,19 +963,28 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
                 validation_warnings.append(f"Skipped invalid value for {question_name}")
                 continue
             
-            # Use PostgreSQL UPSERT
-            upsert_stmt = insert(SiteDataAnswerRegistry).values(
-                site_id=site_id,
-                question_id=question.id,
-                value_google=formatted_value,
-                value_override=formatted_value,
-                is_active=True
-            )
+            # Prepare upsert values (same for both sites and orgs)
+            upsert_values = {
+                id_key: id,
+                'question_id': question.id,
+                value_field: formatted_value,
+                'source_id_google': place_id,
+                'is_active': True
+            }
             
-            # On conflict, update only value_override
+            # Use PostgreSQL UPSERT
+            upsert_stmt = insert(answer_table).values(**upsert_values)
+            
+            # Prepare conflict update values (same for both sites and orgs)
+            conflict_values = {
+                value_field: formatted_value,
+                'source_id_google': place_id
+            }
+            
+            # On conflict, update the value fields
             upsert_stmt = upsert_stmt.on_conflict_do_update(
-                index_elements=['site_id', 'question_id'],
-                set_={'value_google': formatted_value, 'value_override': formatted_value}
+                index_elements=[id_key, 'question_id'],
+                set_=conflict_values
             )
             
             await session.execute(upsert_stmt)
@@ -785,7 +995,7 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
 
         await session.commit()
 
-        logger.info(f"Updated {len(updated_answers)} registry answers for site_id: {site_id}")
+        logger.info(f"Updated {len(updated_answers)} registry answers for {entity_type}_id: {id}")
         return {
             "success": True,
             "message": f"Updated {len(updated_answers)} registry answers",
@@ -797,30 +1007,52 @@ async def sync_registry_answers(session, site_id: int, data: Dict[str, Any]) -> 
         await session.rollback()
         raise
 
+
 async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
     """
-    Main handler for syncing Google Maps data to site tables
+    Main handler for syncing Google Maps data to site or organization tables
     """
     try:
         place_id = form.place_id
         profile_id = form.profile_id
+        profile_type = form.type
         photo_ids = form.photo_ids
+
+        is_org = (profile_type == ProfileType.ORG)
+        entity_type = "Organization" if is_org else "Site"
         
-        # 1. Verify site exists
-        site_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
-        site_result = await db.execute(site_query)
-        site = site_result.scalars().first()
-        
-        if not site:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Site with profile ID {profile_id} not found",
-                data=None
-            )
-        
-        # Extract site data early to avoid lazy loading issues after rollbacks
-        site_id = site.id
-        site_kitsa_id = site.kitsa_id
+        # 1. Verify site or organization exists and get entity data
+        if is_org:
+            entity_query = select(Organization).where(Organization.profile_id == profile_id)
+            entity_result = await db.execute(entity_query)
+            entity = entity_result.scalars().first()
+            
+            if not entity:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"{entity_type} with profile ID {profile_id} not found",
+                    data=None
+                )
+            
+            entity_id = entity.id
+            # Orgs use numeric org_id for S3 paths, not profile_id
+            entity_path_id = str(entity.id)
+        else:
+            entity_query = select(KitsaSite).where(KitsaSite.profile_id == profile_id)
+            entity_result = await db.execute(entity_query)
+            entity = entity_result.scalars().first()
+            
+            if not entity:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"{entity_type} with profile ID {profile_id} not found",
+                    data=None
+                )
+            
+            # Extract data early to avoid lazy loading issues after rollbacks
+            entity_id = entity.id
+            # Sites use kitsa_id (string format like 'dana-farber-mas-boston-massachusetts-a724c1')
+            entity_path_id = entity.kitsa_id
         
         # 2. Fetch Google Maps data for the given place_id
         google_maps_query = select(SiteDataGoogleMaps).where(
@@ -851,34 +1083,32 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
 
         # Sync contact info from Google Maps data
         try:
-            results['contact'] = await sync_contact_info(db, site_id, parsed_data)
+            results['contact'] = await sync_contact_info(db, entity_id, parsed_data, is_org)
         except Exception as e:
             logger.error(f"Failed to sync contact info: {e}")
             results['contact'] = {"success": False, "error": str(e)}
 
-    
         # Sync Location info from Google Maps data
         try:
-            results['location'] = await sync_location_info(db, site_id, place_id, parsed_data)
+            results['location'] = await sync_location_info(db, entity_id, place_id, parsed_data, is_org)
         except Exception as e:
             logger.error(f"Failed to sync location info: {e}")
             results['location'] = {"success": False, "error": str(e)}
         
         # Sync Media info from Google Maps data
         try:
-            results['media'] = await sync_media_info(db, site_id, site_kitsa_id, photo_ids, parsed_data)
+            results['media'] = await sync_media_info(db, entity_id, entity_path_id, photo_ids, parsed_data, is_org)
         except Exception as e:
             logger.error(f"Failed to sync media info: {e}")
             results['media'] = {"success": False, "error": str(e)}
 
         # Sync Registry question answers
         try:
-            results['registry_answers'] = await sync_registry_answers(db, site_id, parsed_data)
+            results['registry_answers'] = await sync_registry_answers(db, entity_id, place_id, parsed_data, is_org)
         except Exception as e:
             logger.error(f"Failed to sync registry answers: {e}")
             results['registry_answers'] = {"success": False, "error": str(e)}
 
-        
         # 5. Prepare response
         success_count = sum(1 for r in results.values() if r and r.get('success'))
         total_count = len(results)
@@ -886,7 +1116,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
         if success_count == 0:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="Failed to sync any data to site tables",
+                message=f"Failed to sync any data to {entity_type.lower()} tables",
                 data=results
             )
         elif success_count < total_count:
@@ -898,7 +1128,7 @@ async def handler(form: SyncGoogleMapsDataForm, db: DBSession):
         else:
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
-                message=f"Successfully synced Google Maps data to site tables",
+                message=f"Successfully synced Google Maps data to {entity_type.lower()} tables",
                 data=results
             )
     
@@ -916,20 +1146,21 @@ if __name__ == "__main__":
     
     # Test the sync functionality
     request = SyncGoogleMapsDataForm(
-        place_id="ChIJzfyB5o1544kRGE9ebfEuhyg",
-        profile_id='dana-farber-mas-boston-massachusetts-a724c1',
-        photo_ids = [
-            "CIHM0ogKEICAgIC-9dKmxQE",
-            "CIHM0ogKEICAgIC8m8H4pgE",
-            "CIHM0ogKEICAgICB0teEPA",
-            "AF1QipPjDWoruilgeEEfYvKTKmy-ZoViZrLbzAtPsfkK",
-            "CIHM0ogKEICAgID2h5fe3gE",
-            "CIHM0ogKEICAgIDEv9y8xQE",
-            "CIHM0ogKEICAgICJipuXUw",
-            "CIHM0ogKEICAgICBqOeR6gE",
-            "CIHM0ogKEICAgIC07KfwJQ",
-            "CIHM0ogKEICAgICmoduIfw",
-        ],
+        place_id="ChIJRxf0_Il344kRjedOIzJs7Ys",
+        profile_id='7bef7059-8af6-4259-9b82-6b01bf226ff0',
+        type = 'org',
+        # photo_ids = [
+        #     "AF1QipNPXS84iZtlV55krg96vHTNw4dH7G2PsOGeURIA",
+        #     "oYbeIw2gnqCM40xnwUeMbg",
+        #     "AF1QipNaGyJAcvFC670yEr_ZxCb7BJISFo6KRP8_d8xI",
+        #     "AF1QipMcqThP-6tX-M2yoB411D6Pjbon3uLhAsYkOypG",
+        #     "AF1QipNOlKJ-9hfYFhmLGo8edSzZ4ieRcKq7HAHZDBsu",
+        #     "AF1QipNK3MqzpJXI_UH6oTb0B0VoKLlPcdFVdHnvKkKp",
+        #     "CIHM0ogKEICAgICB8vDDXQ",
+        #     "AF1QipPzv9mw5PFdk1xlDtc2r21DCahDRmmnSpYXXMAE",
+        #     "AF1QipNM0B--FxIytMZZ3rLTyClMg9fHhx07EUc6fRU0",
+        #     "AF1QipNU5rLdYoo2QXjPBKUurgWSAQyLpM-ZXTSXtSSi"
+        # ],
         user_id=33
     )
     result = test_handler(handler, request, stage='dev')

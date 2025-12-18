@@ -39,11 +39,12 @@ class OrgDataDisplayRequest(BaseModel):
 def get_final_value_and_source(answer: OrgDataAnswerRegistry) -> Any:
     """
     Determine the final value based on priority.
-    Priority: override > public > ai
+    Priority: override > public > google > ai
     """
     priority_sources = [
         answer.value_override,
         answer.value_public,
+        answer.value_google,
         answer.value_ai
     ]
     
