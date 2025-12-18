@@ -1,7 +1,7 @@
 """my_trials schema and enums
 
 Revision ID: 5fc276d158d4
-Revises: cc806bb48ae4
+Revises: ccdaa2247de1
 Create Date: 2025-09-26 11:15:17.908401
 
 """
@@ -13,7 +13,7 @@ from common.utils.utils_alembic import create_enum_if_not_exists
 
 # revision identifiers, used by Alembic.
 revision: str = '5fc276d158d4'
-down_revision: Union[str, None] = 'cc806bb48ae4'
+down_revision: Union[str, None] = 'ccdaa2247de1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
