@@ -63,6 +63,7 @@ def upgrade() -> None:
         sa.Column('profile_photo_original_url'      , sa.String(512)        , nullable=True),
         sa.Column('profile_photo_thumbnail_url'     , sa.String(512)        , nullable=True),
         sa.Column('profile_photo_medium_url'        , sa.String(512)        , nullable=True),
+        sa.Column('qr_code_url'                     , sa.String(512)        , nullable=True),
 
         sa.Column('site_tags'                       , postgresql.ARRAY(sa.String()), nullable=False, server_default='{}'),
 

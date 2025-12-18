@@ -31,4 +31,5 @@ geoalchemy2
 pgvector
 openpyxl
 Pillow
+qrcode[pil]
 websockets

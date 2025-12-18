@@ -77,6 +77,9 @@ class SiteDetailResponse(BaseModel):
     primary_contact_info: Optional[Dict[str, Any]] = None
     secondary_contact_info: Optional[Dict[str, Any]] = None
     
+    # QR Code
+    qr_code_url: Optional[str] = None
+    
     # Related Information
     locations: List[SiteLocationResponse] = []
     media: List[SiteMediaResponse] = []
@@ -202,7 +205,21 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         response.all_conditions = [{"condition_name": condition_name, "trial_count": trial_count} for condition_name, trial_count in all_conditions]
         response.all_sponsors = [{"sponser_name": sponser_name, "trial_count": trial_count} for sponser_name, trial_count in all_sponsors]
         
-
+        # Get or generate QR code
+        if site.qr_code_url:
+            response.qr_code_url = site.qr_code_url
+        else:
+            # Generate new QR code
+            from common.utils.utils_qrcode import generate_qr_code
+            qr_code_url = await generate_qr_code(
+                profile_type="site",
+                profile_id=site.kitsa_id
+            )
+            response.qr_code_url = qr_code_url
+            
+            # Update site with new QR code URL
+            site.qr_code_url = qr_code_url
+            await db.commit()
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

@@ -40,10 +40,44 @@ from profiles.org.team_members.handler_profile_org_get_team_members             
 
 from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm, GoogleMapsDataResponse
 from profiles.common.google_maps.sync.handler_profile_google_maps_sync          import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
+from profiles.common.qr_code.handler_qr_redirect                                import handler as handler_qr_redirect, QRRedirectRequest
 
 
 # Create router for app management
 profile_orgs_router = APIRouter()
+
+
+# -----------------------------------------
+# QR Code Redirect
+# -----------------------------------------
+
+@with_rate_limit(requests=100, window=60)  # 100 QR code scans per minute
+@profile_orgs_router.get("/qro/{org_uq_id}", summary="Redirect organization QR code to profile")
+@with_cache(key="profile/org/qr_redirect", invalidation_keys=["org_uq_id"], ttl=86400)  # 24 hour cache
+async def redirect_org_qr_code(
+    org_uq_id: str,
+    db: DBSession
+):
+    """
+    Redirect organization QR code URL to the organization's profile page.
+    
+    **Public Access:**
+    - This endpoint is publicly accessible (no authentication required)
+    - Used when scanning organization QR codes
+    
+    **Parameters:**
+    - **org_uq_id**: Unique organization ID (e.g., 'ko-12345678')
+    
+    **Returns:**
+    - HTTP 301 redirect to `/o/{profile_id}`
+    - HTTP 404 if organization not found
+    
+    **Example:**
+    - QR code URL: `https://kitsa.com/profile/org/qro/ko-12345678`
+    - Redirects to: `https://kitsa.com/o/acme-research`
+    """
+    request = QRRedirectRequest(profile_type="org", unique_id=org_uq_id)
+    return await handler_qr_redirect(request, db)
 
 
 # -----------------------------------------

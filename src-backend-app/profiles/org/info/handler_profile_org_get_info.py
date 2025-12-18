@@ -79,6 +79,9 @@ class OrgDetailResponse(BaseModel):
     # Contact Information
     contact: Optional[OrgContactResponse] = None
     
+    # QR Code
+    qr_code_url: Optional[str] = None
+    
     # Related Information
     media: List[OrgMediaResponse] = []
 
@@ -163,6 +166,22 @@ async def handler(request: OrgDetailRequest, db: DBSession):
                 description=media.description,
                 url=media.url
             ))
+        
+        # Get or generate QR code
+        if org.qr_code_url:
+            response.qr_code_url = org.qr_code_url
+        else:
+            # Generate new QR code
+            from common.utils.utils_qrcode import generate_qr_code
+            qr_code_url = await generate_qr_code(
+                profile_type="org",
+                profile_id=org.org_uq_id
+            )
+            response.qr_code_url = qr_code_url
+            
+            # Update organization with new QR code URL
+            org.qr_code_url = qr_code_url
+            await db.commit()
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
