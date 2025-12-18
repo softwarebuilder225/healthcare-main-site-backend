@@ -1,5 +1,6 @@
 import traceback, re
 from sqlalchemy                                      import select
+from sqlalchemy.dialects.postgresql                  import insert
 from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQueryMapping, IESource
 
 
@@ -91,8 +92,8 @@ async def insert_queries(db, ie_id, input_queries):
                 local_query_id_mapping[old_query_id]                         = new_query_id
                 query_id_mapping[(criteria_type, criteria_id, old_query_id)] = new_query_id
                 
-                # Insert the record
-                query_mapping = IEQueryMapping(
+                
+                stmt = insert(IEQueryMapping).values(
                     ie_source_id    = ie_id,
                     criteria_type   = criteria_type,
                     criteria_id     = criteria_id,
@@ -100,9 +101,9 @@ async def insert_queries(db, ie_id, input_queries):
                     query_id        = new_query_id,
                     query_heading   = query['query_heading'],
                     query_text      = " ".join(filter(None, [query['query_text'], f"(HINT: {query['hint']})" if query.get('hint') else None]))
-                )
+                ).on_conflict_do_nothing()
                 
-                db.add(query_mapping)
+                await db.execute(stmt)
             
             # Rederive query_mapping_relation using the new query_ids
             new_query_mapping_relation = query_mapping_relation
