@@ -229,39 +229,6 @@ class GoogleMapsAPIResponse(BaseModel):
     }
 
 
-class GoogleMapsDataResponse(BaseModel):
-    """Response model for the handler endpoint"""
-    status                  : str = Field(..., description="Response status")
-    message                 : str = Field(..., description="Response message")
-    google_maps_data        : Optional[GoogleMapsAPIResponse] = Field(None, description="Google Maps API response data")
-    field_descriptions      : Optional[Dict[str, str]] = Field(None, description="Field descriptions mapping")
-    records_processed       : Optional[int] = Field(None, description="Number of records processed")
-    records_deleted         : Optional[int] = Field(None, description="Number of old records deleted")
-
-    model_config = {
-        "json_schema_extra": {
-            "example": {
-                "status": "success",
-                "message": "Location data from Google Maps retrieved successfully",
-                "google_maps_data": {
-                    "status": "OK",
-                    "request_id": "07e74a5a-c95e-43c3-be35-f7059f2b674a",
-                    "data": [
-                        {
-                            "name": "AKDHC LLC Maryvale",
-                            "phone_number": "+16238499088",
-                            "rating": 4.5,
-                            "review_count": 100
-                        }
-                    ]
-                },
-                "records_processed": 45,
-                "records_deleted": 40
-            }
-        }
-    }
-
-
 def get_null_field_count(model) -> int:
         """Count the number of fields with None values"""
         return sum(1 for field_name, field_value in model.model_dump().items() if field_value is None)
@@ -786,9 +753,9 @@ if __name__ == "__main__":
     # Test with all question types from the schema
     request = GetLocationDataGoogleMapsForm(
         user_id=33,
-        profile_id='kitsa',
-        type='site',
-        place_url="https://maps.app.goo.gl/Qy7JU4BWjHRwtozRA"
+        profile_id='a8535b0b-465b-4f52-b926-af7eacbf1d01',
+        type='org',
+        place_url="https://maps.app.goo.gl/QyUfJoPSUbupXbYx7"
     )
     result = test_handler(handler, request, stage='dev')
     print(result)
