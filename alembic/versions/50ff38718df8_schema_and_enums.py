@@ -92,7 +92,7 @@ def upgrade() -> None:
     create_enum_if_not_exists('pipelinestagestatus', ['pending', 'queued', 'running', 'completed', 'failed', 'skipped', 'cancelled', 'timeout'], schema='pipelines')
     create_enum_if_not_exists('recurringscheduletype', ['interval', 'cron', 'daily', 'weekly', 'monthly', 'manual'], schema='pipelines')
     create_enum_if_not_exists('recurringrunstatus', ['active', 'paused', 'disabled', 'expired'], schema='pipelines')
-    create_enum_if_not_exists('parametertype', ['text', 'number', 'select'], schema='pipelines')
+    create_enum_if_not_exists('parametertype', ['text', 'number', 'select', 'organization'], schema='pipelines')
     
     # -----------------
     # Smart Match ENUMS
