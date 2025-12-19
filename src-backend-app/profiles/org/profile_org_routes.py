@@ -5,7 +5,7 @@ from typing import List
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OrgViewerContext, OptionalUserContext
-from common.cache.route_cache   import with_cache, with_cache_invalidation
+from common.cache.route_cache   import with_cache, with_cache_invalidation, add_cache_for_entities
 from common.security            import with_rate_limit
 
 
@@ -521,11 +521,9 @@ async def get_org_detail_sites(
 # -----------------------------------------
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute for authenticated management
 @profile_orgs_router.get("/sites", summary="Get Sites managed by the active organization")
-@with_cache(key="profile/org/managed_sites", invalidation_keys=["active_org_id"], ttl=1800)  # 30 minutes cache
 async def get_managed_sites(
     user_context        : OrgViewerContext,
     db                  : DBSession,
-    active_org_id       : int = Query(None, description="Active organization ID (auto-filled from context)", include_in_schema=False),
     page                : int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit               : int = Query(20, ge=1, le=100, description="Number of items per page"),
     
@@ -618,7 +616,18 @@ async def get_managed_sites(
         }
     )
     
-    return await handler_site_list(request, db)
+    result = await handler_site_list(request, db)
+    
+    # Cache the result - just use locals() to capture all parameters!
+    await add_cache_for_entities(
+        key="profile/org/managed_sites",
+        invalidation_keys=["active_org_id"],
+        data=result,
+        ttl=1800,  # 30 minutes
+        **locals()  # Automatically captures all function parameters
+    )
+    
+    return result
 
 
 # -----------------------------------------
