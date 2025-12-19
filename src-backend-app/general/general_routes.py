@@ -8,6 +8,7 @@ from common.security            import with_rate_limit
 
 from general.contact_us.handler_general_contact_us import handler as handler_general_contact_us, ContactUsForm
 from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
+from general.verified_sites_orgs.handler_general_verified_sites_orgs import handler as handler_general_verified_sites_orgs
 
 general_router = APIRouter()
 
@@ -85,3 +86,13 @@ async def get_filter_values(
     )
     
     return await handler_general_filter_values(form, db)
+
+
+# Verified Sites/Orgs Route
+@with_rate_limit(requests=60, window=60)  # lightweight list endpoint
+@general_router.get("/verified_sites_orgs", summary="Get verified sites and organizations profile IDs")
+async def get_verified_sites_orgs(
+    db: DBSession,
+):
+    """Return a list of verified site profile_ids + last_modified_at and organization profile_id + last_modified_at."""
+    return await handler_general_verified_sites_orgs(db)
