@@ -34,7 +34,7 @@ from profiles.sites.team_members.handler_profile_sites_create_team_member       
 from profiles.sites.team_members.handler_profile_sites_update_team_member             import handler as handler_profile_sites_update_team_member, UpdateSiteMemberForm
 from profiles.sites.team_members.handler_profile_sites_delete_team_member             import handler as handler_delete_site_team_member, DeleteSiteMemberForm
 
-from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm, GoogleMapsDataResponse
+from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        import handler as handler_profile_google_maps_fetch, GetLocationDataGoogleMapsForm
 from profiles.common.google_maps.sync.handler_profile_google_maps_sync          import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
 from profiles.common.qr_code.handler_qr_redirect                                import handler as handler_qr_redirect, QRRedirectRequest
 
@@ -82,7 +82,7 @@ async def redirect_site_qr_code(
 
 
 @with_rate_limit(requests=30, window=60)  # 30 Google Maps requests per minute
-@profile_sites_router.post("/google-maps/fetch", summary="Get location data from Google Maps", response_model=GoogleMapsDataResponse)
+@profile_sites_router.post("/google-maps/fetch", summary="Get location data from Google Maps")
 async def get_location_data_google_maps(
     form: GetLocationDataGoogleMapsForm,
     user_context: CurrentUserContext,
