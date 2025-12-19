@@ -5,7 +5,7 @@ from typing import List
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OrgViewerContext, OptionalUserContext
-from common.cache.route_cache   import with_cache, with_cache_invalidation, add_cache_for_entities
+from common.cache.route_cache   import with_cache, with_cache_invalidation, with_redirect_cache, add_cache_for_entities
 from common.security            import with_rate_limit
 
 
@@ -53,7 +53,7 @@ profile_orgs_router = APIRouter()
 
 @with_rate_limit(requests=100, window=60)  # 100 QR code scans per minute
 @profile_orgs_router.get("/qro/{org_uq_id}", summary="Redirect organization QR code to profile")
-@with_cache(key="profile/org/qr_redirect", invalidation_keys=["org_uq_id"], ttl=86400)  # 24 hour cache
+@with_redirect_cache(key="profile/org/qr_redirect", invalidation_keys=["org_uq_id"], ttl=432000)  # 5 day cache
 async def redirect_org_qr_code(
     org_uq_id: str,
     db: DBSession
