@@ -240,7 +240,7 @@ async def update_site_profile(
     - OR must be a Kitsa admin/superadmin
     
     **Parameters:**
-    - **profile_id**: Current profile ID of the site to update
+    - **current_profile_id**: Current profile ID of the site to update
     - **profile_data**: New profile_id value
     
     **Profile ID:**
@@ -260,7 +260,7 @@ async def update_site_profile(
     
     # Set system fields
     profile_data.user_id = user_id
-    profile_data.current_profile_id = profile_id  # Pass current profile_id
+    profile_data.current_profile_id = profile_id
     profile_data.active_org_id = active_org_id
     
     return await handler_profile_sites_update_profile_id(profile_data, db)

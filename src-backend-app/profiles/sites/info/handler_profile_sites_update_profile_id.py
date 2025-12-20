@@ -34,7 +34,7 @@ class UpdateSiteProfileForm(BaseModel):
     
     # System fields - will be set by the route handler
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
-    site_id: Optional[int] = Field(None, description="Site ID to update profile_id for - Added by system")
+    current_profile_id: Optional[str] = Field(None, description="Current Profile ID - Added by system")
     active_org_id: Optional[int] = Field(None, description="Active organization ID - Added by system")
     
     model_config = {
@@ -57,19 +57,19 @@ async def handler(profile_data: UpdateSiteProfileForm, db: DBSession):
     """
     try:
         user_id = profile_data.user_id
-        site_id = profile_data.site_id
+        current_profile_id = profile_data.current_profile_id
         active_org_id = profile_data.active_org_id
         new_profile_id = profile_data.profile_id
 
         # 1. Check if site exists
-        site_query = select(KitsaSite).where(KitsaSite.id == site_id)
+        site_query = select(KitsaSite).where(KitsaSite.profile_id == current_profile_id)
         site_result = await db.execute(site_query)
         site = site_result.scalars().first()
         
         if not site:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"Site with ID {site_id} not found",
+                message=f"Site with profile ID {current_profile_id} not found",
                 data=None
             )
 
@@ -96,7 +96,7 @@ async def handler(profile_data: UpdateSiteProfileForm, db: DBSession):
             org_site_query = select(OrganizationSiteAssociation).where(
                 and_(
                     OrganizationSiteAssociation.org_id == active_org_id,
-                    OrganizationSiteAssociation.site_id == site_id
+                    OrganizationSiteAssociation.site_id == site.id
                 )
             )
             org_site_result = await db.execute(org_site_query)
@@ -105,7 +105,7 @@ async def handler(profile_data: UpdateSiteProfileForm, db: DBSession):
             if not org_site_association:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message=f"Organization does not have access to site with ID {site_id}",
+                    message=f"Organization does not have access to site with profile ID {current_profile_id}",
                     data=None
                 )
 
@@ -123,14 +123,14 @@ async def handler(profile_data: UpdateSiteProfileForm, db: DBSession):
         old_profile_id = site.profile_id
         
         update_stmt = update(KitsaSite).where(
-            KitsaSite.id == site_id
+            KitsaSite.id == site.id
         ).values(profile_id=new_profile_id)
         
         await db.execute(update_stmt)
         await db.commit()
 
         # 5. Fetch updated site
-        updated_site_query = select(KitsaSite).where(KitsaSite.id == site_id)
+        updated_site_query = select(KitsaSite).where(KitsaSite.id == site.id)
         updated_site_result = await db.execute(updated_site_query)
         updated_site = updated_site_result.scalars().first()
 
@@ -139,7 +139,7 @@ async def handler(profile_data: UpdateSiteProfileForm, db: DBSession):
             status=ResponseStatus.SUCCESS,
             message=f"Site profile_id updated successfully from '{old_profile_id}' to '{new_profile_id}'",
             data={
-                "site_id": site_id,
+                "site_id": site.id,
                 "kitsa_id": updated_site.kitsa_id,
                 "old_profile_id": old_profile_id,
                 "new_profile_id": updated_site.profile_id
@@ -169,7 +169,7 @@ if __name__ == "__main__":
 
     request = UpdateSiteProfileForm(
         user_id=5,
-        site_id=4,
+        current_profile_id="old-site-id",
         active_org_id=1,
         profile_id="memorial-hospital-research-center-boston-ma"
     )
