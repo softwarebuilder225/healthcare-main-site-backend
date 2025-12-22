@@ -17,7 +17,7 @@ from common.db.session                                 import get_async_db
 from kitsa_admin.ie.criteria_query_map.generate.insert_queries   import insert_queries
 from kitsa_admin.ie.criteria_query_map.generate.generate_queries import generate_queries
 from kitsa_admin.ie.criteria_query_map.detail.handler_kitsa_admin_ie_cqm_detail import get_criteria_query_map_details
-from kitsa_admin.ie.utils.utils_websocket                        import websocket_manager, Message
+from common.utils.utils_websocket                        import websocket_manager, Message
 
 
 logger = logging.getLogger(__name__)

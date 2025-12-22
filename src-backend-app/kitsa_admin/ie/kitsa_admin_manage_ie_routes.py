@@ -8,6 +8,7 @@ from fastapi import Cookie, APIRouter, Query, Depends, Path, Form, UploadFile, F
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import KitsaAdminContext, decode_token
+from common.utils.utils_websocket                                import websocket_manager, Message
 
 # Manage IE
 from kitsa_admin.ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
@@ -22,7 +23,6 @@ from prescreening.dashboard.handler_prescreening_details  import handler as get_
 from prescreening.dashboard.handler_prescreening_update   import handler as update_prescreening_handler, UpdatePreScreeningForm
 from prescreening.dashboard.handler_prescreening_delete   import handler as delete_prescreening_handler, DeletePreScreeningForm
 
-from kitsa_admin.ie.utils.utils_websocket                                import websocket_manager, Message
 from kitsa_admin.ie.split.detail.handler_kitsa_admin_ie_split_detail     import handler as handler_ie_split_details, KitsaAdminIESplitDetailForm
 from kitsa_admin.ie.split.generate.handler_kitsa_admin_ie_split_generate import handler as handler_ie_split_generate, handler_send_split_ws_message, IESplitGenerateRequestForm
 from kitsa_admin.ie.split.edit.handler_kitsa_admin_ie_split_edit         import handler as handler_ie_split_update, CriteriaSplitEditForm
