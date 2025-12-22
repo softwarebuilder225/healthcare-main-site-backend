@@ -827,11 +827,10 @@ async def send_message(
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
     """Send a message - MODERNIZED with simplified parameters"""
-    connection_id = uuid.uuid4().hex
     
     try:
         # Connect the WebSocket
-        await websocket_manager.connect(websocket, connection_id)
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
 
         if not kitsa_access_token:
             await websocket_manager.send_message(
