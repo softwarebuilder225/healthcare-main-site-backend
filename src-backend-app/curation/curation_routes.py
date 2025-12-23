@@ -335,7 +335,7 @@ async def reject_curation_operations(
 #=========================
 
 @curation_router.post("/update/badges", summary="Update Site Is Verified / Is EHR Connected Badge")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/simplified"], invalidation_keys=["profile_id"])
 async def update_site_verified_ehr_status(
     form_data: SiteIsVerifiedAndEHRConnectedRequest,
     db: DBSession
@@ -1125,7 +1125,7 @@ async def approve_site_renames(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
@@ -1179,7 +1179,7 @@ async def rename_sites_immediate(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
@@ -1278,7 +1278,7 @@ async def approve_site_location_updates(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
@@ -1342,7 +1342,7 @@ async def update_site_locations_immediate(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
@@ -1430,7 +1430,7 @@ async def approve_site_coordinates_updates(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
@@ -1488,7 +1488,7 @@ async def update_site_coordinates_immediate(
             if profile_ids:
                 redis = await get_redis_client()
                 await invalidate_cache_for_entities(
-                    keys=["site_detail/info", "site_detail/simplified"],
+                    keys=["profile/site/info", "profile/site/simplified"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )

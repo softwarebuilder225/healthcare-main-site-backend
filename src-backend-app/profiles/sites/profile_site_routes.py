@@ -49,7 +49,7 @@ profile_sites_router = APIRouter()
 
 @with_rate_limit(requests=100, window=60)  # 100 QR code scans per minute
 @profile_sites_router.get("/qrs/{kitsa_id}", summary="Redirect site QR code to profile")
-@with_redirect_cache(key="site_detail/qr_redirect", invalidation_keys=["kitsa_id"], ttl=432000)  # 5 day cache
+@with_redirect_cache(key="profile/site/qr_redirect", invalidation_keys=["kitsa_id"], ttl=432000)  # 5 day cache
 async def redirect_site_qr_code(
     kitsa_id: str,
     db: DBSession
@@ -108,7 +108,7 @@ async def get_location_data_google_maps(
 
 @with_rate_limit(requests=30, window=60)  # 30 sync requests per minute
 @profile_sites_router.post("/google-maps/sync", summary="Sync site data with Google Maps information")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified", "site_detail/qa"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/*"], invalidation_keys=["profile_id"])
 async def sync_site_data_google_maps(
     form: SyncGoogleMapsDataForm,
     user_context: CurrentUserContext,
@@ -138,7 +138,7 @@ async def sync_site_data_google_maps(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/info", summary="Get site detail information")
-@with_cache(key="site_detail/info", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/info", invalidation_keys=["profile_id"])
 async def get_site_detail_info(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -169,7 +169,7 @@ async def get_site_detail_info(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/simplified", summary="Get simplified site detail")
-@with_cache(key="site_detail/simplified", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/simplified", invalidation_keys=["profile_id"])
 async def get_site_simplified_detail(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -225,7 +225,7 @@ async def get_site_profile_id(
 
 @with_rate_limit(requests=50, window=60)  # 50 profile updates per minute
 @profile_sites_router.put("/{profile_id}/profile-id", summary="Update site profile_id")
-@with_cache_invalidation(keys=["site_detail/*"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/*"], invalidation_keys=["profile_id"])
 async def update_site_profile(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -268,7 +268,7 @@ async def update_site_profile(
 
 @with_rate_limit(requests=50, window=60)  # 50 contact updates per minute
 @profile_sites_router.put("/{profile_id}/contact", summary="Update site contact information")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/simplified"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/simplified"], invalidation_keys=["profile_id"])
 async def update_site_contact(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -318,7 +318,7 @@ async def update_site_contact(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/photos", summary="List site photos")
-@with_cache(key="site_detail/photos", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/photos", invalidation_keys=["profile_id"])
 async def list_site_photos(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -339,7 +339,7 @@ async def list_site_photos(
 
 @with_rate_limit(requests=50, window=60)  # 50 photo uploads per minute
 @profile_sites_router.post("/{profile_id}/photos", summary="Upload site photos")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
 async def upload_site_photos(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -374,7 +374,7 @@ async def upload_site_photos(
 
 @with_rate_limit(requests=50, window=60)  # 50 photo deletions per minute
 @profile_sites_router.delete("/{profile_id}/photos/{photo_id}", summary="Delete site photo")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
 async def delete_site_photo(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -403,7 +403,7 @@ async def delete_site_photo(
 
 @with_rate_limit(requests=50, window=60)  # 50 bulk deletions per minute
 @profile_sites_router.delete("/{profile_id}/photos", summary="Delete all site photos")
-@with_cache_invalidation(keys=["site_detail/info", "site_detail/photos"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
 async def delete_all_site_photos(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -434,7 +434,7 @@ async def delete_all_site_photos(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/qa", summary="Get site Q&A data")
-@with_cache(key="site_detail/qa", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/qa", invalidation_keys=["profile_id"])
 async def get_site_detail_qa(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -459,7 +459,7 @@ async def get_site_detail_qa(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/qa/def", summary="Get question definitions for site Q&A form")
-@with_cache(key="site_detail/qa_def", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/qa_def", invalidation_keys=["profile_id"])
 async def get_qa_definitions(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -486,7 +486,7 @@ async def get_qa_definitions(
 
 @with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
 @profile_sites_router.put("/{profile_id}/qa", summary="Update site Q&A information")
-@with_cache_invalidation(keys=["site_detail/qa", "site_detail/qa_def", "site_detail/info"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/qa", "profile/site/qa_def", "profile/site/info"], invalidation_keys=["profile_id"])
 async def update_site_qa(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -556,7 +556,7 @@ async def update_site_qa(
 
 @with_rate_limit(requests=100, window=60)  # 100 requests per minute
 @profile_sites_router.get("/{profile_id}/detail/team_members", summary="Get site team members")
-@with_cache(key="site_detail/team_members", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/team_members", invalidation_keys=["profile_id"])
 async def get_site_detail_team_members(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -581,7 +581,7 @@ async def get_site_detail_team_members(
 
 @with_rate_limit(requests=50, window=60)  # 50 member creations per minute
 @profile_sites_router.post("/{profile_id}/team-members", summary="Create a new site team member")
-@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/team_members"], invalidation_keys=["profile_id"])
 async def create_site_team_member(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -642,7 +642,7 @@ async def create_site_team_member(
 
 @with_rate_limit(requests=50, window=60)  # 50 member updates per minute
 @profile_sites_router.put("/{profile_id}/team-members/{member_id}", summary="Update an existing site team member")
-@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/team_members"], invalidation_keys=["profile_id"])
 async def update_site_team_member(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -706,7 +706,7 @@ async def update_site_team_member(
 
 @with_rate_limit(requests=50, window=60)  # 50 member deletions per minute
 @profile_sites_router.delete("/{profile_id}/team-members/{member_id}", summary="Delete a site team member")
-@with_cache_invalidation(keys=["site_detail/team_members"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/team_members"], invalidation_keys=["profile_id"])
 async def delete_site_team_member(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -763,7 +763,7 @@ async def delete_site_team_member(
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @profile_sites_router.get("/{profile_id}/trials", summary="List visible trials from a site (Public)")
-@with_cache(key="site_detail/trials", invalidation_keys=["profile_id"])
+@with_cache(key="profile/site/trials", invalidation_keys=["profile_id"])
 async def list_trials_from_site(
     user_context: OptionalUserContext,
     profile_id: str,
@@ -817,7 +817,7 @@ async def list_trials_from_site(
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @profile_sites_router.get("/{profile_id}/trials/manage", summary="List all trials for site management (Admin)")
-@with_cache(key="site_detail/trials/manage", invalidation_keys=["profile_id", "show_visible"])
+@with_cache(key="profile/site/trials/manage", invalidation_keys=["profile_id", "show_visible"])
 async def manage_site_trials(
     user_context: OrgViewerContext,
     profile_id: str,
@@ -873,7 +873,7 @@ async def manage_site_trials(
 
 @with_rate_limit(requests=120, window=60)  # 120 trial additions per minute
 @profile_sites_router.post("/{profile_id}/trials", summary="Add a trial to a site")
-@with_cache_invalidation(keys=["site_detail/trials", "site_detail/trials/manage", "site_detail/info"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/trials", "profile/site/trials/manage", "profile/site/info"], invalidation_keys=["profile_id"])
 async def add_site_trial(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -905,7 +905,7 @@ async def add_site_trial(
 
 @with_rate_limit(requests=120, window=60)  # 120 trial deletions per minute
 @profile_sites_router.delete("/{profile_id}/trials/{trial_id}", summary="Delete a trial from a site")
-@with_cache_invalidation(keys=["site_detail/trials", "site_detail/trials/manage", "site_detail/info"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/site/trials", "profile/site/trials/manage", "profile/site/info"], invalidation_keys=["profile_id"])
 async def delete_site_trial(
     user_context: OrgAdminContext,
     profile_id: str,
