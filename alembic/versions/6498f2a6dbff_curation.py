@@ -70,7 +70,6 @@ def upgrade() -> None:
         sa.Column('action_type', curation_status, nullable=False, server_default='CREATED'),
         sa.Column('tags', postgresql.ARRAY(sa.String()), nullable=False, server_default='{}'),
         sa.Column('notes', sa.String(), nullable=True),
-        sa.Column('profile_id', sa.String(255), nullable=False),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
         sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

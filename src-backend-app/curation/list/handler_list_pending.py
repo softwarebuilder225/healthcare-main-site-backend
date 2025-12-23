@@ -197,11 +197,11 @@ async def handler(form: ListAllStatusForm, db: DBSession):
                 curation_table.id,
                 curation_table.kitsa_id,
                 KitsaSite.id.label('site_id'),
+                KitsaSite.profile_id,  # Get profile_id from sites.sites, not curation_master
                 curation_table.status,
                 curation_table.change_reason,
                 curation_table.created_at,
                 curation_table.updated_at,
-                SiteCurationMaster.profile_id,
                 SiteCurationMaster.tags,
                 SiteCurationMaster.notes,
                 literal(curation_type).label('operation_type'),
@@ -308,7 +308,8 @@ async def handler(form: ListAllStatusForm, db: DBSession):
                 query = query.where(curation_table.kitsa_id == form.kitsa_id)
                 
             if form.profile_id:
-                query = query.where(SiteCurationMaster.profile_id == form.profile_id)
+                # Filter by profile_id from sites.sites (not curation_master)
+                query = query.where(KitsaSite.profile_id == form.profile_id)
             
             queries.append(query)
         
