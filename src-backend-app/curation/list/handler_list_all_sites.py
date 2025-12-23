@@ -191,18 +191,38 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
         )
         
-        # Apply org_id filter using EXISTS for better performance (uses composite index)
-        if form.org_id:
-            org_exists = select(1).where(
-                and_(
-                    OrganizationSiteAssociation.site_id == KitsaSite.id,
-                    OrganizationSiteAssociation.org_id == form.org_id
-                )
-            ).exists()
-            base_query = base_query.where(org_exists)
+        # ============================================================
+        # Determine which joins are needed for filtering
+        # ============================================================
+        needs_site_join = any([
+            form.site_id, form.profile_id, form.is_verified,
+            form.is_ehr_connected, form.is_parent, form.site_tags,
+            form.org_id, form.conditions  # These use EXISTS but reference KitsaSite.id
+        ])
+        needs_location_join = any([form.site_name, form.state, form.city, form.zip, form.country])
         
         # ============================================================
-        # Apply all filters to the base query
+        # Build optimized count query with minimal joins
+        # ============================================================
+        count_query = select(func.count(SiteCurationMaster.id)).select_from(SiteCurationMaster)
+        
+        # Add joins only if needed for filtering
+        if needs_site_join or needs_location_join:
+            count_query = count_query.outerjoin(
+                KitsaSite, SiteCurationMaster.kitsa_id == KitsaSite.kitsa_id
+            )
+        
+        if needs_location_join:
+            count_query = count_query.outerjoin(
+                KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id
+            )
+        
+        # ============================================================
+        # Apply all filters to BOTH queries
+        # ============================================================
+        
+        # ============================================================
+        # Apply all filters to BOTH queries
         # ============================================================
         
         # Action type filter
@@ -211,6 +231,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 try:
                     action_enums = [CurationStatus(action) for action in form.action_type]
                     base_query = base_query.where(SiteCurationMaster.action_type.in_(action_enums))
+                    count_query = count_query.where(SiteCurationMaster.action_type.in_(action_enums))
                 except ValueError as e:
                     return StandardResponse(
                         status=ResponseStatus.ERROR,
@@ -221,9 +242,11 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         # Date filters
         if form.last_updated_datetime_start:
             base_query = base_query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
+            count_query = count_query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
         
         if form.last_updated_datetime_end:
             base_query = base_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
+            count_query = count_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
         
         # Tags filter with NOT flag support - optimized to use GIN index
         if form.tags:
@@ -234,47 +257,103 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                     base_query = base_query.where(
                         ~SiteCurationMaster.tags.overlap(form.tags)
                     )
+                    count_query = count_query.where(
+                        ~SiteCurationMaster.tags.overlap(form.tags)
+                    )
                 else:
                     # Default: tags should contain any of the specified values
                     # Use array && array for GIN index optimization
                     base_query = base_query.where(
                         SiteCurationMaster.tags.overlap(form.tags)
                     )
+                    count_query = count_query.where(
+                        SiteCurationMaster.tags.overlap(form.tags)
+                    )
             
         if form.notes:
             notes_term = f"%{form.notes.lower()}%"
             base_query = base_query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
+            count_query = count_query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
+        
+        if form.kitsa_id:
+            base_query = base_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
+            count_query = count_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
         
         # Site-specific filters
         if form.site_name:
             site_name_term = f"%{form.site_name.lower()}%"
             base_query = base_query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
+            count_query = count_query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
             
         if form.state:
             if isinstance(form.state, list):
                 # Use functional index on LOWER(state) for optimal performance
                 state_values = [state.lower() for state in form.state]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
             
         if form.city:
             if isinstance(form.city, list):
                 # Use functional index on LOWER(city) for optimal performance
                 city_values = [city.lower() for city in form.city]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
             
         if form.zip:
             if isinstance(form.zip, list):
                 # Use functional index on LOWER(zip) for optimal performance
                 zip_values = [zip_code.lower() for zip_code in form.zip]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
             
         if form.country:
             if isinstance(form.country, list):
                 # Use functional index on LOWER(country) for optimal performance
                 country_values = [country.lower() for country in form.country]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
+                count_query = count_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
             
-        # Conditions filter - optimized with EXISTS for better performance
+        if form.site_id:
+            base_query = base_query.where(KitsaSite.id == form.site_id)
+            count_query = count_query.where(KitsaSite.id == form.site_id)
+            
+        if form.profile_id:
+            # Query KitsaSite.profile_id (sites.sites is the authoritative source for profile_id)
+            base_query = base_query.where(KitsaSite.profile_id == form.profile_id)
+            count_query = count_query.where(KitsaSite.profile_id == form.profile_id)
+            
+        if form.is_verified is not None:
+            base_query = base_query.where(KitsaSite.is_verified == form.is_verified)
+            count_query = count_query.where(KitsaSite.is_verified == form.is_verified)
+            
+        if form.is_ehr_connected is not None:
+            base_query = base_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
+            count_query = count_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
+            
+        if form.is_parent is not None:
+            base_query = base_query.where(KitsaSite.is_parent == form.is_parent)
+            count_query = count_query.where(KitsaSite.is_parent == form.is_parent)
+        
+        # Site tags filter - optimized to use GIN index
+        if form.site_tags:
+            if isinstance(form.site_tags, list) and form.site_tags:
+                # Use array overlap operator for GIN index optimization
+                base_query = base_query.where(KitsaSite.site_tags.overlap(form.site_tags))
+                count_query = count_query.where(KitsaSite.site_tags.overlap(form.site_tags))
+        
+        # EXISTS subqueries - apply to both queries
+        if form.org_id:
+            org_exists = select(1).where(
+                and_(
+                    OrganizationSiteAssociation.site_id == KitsaSite.id,
+                    OrganizationSiteAssociation.org_id == form.org_id
+                )
+            ).exists()
+            base_query = base_query.where(org_exists)
+            count_query = count_query.where(org_exists)
+        
+        # Conditions filter - optimized with EXISTS using trigram index
+        # Uses single EXISTS with OR for better performance than multiple subqueries
         if form.conditions:
             conditions_exists = select(1).where(
                 and_(
@@ -286,31 +365,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 )
             ).exists()
             base_query = base_query.where(conditions_exists)
-            
-        if form.site_id:
-            base_query = base_query.where(KitsaSite.id == form.site_id)
-            
-        if form.kitsa_id:
-            base_query = base_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
-            
-        if form.profile_id:
-            # Query KitsaSite.profile_id (sites.sites is the authoritative source for profile_id)
-            base_query = base_query.where(KitsaSite.profile_id == form.profile_id)
-            
-        if form.is_verified is not None:
-            base_query = base_query.where(KitsaSite.is_verified == form.is_verified)
-            
-        if form.is_ehr_connected is not None:
-            base_query = base_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
-            
-        if form.is_parent is not None:
-            base_query = base_query.where(KitsaSite.is_parent == form.is_parent)
-        
-        # Site tags filter - optimized to use GIN index
-        if form.site_tags:
-            if isinstance(form.site_tags, list) and form.site_tags:
-                # Use array overlap operator for GIN index optimization
-                base_query = base_query.where(KitsaSite.site_tags.overlap(form.site_tags))
+            count_query = count_query.where(conditions_exists)
         
         # Team member filter - optimized with EXISTS for better index usage
         if form.team_member_user_ids:
@@ -324,15 +379,16 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                     )
                 ).exists()
                 base_query = base_query.where(team_exists)
+                count_query = count_query.where(team_exists)
         
         # ============================================================
-        # OPTIMIZATION 2: Use subquery for efficient COUNT
-        # This avoids duplicating ALL filter logic by counting from the base query
+        # Execute count and paginated queries
+        # ============================================================
+        # ============================================================
+        # Execute count and paginated queries
         # ============================================================
         if not form.download_results:
-            # Count directly from base_query subquery - much cleaner and avoids cartesian product
-            count_query = select(func.count()).select_from(base_query.subquery())
-            
+            # Execute optimized count query with minimal joins
             total = await db.scalar(count_query)
             
             # Apply pagination
@@ -496,7 +552,7 @@ if __name__ == "__main__":
     
     # Test: Simulate what frontend sends (URL-encoded ä which gets decoded by FastAPI)
     json_request = ListAllSitesForm(
-        profile_id = 'universitatskli-ea41f6ba',  # Frontend sends this after URL decoding
+        # profile_id = 'universitatskli-ea41f6ba',  # Frontend sends this after URL decoding
         page=0,
         limit=5,
         download_results=False
