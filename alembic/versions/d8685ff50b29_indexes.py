@@ -237,7 +237,8 @@ def upgrade() -> None:
     
     # Site Locations indexes (existing, kept for completeness)
     create_indexes_for_unique_constraints(list_uq_idx, 'site_locations', 'sites')
-    create_index_if_not_exists('idx_sites_site_locations_site_id', 'site_locations', ['site_id'], 'sites')
+    # CRITICAL: Index for join from sites.sites to site_locations (handler_list_all_sites.py)
+    create_index_if_not_exists('idx_site_locations_site_id', 'site_locations', ['site_id'], 'sites')
 
     create_index_if_not_exists('idx_site_locations_lat_lon'         , 'site_locations'  , ['latitude', 'longitude'] , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_city'      , 'site_locations'  , 'city'                    , 'sites')
@@ -847,9 +848,6 @@ def upgrade() -> None:
     
     # CRITICAL: kitsa_id is used for joining with sites.sites and site_curation_team_member
     create_index_if_not_exists('idx_site_curation_master_kitsa_id', 'site_curation_master', ['kitsa_id'], 'kitsa')
-    
-    # CRITICAL: profile_id is used for filtering in handler_list_all_sites.py
-    create_index_if_not_exists('idx_site_curation_master_profile_id', 'site_curation_master', ['profile_id'], 'kitsa')
     
     # CRITICAL: updated_at is used for sorting (ORDER BY) and date range filtering
     create_index_if_not_exists('idx_site_curation_master_updated_at', 'site_curation_master', ['updated_at'], 'kitsa')
