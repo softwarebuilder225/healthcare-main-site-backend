@@ -115,7 +115,6 @@ class CurationMasterResponse(BaseModel):
     # Curation Master fields
     id: int
     kitsa_id: str
-    profile_id: str
     ctgov_name: str
     ctgov_city: Optional[str]
     ctgov_state: Optional[str]
@@ -130,7 +129,7 @@ class CurationMasterResponse(BaseModel):
     
     # KitsaSite fields
     site_id: Optional[int] = None
-    site_profile_id: Optional[str] = None
+    profile_id: Optional[str] = None
     organization_type: Optional[str] = None
     is_verified: Optional[bool] = None
     is_active: Optional[bool] = None
@@ -162,13 +161,12 @@ class CurationMasterResponse(BaseModel):
 
 
 async def handler(form: ListAllSitesForm, db: DBSession):
-
     try:
         base_query = (
             select(
                 SiteCurationMaster,
                 KitsaSite.id.label('site_id'),
-                KitsaSite.profile_id.label('site_profile_id'),
+                KitsaSite.profile_id,
                 KitsaSite.organization_type,
                 KitsaSite.is_verified,
                 KitsaSite.is_active,
@@ -296,7 +294,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             base_query = base_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
             
         if form.profile_id:
-            base_query = base_query.where(SiteCurationMaster.profile_id == form.profile_id)
+            # Query KitsaSite.profile_id (sites.sites is the authoritative source for profile_id)
+            base_query = base_query.where(KitsaSite.profile_id == form.profile_id)
             
         if form.is_verified is not None:
             base_query = base_query.where(KitsaSite.is_verified == form.is_verified)
@@ -420,7 +419,6 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 # Curation Master fields
                 id=master.id,
                 kitsa_id=master.kitsa_id,
-                profile_id=master.profile_id,
                 ctgov_name=master.ctgov_name,
                 ctgov_city=master.ctgov_city,
                 ctgov_state=master.ctgov_state,
@@ -435,7 +433,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 
                 # KitsaSite fields
                 site_id=row.site_id,
-                site_profile_id=row.site_profile_id,
+                profile_id=row.profile_id,
                 organization_type=row.organization_type.value if row.organization_type else None,
                 is_verified=row.is_verified,
                 is_active=row.is_active,
@@ -496,11 +494,9 @@ async def handler(form: ListAllSitesForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler    
     
-    # Test with the optimized version
+    # Test: Simulate what frontend sends (URL-encoded ä which gets decoded by FastAPI)
     json_request = ListAllSitesForm(
-        # team_member_user_ids = [1, 2],
-        tags=['cardiology', 'oncology'],
-        tags_not_flag=True,
+        profile_id = 'universitatskli-ea41f6ba',  # Frontend sends this after URL decoding
         page=0,
         limit=5,
         download_results=False
