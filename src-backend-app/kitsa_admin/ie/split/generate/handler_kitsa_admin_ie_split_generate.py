@@ -142,28 +142,23 @@ async def handler(form: IESplitGenerateRequestForm, db: DBSession) -> Dict[str, 
 
 async def handler_send_split_ws_message(
     form: IESplitGenerateRequestForm, 
-    db: DBSession, 
     connection_id: str
 ):
-    await websocket_manager.send_message(connection_id, Message(type='status', message='processing'))
-
-    try:
-        # Unified API: ChatService routes to correct agent automatically
-        response = await generate_split(form, db)
-        
-        await websocket_manager.send_message(
-            connection_id, 
-            Message(type='data', message=json.dumps(response))
-        )
-
-    except Exception as e:
-        logger.error(f"Failed to send message: {str(e)}")
-        await websocket_manager.send_message(
-            connection_id,
-            Message(type='error', message=f"Failed to send message: {str(e)}")
-        )
-
-    await websocket_manager.send_message(connection_id, Message(type='status', message='complete'))
+    """
+    WebSocket handler for split generation.
+    
+    Uses handle_websocket_db_request utility for clean, consistent DB session management.
+    This prevents transaction conflicts, connection pool exhaustion, and stale connections.
+    """
+    from common.utils.utils_websocket import handle_websocket_db_request
+    
+    # All-in-one helper handles: status messages, DB session, error handling
+    await handle_websocket_db_request(
+        connection_id=connection_id,
+        operation=generate_split,
+        form=form,
+        success_message_type='data'
+    )
 
 
 if __name__ == "__main__":

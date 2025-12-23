@@ -823,10 +823,13 @@ async def edit_ie_split(
 async def send_message(
     trial_id: int,
     websocket: WebSocket,
-    db: DBSession,
     kitsa_access_token: Optional[str] = Cookie(None),
 ):
-    """Send a message - MODERNIZED with simplified parameters"""
+    """Send a message - MODERNIZED with simplified parameters
+    
+    Note: No db parameter - handlers create their own sessions per operation
+    to avoid transaction conflicts and connection pool exhaustion.
+    """
     
     try:
         # Connect the WebSocket
@@ -885,7 +888,8 @@ async def send_message(
                 )
 
                 # Process the message (this creates a background task)
-                asyncio.create_task(handler_send_split_ws_message(form, db, connection_id))
+                # Handler creates its own DB session to avoid transaction conflicts
+                asyncio.create_task(handler_send_split_ws_message(form, connection_id))
 
             elif action == 'map':
                 form = IECQMGenerateRequestForm(

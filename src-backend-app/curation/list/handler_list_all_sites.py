@@ -162,19 +162,8 @@ class CurationMasterResponse(BaseModel):
 
 
 async def handler(form: ListAllSitesForm, db: DBSession):
-    """
-    OPTIMIZED VERSION - List curation master records with filtering
-    
-    Key optimizations:
-    1. Removed expensive DISTINCT on JSON cast to Text
-    2. Fetch organizations and team members in separate queries
-    3. Fixed COUNT query to avoid expensive subquery
-    4. Better query structure for performance
-    """
+
     try:
-        # ============================================================
-        # OPTIMIZATION 1: Build a simpler base query WITHOUT aggregations
-        # ============================================================
         base_query = (
             select(
                 SiteCurationMaster,
@@ -204,12 +193,15 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             .outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
         )
         
-        # Apply org_id filter using IN subquery for better performance
+        # Apply org_id filter using EXISTS for better performance (uses composite index)
         if form.org_id:
-            org_sites_subquery = select(OrganizationSiteAssociation.site_id).where(
-                OrganizationSiteAssociation.org_id == form.org_id
-            ).distinct()
-            base_query = base_query.where(KitsaSite.id.in_(org_sites_subquery))
+            org_exists = select(1).where(
+                and_(
+                    OrganizationSiteAssociation.site_id == KitsaSite.id,
+                    OrganizationSiteAssociation.org_id == form.org_id
+                )
+            ).exists()
+            base_query = base_query.where(org_exists)
         
         # ============================================================
         # Apply all filters to the base query
@@ -227,12 +219,6 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                         message=f"Invalid action type in list: {str(e)}",
                         data=None
                     )
-            else:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message="action_type must be a non-empty list",
-                    data=None
-                )
         
         # Date filters
         if form.last_updated_datetime_start:
@@ -241,20 +227,21 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         if form.last_updated_datetime_end:
             base_query = base_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
         
-        # Tags filter with NOT flag support
+        # Tags filter with NOT flag support - optimized to use GIN index
         if form.tags:
             if isinstance(form.tags, list) and form.tags:
-                tag_conditions = []
-                for tag in form.tags:
-                    tag_conditions.append(
-                        func.array_to_string(SiteCurationMaster.tags, '§§§').ilike(f'%{tag}%')
+                if form.tags_not_flag:
+                    # NOT flag: tags should NOT contain any of the specified values
+                    # Use NOT (array && array) for GIN index optimization
+                    base_query = base_query.where(
+                        ~SiteCurationMaster.tags.overlap(form.tags)
                     )
-                
-                if tag_conditions:
-                    if form.tags_not_flag:
-                        base_query = base_query.where(~or_(*tag_conditions))
-                    else:
-                        base_query = base_query.where(or_(*tag_conditions))
+                else:
+                    # Default: tags should contain any of the specified values
+                    # Use array && array for GIN index optimization
+                    base_query = base_query.where(
+                        SiteCurationMaster.tags.overlap(form.tags)
+                    )
             
         if form.notes:
             notes_term = f"%{form.notes.lower()}%"
@@ -267,33 +254,40 @@ async def handler(form: ListAllSitesForm, db: DBSession):
             
         if form.state:
             if isinstance(form.state, list):
+                # Use functional index on LOWER(state) for optimal performance
                 state_values = [state.lower() for state in form.state]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
             
         if form.city:
             if isinstance(form.city, list):
+                # Use functional index on LOWER(city) for optimal performance
                 city_values = [city.lower() for city in form.city]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
             
         if form.zip:
             if isinstance(form.zip, list):
+                # Use functional index on LOWER(zip) for optimal performance
                 zip_values = [zip_code.lower() for zip_code in form.zip]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
             
         if form.country:
             if isinstance(form.country, list):
+                # Use functional index on LOWER(country) for optimal performance
                 country_values = [country.lower() for country in form.country]
                 base_query = base_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
             
-        # Conditions filter
+        # Conditions filter - optimized with EXISTS for better performance
         if form.conditions:
-            conditions_subquery = select(SiteConditions.site_id).where(
-                or_(*[
-                    SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
-                    for condition in form.conditions
-                ])
-            ).distinct()
-            base_query = base_query.where(KitsaSite.id.in_(conditions_subquery))
+            conditions_exists = select(1).where(
+                and_(
+                    SiteConditions.site_id == KitsaSite.id,
+                    or_(*[
+                        SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
+                        for condition in form.conditions
+                    ])
+                )
+            ).exists()
+            base_query = base_query.where(conditions_exists)
             
         if form.site_id:
             base_query = base_query.where(KitsaSite.id == form.site_id)
@@ -313,125 +307,32 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         if form.is_parent is not None:
             base_query = base_query.where(KitsaSite.is_parent == form.is_parent)
         
-        # Site tags filter
+        # Site tags filter - optimized to use GIN index
         if form.site_tags:
             if isinstance(form.site_tags, list) and form.site_tags:
-                site_tag_conditions = []
-                for tag in form.site_tags:
-                    site_tag_conditions.append(
-                        func.array_to_string(KitsaSite.site_tags, '§§§').ilike(f'%{tag}%')
-                    )
-                if site_tag_conditions:
-                    base_query = base_query.where(or_(*site_tag_conditions))
+                # Use array overlap operator for GIN index optimization
+                base_query = base_query.where(KitsaSite.site_tags.overlap(form.site_tags))
         
-        # Team member filter
+        # Team member filter - optimized with EXISTS for better index usage
         if form.team_member_user_ids:
             if isinstance(form.team_member_user_ids, list) and form.team_member_user_ids:
-                team_sites_subquery = select(SiteCurationTeamMember.kitsa_id).where(
-                    SiteCurationTeamMember.user_id.in_(form.team_member_user_ids)
-                ).distinct()
-                base_query = base_query.where(SiteCurationMaster.kitsa_id.in_(team_sites_subquery))
+                # Use EXISTS with composite index (user_id, kitsa_id)
+                team_exists = select(1).where(
+                    and_(
+                        SiteCurationTeamMember.kitsa_id == SiteCurationMaster.kitsa_id,
+                        SiteCurationTeamMember.user_id.in_(form.team_member_user_ids),
+                        SiteCurationTeamMember.role == 'CURATION_TEAM_MEMBER'
+                    )
+                ).exists()
+                base_query = base_query.where(team_exists)
         
         # ============================================================
-        # OPTIMIZATION 2: Efficient COUNT query
-        # Count only from SiteCurationMaster with filters, not from aggregated subquery
+        # OPTIMIZATION 2: Use subquery for efficient COUNT
+        # This avoids duplicating ALL filter logic by counting from the base query
         # ============================================================
         if not form.download_results:
-            # Build a simpler count query - just count distinct SiteCurationMaster IDs
-            count_query = select(func.count(func.distinct(SiteCurationMaster.id))).select_from(SiteCurationMaster)
-            
-            # Apply the same joins and filters for accurate count
-            count_query = count_query.outerjoin(KitsaSite, SiteCurationMaster.kitsa_id == KitsaSite.kitsa_id)
-            count_query = count_query.outerjoin(KitsaSiteNameLocation, KitsaSite.id == KitsaSiteNameLocation.site_id)
-            
-            # Re-apply all filters (same logic as base_query)
-            if form.org_id:
-                org_sites_subquery = select(OrganizationSiteAssociation.site_id).where(
-                    OrganizationSiteAssociation.org_id == form.org_id
-                ).distinct()
-                count_query = count_query.where(KitsaSite.id.in_(org_sites_subquery))
-            
-            if form.action_type and isinstance(form.action_type, list) and form.action_type:
-                action_enums = [CurationStatus(action) for action in form.action_type]
-                count_query = count_query.where(SiteCurationMaster.action_type.in_(action_enums))
-            
-            if form.last_updated_datetime_start:
-                count_query = count_query.where(SiteCurationMaster.updated_at >= form.last_updated_datetime_start)
-            if form.last_updated_datetime_end:
-                count_query = count_query.where(SiteCurationMaster.updated_at <= form.last_updated_datetime_end)
-            
-            if form.tags and isinstance(form.tags, list) and form.tags:
-                tag_conditions = []
-                for tag in form.tags:
-                    tag_conditions.append(
-                        func.array_to_string(SiteCurationMaster.tags, '§§§').ilike(f'%{tag}%')
-                    )
-                if tag_conditions:
-                    if form.tags_not_flag:
-                        count_query = count_query.where(~or_(*tag_conditions))
-                    else:
-                        count_query = count_query.where(or_(*tag_conditions))
-            
-            if form.notes:
-                notes_term = f"%{form.notes.lower()}%"
-                count_query = count_query.where(func.lower(SiteCurationMaster.notes).like(notes_term))
-            
-            if form.site_name:
-                site_name_term = f"%{form.site_name.lower()}%"
-                count_query = count_query.where(func.lower(KitsaSiteNameLocation.name).like(site_name_term))
-            
-            if form.state and isinstance(form.state, list):
-                state_values = [state.lower() for state in form.state]
-                count_query = count_query.where(func.lower(KitsaSiteNameLocation.state).in_(state_values))
-            
-            if form.city and isinstance(form.city, list):
-                city_values = [city.lower() for city in form.city]
-                count_query = count_query.where(func.lower(KitsaSiteNameLocation.city).in_(city_values))
-            
-            if form.zip and isinstance(form.zip, list):
-                zip_values = [zip_code.lower() for zip_code in form.zip]
-                count_query = count_query.where(func.lower(KitsaSiteNameLocation.zip).in_(zip_values))
-            
-            if form.country and isinstance(form.country, list):
-                country_values = [country.lower() for country in form.country]
-                count_query = count_query.where(func.lower(KitsaSiteNameLocation.country).in_(country_values))
-            
-            if form.conditions:
-                conditions_subquery = select(SiteConditions.site_id).where(
-                    or_(*[
-                        SiteConditions.normalized_name.ilike(f"%{condition.lower()}%")
-                        for condition in form.conditions
-                    ])
-                ).distinct()
-                count_query = count_query.where(KitsaSite.id.in_(conditions_subquery))
-            
-            if form.site_id:
-                count_query = count_query.where(KitsaSite.id == form.site_id)
-            if form.kitsa_id:
-                count_query = count_query.where(SiteCurationMaster.kitsa_id == form.kitsa_id)
-            if form.profile_id:
-                count_query = count_query.where(SiteCurationMaster.profile_id == form.profile_id)
-            if form.is_verified is not None:
-                count_query = count_query.where(KitsaSite.is_verified == form.is_verified)
-            if form.is_ehr_connected is not None:
-                count_query = count_query.where(KitsaSite.is_ehr_connected == form.is_ehr_connected)
-            if form.is_parent is not None:
-                count_query = count_query.where(KitsaSite.is_parent == form.is_parent)
-            
-            if form.site_tags and isinstance(form.site_tags, list) and form.site_tags:
-                site_tag_conditions = []
-                for tag in form.site_tags:
-                    site_tag_conditions.append(
-                        func.array_to_string(KitsaSite.site_tags, '§§§').ilike(f'%{tag}%')
-                    )
-                if site_tag_conditions:
-                    count_query = count_query.where(or_(*site_tag_conditions))
-            
-            if form.team_member_user_ids and isinstance(form.team_member_user_ids, list) and form.team_member_user_ids:
-                team_sites_subquery = select(SiteCurationTeamMember.kitsa_id).where(
-                    SiteCurationTeamMember.user_id.in_(form.team_member_user_ids)
-                ).distinct()
-                count_query = count_query.where(SiteCurationMaster.kitsa_id.in_(team_sites_subquery))
+            # Count directly from base_query subquery - much cleaner and avoids cartesian product
+            count_query = select(func.count()).select_from(base_query.subquery())
             
             total = await db.scalar(count_query)
             
@@ -596,10 +497,10 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler    
     
     # Test with the optimized version
-    print("=== Testing OPTIMIZED version ===")
     json_request = ListAllSitesForm(
         # team_member_user_ids = [1, 2],
-        # tags_not_flag=True,
+        tags=['cardiology', 'oncology'],
+        tags_not_flag=True,
         page=0,
         limit=5,
         download_results=False

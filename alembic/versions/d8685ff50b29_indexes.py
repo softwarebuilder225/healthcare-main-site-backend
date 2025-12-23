@@ -865,6 +865,57 @@ def upgrade() -> None:
         CREATE INDEX IF NOT EXISTS idx_site_curation_master_tags_gin 
         ON kitsa.site_curation_master USING GIN (tags)
     """)
+    
+    # CRITICAL COMPOSITE INDEXES for handler_list_all_sites.py performance
+    # These support common filter + sort combinations
+    
+    # Most common: filter by action_type and sort by updated_at
+    create_index_if_not_exists('idx_site_curation_master_action_updated', 
+                              'site_curation_master', ['action_type', 'updated_at'], 'kitsa')
+    
+    # Common: filter by kitsa_id (join) with sort by updated_at
+    create_index_if_not_exists('idx_site_curation_master_kitsa_updated', 
+                              'site_curation_master', ['kitsa_id', 'updated_at'], 'kitsa')
+    
+    # Partial index for most recent active records (excludes DELETED)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_curation_master_active_updated_partial 
+        ON kitsa.site_curation_master (updated_at DESC) 
+        WHERE action_type != 'DELETED'
+    """)
+    
+    # AGGRESSIVE OPTIMIZATION: Functional indexes for case-insensitive lookups
+    # This eliminates the need for func.lower() in queries
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_locations_city_lower 
+        ON sites.site_locations (LOWER(city))
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_locations_state_lower_btree 
+        ON sites.site_locations (LOWER(state))
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_locations_zip_lower 
+        ON sites.site_locations (LOWER(zip))
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_locations_country_lower_btree 
+        ON sites.site_locations (LOWER(country))
+    """)
+    
+    # Partial index for commonly filtered combinations
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_curation_master_created_partial 
+        ON kitsa.site_curation_master (kitsa_id, updated_at DESC) 
+        WHERE action_type = 'CREATED'
+    """)
+    
+    # Covering index for lightweight queries (includes commonly accessed fields)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_curation_master_covering 
+        ON kitsa.site_curation_master (id, kitsa_id, action_type, updated_at) 
+        INCLUDE (profile_id, tags)
+    """)
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_name'            , 'kitsa')
     create_index_if_not_exists('idx_site_curation_name_kitsa_id', 'site_curation_name', ['kitsa_id'], 'kitsa')
