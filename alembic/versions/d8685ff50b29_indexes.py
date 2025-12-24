@@ -908,12 +908,6 @@ def upgrade() -> None:
         WHERE action_type = 'CREATED'
     """)
     
-    # Covering index for lightweight queries (includes commonly accessed fields)
-    op.execute("""
-        CREATE INDEX IF NOT EXISTS idx_site_curation_master_covering 
-        ON kitsa.site_curation_master (id, kitsa_id, action_type, updated_at) 
-        INCLUDE (profile_id, tags)
-    """)
 
     create_indexes_for_unique_constraints(list_uq_idx, 'site_curation_name'            , 'kitsa')
     create_index_if_not_exists('idx_site_curation_name_kitsa_id', 'site_curation_name', ['kitsa_id'], 'kitsa')
