@@ -720,7 +720,7 @@ def upgrade():
         sa.Column('doc_status', sa.String()),
 
         sa.Column('doc_filename', sa.String()),
-        sa.Column('ocr_status', JSONB(), nullable=False, server_default='{}'),
+        sa.Column('ocr_done', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('s3_key', sa.String()),
 
         sa.Column('notes', sa.String()),

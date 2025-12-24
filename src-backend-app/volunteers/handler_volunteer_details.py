@@ -363,7 +363,7 @@ def create_documents_subquery(org_id: int, volunteer_id: int):
             MyVolunteersDocuments.source,
             MyVolunteersDocuments.doc_title,
             MyVolunteersDocuments.doc_filetype,
-            MyVolunteersDocuments.ocr_status,
+            MyVolunteersDocuments.ocr_done,
             MyVolunteersDocuments.doc_status,
             MyVolunteersDocuments.s3_key,
         )
@@ -387,7 +387,7 @@ def create_documents_subquery(org_id: int, volunteer_id: int):
                     'source', ordered_docs.c.source,
                     'doc_title', ordered_docs.c.doc_title,
                     'doc_filetype', ordered_docs.c.doc_filetype,
-                    'ocr_status', ordered_docs.c.ocr_status,
+                    'ocr_done', ordered_docs.c.ocr_done,
                     'doc_status', ordered_docs.c.doc_status,
                     's3_key', ordered_docs.c.s3_key,
                 )
