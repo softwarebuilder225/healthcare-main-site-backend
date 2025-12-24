@@ -157,7 +157,7 @@ def _format_cell_value(field_key: str, value: Any) -> str:
         return ", ".join(value) if value else ""
     elif field_key == "organizations" and isinstance(value, list):
         return ", ".join([org.get("org_name", "") for org in value]) if value else ""
-    elif field_key in ["is_verified", "is_active", "is_ehr_connected", "is_parent", "is_primary"]:
+    elif field_key in ["is_verified", "is_active", "is_ehr_connected", "is_parent"]:
         return "Yes" if value else "No" if value is not None else ""
     elif field_key in ["profile_completion", "latitude", "longitude"]:
         return str(value) if value is not None else ""

@@ -118,7 +118,6 @@ def upgrade() -> None:
         sa.Column('country', sa.String(100), nullable=True),
         sa.Column('latitude', sa.Numeric(10, 6), nullable=True),
         sa.Column('longitude', sa.Numeric(10, 6), nullable=True),
-        sa.Column('is_primary', sa.Boolean(), server_default='false', nullable=True),
         sa.Column('google_place_id', sa.String(100), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by', sa.BigInteger(), nullable=True),
