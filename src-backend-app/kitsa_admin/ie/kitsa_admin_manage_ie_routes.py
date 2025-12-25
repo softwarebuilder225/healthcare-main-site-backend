@@ -4,11 +4,10 @@ import uuid
 import asyncio
 from typing import List, Optional
 
-from fastapi import Cookie, APIRouter, Query, Depends, Path, Form, UploadFile, File, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, Depends, Path, Form, UploadFile, File, Request
 
 from common.db.dependencies     import DBSession
-from common.auth.dependencies   import KitsaAdminContext, decode_token
-from common.utils.utils_websocket                                import websocket_manager, Message
+from common.auth.dependencies   import KitsaAdminContext
 
 # Manage IE
 from kitsa_admin.ie.dashboard.handler_ie_list                import handler as handler_ie_dashboard, KitsaAdminIEDashboardForm
@@ -817,107 +816,3 @@ async def edit_ie_split(
     form.trial_id = trial_id
 
     return await handler_ie_global_query_update(form, db)
-
-
-@manage_ie_router.websocket('/{trial_id}/ws')
-async def send_message(
-    trial_id: int,
-    websocket: WebSocket,
-    kitsa_access_token: Optional[str] = Cookie(None),
-):
-    """Send a message - MODERNIZED with simplified parameters
-    
-    Note: No db parameter - handlers create their own sessions per operation
-    to avoid transaction conflicts and connection pool exhaustion.
-    """
-    
-    try:
-        # Connect the WebSocket
-        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
-
-        if not kitsa_access_token:
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        current_user = decode_token(kitsa_access_token)
-
-        if not current_user or not current_user.get('sub'):
-            await websocket_manager.send_message(
-                connection_id,
-                Message(type='error', message='expired')
-            )
-            websocket_manager.disconnect(connection_id)
-            return
-
-        # Listen for messages
-        while True:
-            # Receive message from client
-            client_message = json.loads(await websocket.receive_text())
-
-            if not isinstance(client_message.get('action'), str):
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid action: {client_message.get('action')}"
-                    )
-                )
-                continue
-
-            action = client_message['action']
-
-            if action == 'split':
-                if not client_message.get('source_criteria'):
-                    await websocket_manager.send_message(
-                        connection_id,
-                        Message(
-                            type='error',
-                            message="source_criteria is required for split action"
-                        )
-                    )
-
-                form = IESplitGenerateRequestForm(
-                    user_id=current_user['sub'],
-                    trial_id=trial_id,
-                    source_criteria=client_message['source_criteria'],
-                    confirm=True
-                )
-
-                # Process the message (this creates a background task)
-                # Handler creates its own DB session to avoid transaction conflicts
-                asyncio.create_task(handler_send_split_ws_message(form, connection_id))
-
-            elif action == 'map':
-                form = IECQMGenerateRequestForm(
-                    user_id=current_user['sub'],
-                    trial_id=trial_id,
-                    criteria_id_list=client_message.get('criteria_id_list'),
-                    generate_all=client_message.get('generate_all', False),
-                    batch_size=client_message.get('batch_size', 10),
-                    max_workers=client_message.get('max_workers', 5),
-                )
-
-                # Process the message (this creates a background task)
-                asyncio.create_task(handler_send_map_ws_message(form, connection_id))
-            else:
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid action: {client_message.get('action')}"
-                    )
-                )
-                continue
-
-    except WebSocketDisconnect:
-        websocket_manager.disconnect(connection_id)
-        print(f"Client {connection_id} disconnected")
-        
-    except Exception as e:
-        print(f"Unexpected error in WebSocket connection {connection_id}: {e}")
-        websocket_manager.disconnect(connection_id)
-        await websocket.close()
