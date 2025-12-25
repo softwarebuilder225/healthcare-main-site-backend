@@ -1,4 +1,3 @@
-import logging
 from contextlib                 import asynccontextmanager
 from fastapi                    import FastAPI, Request, Response
 from fastapi.middleware.cors    import CORSMiddleware
@@ -19,6 +18,7 @@ from profiles.profile_routes            import profile_router
 from media.authenticated_media_routes   import authenticated_media_router
 from volunteers.volunteer_routes        import volunteers_router
 from prescreening.prescreening_routes   import prescreening_router
+from _websocket.websocket_routes        import websocket_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -35,14 +35,17 @@ from common.security                    import (
     AuthContextMiddleware
 )
 
-# Set up logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# Centralized logging - no need to define logger anymore!
+from common.utils.utils_logging import setup_logging, logger
 
 
 
 # Get application settings
 settings = get_settings()
+
+# Setup centralized logging based on environment
+setup_logging()
+logger.info(f"Starting Kitsa Main Site Backend API in {settings.STAGE} environment")
 
 # Initialize Sentry with environment from settings only if not running locally
 if not settings.RUN_LOCAL:
@@ -82,6 +85,15 @@ async def lifespan(app: FastAPI):
             
         logger.info("Application startup complete")
         yield  # This yields control to FastAPI
+    
+    # Shutdown: Clean up WebSocket connections gracefully
+    try:
+        logger.info("Starting graceful WebSocket shutdown...")
+        from common.utils.utils_websocket import websocket_manager
+        await websocket_manager.graceful_shutdown()
+        logger.info("WebSocket shutdown complete")
+    except Exception as e:
+        logger.error(f"Error during WebSocket shutdown: {e}")
     
     # This runs after FastAPI is shutting down and after db_lifespan has cleaned up
     logger.info("Application shutdown complete")
@@ -247,6 +259,7 @@ app.include_router(profile_router               , prefix="/profile"         , ta
 app.include_router(authenticated_media_router   , prefix="/media"           , tags=["authenticated-media"])
 app.include_router(volunteers_router            , prefix="/volunteers"      , tags=["volunteer", "patient"])
 app.include_router(prescreening_router          , prefix="/prescreening"    , tags=["prescreening"])
+app.include_router(websocket_router             , prefix="/ws"              , tags=["websocket"])
 
 # Root endpoint
 @app.get("/")
@@ -256,7 +269,7 @@ async def root():
 # Health check endpoint
 @app.get("/health")
 async def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "environment": settings.STAGE}
 
 if __name__ == "__main__":
     import uvicorn
