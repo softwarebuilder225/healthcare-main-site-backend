@@ -14,12 +14,14 @@ logging.basicConfig(level=logging.INFO)
 
 class FollowCreateRequest(BaseModel):
     """Request model for creating a follow relationship"""
-    follower_type: EntityType = Field(..., description="Type of entity that is following (USER or ORGANIZATION)")
-    follower_id: int = Field(..., description="ID of the entity that is following")
-    following_type: EntityType = Field(..., description="Type of entity being followed (USER or ORGANIZATION)")
+    following_type: EntityType = Field(..., description="Type of entity being followed (USER or ORG)")
     following_id: int = Field(..., description="ID of the entity being followed")
     
-    @field_validator('follower_type', 'following_type')
+    # Server-side fields (populated from user_context, not from request body)
+    follower_type: EntityType = Field(default=None, description="Type of entity that is following (derived from user_context)")
+    follower_id: int = Field(default=None, description="ID of the entity that is following (derived from user_context)")
+    
+    @field_validator('following_type')
     @classmethod
     def validate_entity_type(cls, v):
         if v not in [EntityType.USER, EntityType.ORG]:
@@ -29,8 +31,6 @@ class FollowCreateRequest(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "follower_type": "USER",
-                "follower_id": 123,
                 "following_type": "ORG",
                 "following_id": 456
             }
