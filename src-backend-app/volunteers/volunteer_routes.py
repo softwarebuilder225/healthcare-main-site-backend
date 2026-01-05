@@ -8,6 +8,7 @@ from common.auth.dependencies   import CurrentUserContext
 
 from volunteers.handler_volunteer_list          import handler as list_volunteers_handler, GetVolunteersForm
 from volunteers.handler_volunteer_details       import handler as get_volunteer_details_handler, GetVolunteerDetailsForm
+from volunteers.handler_volunteer_update        import handler as update_volunteer_handler, UpdateVolunteerForm
 from volunteers.handler_volunteer_doc_download  import handler as get_document_url_handler, GetDocumentUrlForm
 
 from volunteers.queries.handler_query_list      import handler as list_queries_handler, GetVolunteerQueriesForm
@@ -145,6 +146,34 @@ async def get_volunteer_details(
     )
     
     return await get_volunteer_details_handler(form, db)
+
+
+@volunteers_router.patch('/update/{volunteer_id}', summary='Update volunteer notes or tags')
+async def update_volunteer(
+    db: DBSession,
+    user_context: CurrentUserContext,
+    form: UpdateVolunteerForm,
+    volunteer_id: int = Path(..., description="Volunteer ID to update"),
+):
+    """
+    Update volunteer's notes and/or tags.
+    
+    **Updatable Fields:**
+    - **notes**: Free text notes about the volunteer
+    - **tags**: List of tags for categorizing/filtering volunteers
+    
+    At least one field must be provided for the update.
+
+    **Returns:**
+    - Updated volunteer information
+    - List of fields that were updated
+    """
+
+    form.volunteer_id = volunteer_id
+    form.org_id = user_context['active_org_id']
+    form.user_id = user_context['user_id']
+    
+    return await update_volunteer_handler(form, db)
 
 
 @volunteers_router.post('/documents/url', summary='Get signed URL for document access')
