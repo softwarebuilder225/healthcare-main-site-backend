@@ -71,27 +71,6 @@ async def parse_org_photo_upload_form(request: Request) -> 'OrgPhotoUploadForm':
         # Parse multipart form data
         form_data = await request.form()
         
-        # Extract required fields
-        profile_id = form_data.get("profile_id")
-        user_id = form_data.get("user_id")
-        active_org_id = form_data.get("active_org_id")
-        
-        if not profile_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="profile_id is required"
-            )
-        if not user_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="user_id is required"
-            )
-        if not active_org_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="active_org_id is required"
-            )
-        
         # Parse photos from form data
         photos_dict = {}
         
@@ -147,9 +126,9 @@ async def parse_org_photo_upload_form(request: Request) -> 'OrgPhotoUploadForm':
         
         # Create and validate the form
         form = OrgPhotoUploadForm(
-            profile_id=profile_id,
-            user_id=int(user_id),
-            active_org_id=int(active_org_id),
+            profile_id="",  # Will be set in route handler
+            user_id=0,  # Will be set in route handler
+            active_org_id=0,  # Will be set in route handler
             photos=photos_dict
         )
         
