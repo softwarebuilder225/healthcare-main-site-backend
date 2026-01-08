@@ -473,6 +473,7 @@ def upgrade() -> None:
         sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
         sa.Column('kb_research_agent_id', sa.BigInteger(), sa.ForeignKey('my_trials.kb_research_agent.id', ondelete='CASCADE'), nullable=True),
         sa.Column('ctgov_content_id', sa.BigInteger(), sa.ForeignKey('ctgov.ctgov_content.id', ondelete='CASCADE'), nullable=True),
+        sa.Column('my_trials_data_hub_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials_data_hub.id', ondelete='CASCADE'), nullable=True),
         sa.Column('is_active', sa.Boolean(), server_default='true', nullable=False),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
         sa.Column('notes', sa.Text(), nullable=True),
@@ -488,6 +489,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['kb_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['ctgov_content_id'], ['ctgov.ctgov_content.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['my_trials_data_hub_id'], ['my_trials.my_trials_data_hub.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
