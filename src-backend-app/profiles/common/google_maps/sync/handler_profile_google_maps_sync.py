@@ -59,6 +59,7 @@ from common.utils.google_maps.sync_table_mapping import (
 )
 
 from common.utils.config_settings import get_settings
+from profiles.common.google_maps.sync.iso_code_to_country_name_mapping import ISO_TO_COUNTRY_NAME
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(
@@ -392,6 +393,7 @@ def _map_location_fields(data: Dict[str, Any], field_mappings: Dict[str, List[st
             if db_field in SKIP_IF_EMPTY and (value == '' or value is None):
                 continue
             location_data[db_field] = str(value)
+    location_data['country'] = ISO_TO_COUNTRY_NAME.get(location_data.get('country'), location_data.get('country'))
     
     return location_data
 
@@ -1146,9 +1148,9 @@ if __name__ == "__main__":
     
     # Test the sync functionality
     request = SyncGoogleMapsDataForm(
-        place_id="ChIJRxf0_Il344kRjedOIzJs7Ys",
-        profile_id='7bef7059-8af6-4259-9b82-6b01bf226ff0',
-        type = 'org',
+        place_id="ChIJa31QjA73wokRmpOuNpYQCEM",
+        profile_id='1051-riverside-new-york-new-york-5a5e01',
+        type = 'site',
         # photo_ids = [
         #     "AF1QipNPXS84iZtlV55krg96vHTNw4dH7G2PsOGeURIA",
         #     "oYbeIw2gnqCM40xnwUeMbg",
