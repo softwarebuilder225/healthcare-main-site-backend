@@ -391,7 +391,8 @@ def upgrade() -> None:
     create_table_safely('my_trials_data_hub',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('org_id', sa.BigInteger(), nullable=False),
+        sa.Column('org_id', sa.BigInteger(), sa.ForeignKey('users.organizations.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('trial_id', sa.BigInteger(), sa.ForeignKey('my_trials.my_trials.id', ondelete='CASCADE'), nullable=False),
         sa.Column('source_id_hash', sa.String(255), nullable=False),
         sa.Column('s3_url', sa.Text(), nullable=False),
         sa.Column('source_content_hash', sa.String(64), nullable=False),
@@ -414,6 +415,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('org_id', 'source_content_hash', name='uq_data_hub_content_hash'),
+        sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
