@@ -8,16 +8,18 @@ from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, delete
+from sqlalchemy.dialects.postgresql import insert
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource
+from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit
 from common.sqlalchemy_models.smart_match.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
-    PreScreeningStatus
+    PreScreeningStatus,
+    PreScreeningEligibilitiesWeight,
 )
 
 logger = logging.getLogger(__name__)
@@ -78,12 +80,63 @@ async def get_existing_prescreenings(ie_source_id: int, db: DBSession) -> dict:
     return {ps.org_id: ps for ps in prescreenings}
 
 
+async def get_ie_splits(ie_source_id: int, db: DBSession) -> List[KitsaIESplit]:
+    """Get all KitsaIESplit records for an IESource"""
+    query = select(KitsaIESplit).where(
+        KitsaIESplit.ie_source_id == ie_source_id
+    ).order_by(KitsaIESplit.criteria_id)
+    
+    result = await db.execute(query)
+    return result.scalars().all()
+
+
+async def populate_eligibility_weights(
+    prescreening: MyPreScreening,
+    ie_splits: List[KitsaIESplit],
+    db: DBSession,
+    user_id: int,
+):
+    """
+    Populate PreScreeningEligibilitiesWeight records for a new prescreening
+    using default weights from KitsaIESplit
+    """
+    if not ie_splits:
+        logger.warning(f"No IE splits found for prescreening {prescreening.id}")
+        return
+    
+    # Prepare records to insert
+    records_to_insert = []
+    for ie_split in ie_splits:
+        records_to_insert.append({
+            'org_id': prescreening.org_id,
+            'trial_id': prescreening.id,
+            'criteria_type': ie_split.criteria_type,
+            'criteria_id': ie_split.criteria_id,
+            'criteria_text': ie_split.criteria_text,
+            'criteria_weight': ie_split.criteria_weight,
+            'created_by': user_id,
+            'updated_by': user_id,
+        })
+    
+    if records_to_insert:
+        logger.info(f"Inserting {len(records_to_insert)} eligibility weights for org {prescreening.org_id}")
+        
+        # Use bulk insert
+        stmt = insert(PreScreeningEligibilitiesWeight).values(records_to_insert)
+        stmt = stmt.on_conflict_do_nothing(
+            constraint='uq_my_pre_screening_eligibilities_weight'
+        )
+        await db.execute(stmt)
+
+
 async def create_prescreening_for_org(
     org_id: int,
     ie_source: IESource,
-    db: DBSession
+    ie_splits: List[KitsaIESplit],
+    db: DBSession,
+    user_id: int,
 ) -> MyPreScreening:
-    """Create a new MyPreScreening record for an organization"""
+    """Create a new MyPreScreening record for an organization and populate weights"""
     
     # Create MyPreScreening record
     new_prescreening = MyPreScreening(
@@ -94,7 +147,9 @@ async def create_prescreening_for_org(
         protocol_version_name=ie_source.version_name or f"v{ie_source.version_id}",
         status=PreScreeningStatus.DRAFT,
         tags=[],
-        notes=None
+        notes=None,
+        created_by=user_id,
+        updated_by=user_id,
     )
     
     db.add(new_prescreening)
@@ -106,10 +161,16 @@ async def create_prescreening_for_org(
         trial_title=None,  # To be populated from external source
         conditions=[],
         trial_info=None,
-        sponsors=[]
+        sponsors=[],
+        created_by=user_id,
+        updated_by=user_id,
     )
     
     db.add(trial_info)
+    await db.flush()
+    
+    # Populate eligibility weights from IE splits
+    await populate_eligibility_weights(new_prescreening, ie_splits, db, user_id)
     
     return new_prescreening
 
@@ -132,7 +193,7 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     Update organization assignments for an IESource by syncing desired state.
     
     Compares the input org_ids with existing assignments and:
-    - Adds new organizations (creates MyPreScreening records)
+    - Adds new organizations (creates MyPreScreening records and populates weights)
     - Removes unassigned organizations (archives or deletes based on permanently_delete flag)
     - Reactivates archived organizations if they're in the input
     - Keeps existing active assignments unchanged
@@ -140,10 +201,15 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     # 1. Get the IESource
     ie_source = await get_ie_source(form.trial_id, db)
     
-    # 2. Get existing prescreenings for this IESource
+    # 2. Get IE splits for this IESource
+    ie_splits = await get_ie_splits(ie_source.id, db)
+    if not ie_splits:
+        logger.warning(f"No IE splits found for IESource {ie_source.id}")
+    
+    # 3. Get existing prescreenings for this IESource
     existing_prescreenings = await get_existing_prescreenings(ie_source.id, db)
     
-    # 3. Determine what to add, remove, and keep
+    # 4. Determine what to add, remove, and keep
     input_org_ids = set(form.org_ids)
     existing_org_ids = set(existing_prescreenings.keys())
     
@@ -151,40 +217,44 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     orgs_to_remove = existing_org_ids - input_org_ids
     orgs_to_keep = input_org_ids & existing_org_ids
     
-    # 4. Track what we're doing
+    # 5. Track what we're doing
     created = []
     reactivated = []
     unchanged = []
     archived = []
     deleted = []
     
-    # Find a reference prescreening for copying IESplits (use the first active one)
-    reference_prescreening = None
-    for ps in existing_prescreenings.values():
-        if ps.status != PreScreeningStatus.ARCHIVED:
-            reference_prescreening = ps
-            break
-    if not reference_prescreening and existing_prescreenings:
-        # If all are archived, use any one
-        reference_prescreening = next(iter(existing_prescreenings.values()))
-    
-    # 5. Process organizations to add (new assignments)
+    # 6. Process organizations to add (new assignments)
     for org_id in orgs_to_add:
-        new_prescreening = await create_prescreening_for_org(org_id, ie_source, db)
-        
+        new_prescreening = await create_prescreening_for_org(org_id, ie_source, ie_splits, db, form.user_id)
+
         created.append({
             "org_id": org_id,
             "pre_screening_uq_id": new_prescreening.pre_screening_uq_id,
             "id": new_prescreening.id,
         })
     
-    # 6. Process organizations to keep (check if any need reactivation)
+    # 7. Process organizations to keep (check if any need reactivation)
     for org_id in orgs_to_keep:
         prescreening = existing_prescreenings[org_id]
+
+        # Check if weights exist, if not, populate them
+        weight_check = await db.execute(
+            select(PreScreeningEligibilitiesWeight).where(
+                and_(
+                    PreScreeningEligibilitiesWeight.org_id == org_id,
+                    PreScreeningEligibilitiesWeight.trial_id == prescreening.id
+                )
+            ).limit(1)
+        )
+        if not weight_check.scalar_one_or_none():
+            logger.info(f"Populating missing weights for reactivated org {org_id}")
+            await populate_eligibility_weights(prescreening, ie_splits, db, form.user_id)
 
         if prescreening.status == PreScreeningStatus.ARCHIVED:
             # Reactivate archived prescreening
             prescreening.status = PreScreeningStatus.DRAFT
+
             reactivated.append({
                 "org_id": org_id,
                 "pre_screening_uq_id": prescreening.pre_screening_uq_id,
@@ -200,7 +270,7 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
                 "status": prescreening.status.value
             })
     
-    # 7. Process organizations to remove (no longer in input)
+    # 8. Process organizations to remove (no longer in input)
     for org_id in orgs_to_remove:
         prescreening = existing_prescreenings[org_id]
         
@@ -230,7 +300,7 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
                     "note": "already_archived"
                 })
     
-    # 8. Commit all changes
+    # 9. Commit all changes
     try:
         await db.commit()
     except SQLAlchemyError as e:
@@ -241,10 +311,10 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
             detail="Failed to update organization assignments"
         )
     
-    # 9. Build response message
+    # 10. Build response message
     message_parts = []
     if created:
-        message_parts.append(f"Added {len(created)} new organization(s)")
+        message_parts.append(f"Added {len(created)} new organization(s) with default weights")
     if reactivated:
         message_parts.append(f"Reactivated {len(reactivated)} archived organization(s)")
     if archived:
@@ -281,6 +351,7 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
                 "unchanged": len(unchanged),
                 "archived": len(archived),
                 "deleted": len(deleted),
+                "weights_populated": len(created) > 0,
                 "action": "permanent_deletion" if form.permanently_delete else "archiving"
             }
         }
@@ -293,7 +364,7 @@ async def handler(form: UpdateOrganizationsForm, db: DBSession):
     
     This handler syncs the desired state by comparing input org_ids with current assignments.
     It automatically:
-    - Adds new organizations (creates MyPreScreening records)
+    - Adds new organizations (creates MyPreScreening records and populates default weights)
     - Removes unassigned organizations (archives or deletes)
     - Reactivates archived organizations if they're in the input
     - Keeps existing active assignments unchanged
@@ -325,61 +396,61 @@ if __name__ == "__main__":
     print("=" * 60)
     request = UpdateOrganizationsForm(
         user_id=47,
-        trial_id=123,
-        org_ids=[881, 882, 883],
+        trial_id=1,
+        org_ids=[1, 105],
         permanently_delete=False
     )
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='prd')
     print(result)
     
-    # Test 2: Add more organizations (keeps existing, adds new)
-    print("\n" + "=" * 60)
-    print("Test 2: Add more organizations")
-    print("=" * 60)
-    request = UpdateOrganizationsForm(
-        user_id=47,
-        trial_id=123,
-        org_ids=[881, 882, 883, 884, 885],  # Added 884, 885
-        permanently_delete=False
-    )
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    # # Test 2: Add more organizations (keeps existing, adds new)
+    # print("\n" + "=" * 60)
+    # print("Test 2: Add more organizations")
+    # print("=" * 60)
+    # request = UpdateOrganizationsForm(
+    #     user_id=47,
+    #     trial_id=123,
+    #     org_ids=[881, 882, 883, 884, 885],  # Added 884, 885
+    #     permanently_delete=False
+    # )
+    # result = test_handler(handler, request, stage='dev')
+    # print(result)
     
-    # Test 3: Remove some organizations (archives 884, 885)
-    print("\n" + "=" * 60)
-    print("Test 3: Remove some organizations (archive)")
-    print("=" * 60)
-    request = UpdateOrganizationsForm(
-        user_id=47,
-        trial_id=123,
-        org_ids=[881, 882, 883],  # Removed 884, 885
-        permanently_delete=False
-    )
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    # # Test 3: Remove some organizations (archives 884, 885)
+    # print("\n" + "=" * 60)
+    # print("Test 3: Remove some organizations (archive)")
+    # print("=" * 60)
+    # request = UpdateOrganizationsForm(
+    #     user_id=47,
+    #     trial_id=123,
+    #     org_ids=[881, 882, 883],  # Removed 884, 885
+    #     permanently_delete=False
+    # )
+    # result = test_handler(handler, request, stage='dev')
+    # print(result)
     
-    # Test 4: Reactivate archived organization
-    print("\n" + "=" * 60)
-    print("Test 4: Reactivate archived organization")
-    print("=" * 60)
-    request = UpdateOrganizationsForm(
-        user_id=47,
-        trial_id=123,
-        org_ids=[881, 882, 883, 884],  # Bring back 884
-        permanently_delete=False
-    )
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    # # Test 4: Reactivate archived organization
+    # print("\n" + "=" * 60)
+    # print("Test 4: Reactivate archived organization")
+    # print("=" * 60)
+    # request = UpdateOrganizationsForm(
+    #     user_id=47,
+    #     trial_id=123,
+    #     org_ids=[881, 882, 883, 884],  # Bring back 884
+    #     permanently_delete=False
+    # )
+    # result = test_handler(handler, request, stage='dev')
+    # print(result)
     
-    # Test 5: Remove all organizations
-    print("\n" + "=" * 60)
-    print("Test 5: Remove all organizations (archive)")
-    print("=" * 60)
-    request = UpdateOrganizationsForm(
-        user_id=47,
-        trial_id=123,
-        org_ids=[],  # Empty list removes all
-        permanently_delete=False
-    )
-    result = test_handler(handler, request, stage='dev')
-    print(result)
+    # # Test 5: Remove all organizations
+    # print("\n" + "=" * 60)
+    # print("Test 5: Remove all organizations (archive)")
+    # print("=" * 60)
+    # request = UpdateOrganizationsForm(
+    #     user_id=47,
+    #     trial_id=123,
+    #     org_ids=[],  # Empty list removes all
+    #     permanently_delete=False
+    # )
+    # result = test_handler(handler, request, stage='dev')
+    # print(result)
