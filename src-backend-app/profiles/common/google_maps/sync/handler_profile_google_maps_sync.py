@@ -393,8 +393,11 @@ def _map_location_fields(data: Dict[str, Any], field_mappings: Dict[str, List[st
             if db_field in SKIP_IF_EMPTY and (value == '' or value is None):
                 continue
             location_data[db_field] = str(value)
-    location_data['country'] = ISO_TO_COUNTRY_NAME.get(location_data.get('country'), location_data.get('country'))
-    
+    country_name = ISO_TO_COUNTRY_NAME.get(location_data.get('country'))
+    if country_name:
+        location_data['country'] = country_name
+    else:
+        raise KeyError("Country ISO code not found in mapping.")
     return location_data
 
 
