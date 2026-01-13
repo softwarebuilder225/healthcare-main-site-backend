@@ -519,27 +519,18 @@ async def handler(form: SiteDetailTrialsRequest, db: DBSession):
                 from_user = override_data.from_user or False
                 is_visible = override_data.is_visible
             
-            # Convert statuses to display format
-            recruitment_status_display = None
-            if recruitment_status:
-                recruitment_status_display = StatusDisplayManager.get_display_text(recruitment_status)
-            
-            overall_status_display = None
-            if trial.overall_status:
-                overall_status_display = StatusDisplayManager.get_display_text(trial.overall_status)
-            
             data.append({
                 "nct_id": nct_id,
                 "trial_identifier": trial_ids_dict.get(nct_id, []),
                 "sponsors": sponsors_dict.get(nct_id, []),
                 "title": trial.title or "",
                 "brief_title": trial.brief_title,
-                "recruitment_status": recruitment_status_display,
+                "recruitment_status": recruitment_status,
                 "from_user": from_user,
                 "is_visible": is_visible,
                 "start_date": trial.start_date.isoformat() if trial.start_date else None,
                 "completion_date": trial.completion_date.isoformat() if trial.completion_date else None,
-                "overall_status": overall_status_display,
+                "overall_status": trial.overall_status,
                 "study_type": trial.study_type,
                 "phase": trial.phase,
                 "conditions": conditions_dict.get(nct_id, []),
