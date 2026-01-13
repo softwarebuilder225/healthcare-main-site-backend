@@ -138,7 +138,6 @@ async def handler(form: CreateSiteForm, db: DBSession) -> StandardResponse:
             ctgov_latitude=form.site_latitude,
             ctgov_longitude=form.site_longitude,
             action_type=CurationStatus.CREATED,
-            profile_id=profile_id
         )
         db.add(site_curation_master)
         await db.flush()
