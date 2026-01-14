@@ -261,13 +261,14 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             try:
                 query = (
                     select(
+                        KitsaSite.profile_id,
                         KitsaSiteNameLocation.site_id,
                         KitsaSiteNameLocation.name,
                         KitsaSiteNameLocation.city,
                         KitsaSiteNameLocation.state,
                         KitsaSiteNameLocation.zip,
                         KitsaSiteNameLocation.country
-                    )
+                    ).join(KitsaSite, KitsaSite.id == KitsaSiteNameLocation.site_id)
                     .where(KitsaSiteNameLocation.name.ilike(search_text))
                     .order_by(KitsaSiteNameLocation.name)
                     .limit(100)
@@ -292,6 +293,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
 
                     site_dict = {
                         "site_id": row.site_id,
+                        "profile_id": row.profile_id,
                         "name": row.name,
                         "formatted_address": formatted_address
                     }
@@ -628,8 +630,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="volunteers_dashboard",
-        text_filter="tes",
+        module="site_locations",
+        text_filter="well",
         kitsa_admin=False
     )
 
