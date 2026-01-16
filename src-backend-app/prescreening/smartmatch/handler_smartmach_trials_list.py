@@ -27,8 +27,8 @@ class GetPreScreeningVolunteersForm(BaseModel):
     org_id:     int = Field(..., description="Organization ID")
     
     # Smart match score filters
-    minimum_smart_match_score: Optional[int] = Field(None, ge=0, le=100, description="Minimum smart match score")
-    maximum_smart_match_score: Optional[int] = Field(None, ge=0, le=100, description="Maximum smart match score")
+    minimum_smart_match_score: Optional[int] = Field(None, ge=-100, le=100, description="Minimum smart match score")
+    maximum_smart_match_score: Optional[int] = Field(None, ge=-100, le=100, description="Maximum smart match score")
     
     # Demographic filters
     minimum_age: Optional[int] = Field(None, ge=0, description="Minimum age filter")

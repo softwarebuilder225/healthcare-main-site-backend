@@ -9,7 +9,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
+from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningTrialInfo, PreScreeningStatus
 
 
 logger = logging.getLogger(__name__)
@@ -20,10 +20,16 @@ class UpdatePreScreeningForm(BaseModel):
     prescreening_id:   int = Field(..., description="unique ID(PK)")
 
     user_id:    Optional[int] = Field(None, description="User ID making the request")
-    org_id:     Optional[int] = Field(None, description="Organization ID")    
+    org_id:     Optional[int] = Field(None, description="Organization ID")
+
     status:     Optional[str] = Field(None, description="Prescreening status (draft, in_progress, in_review, approved, finalized, archived)")
     notes:      Optional[str] = Field(None, description="Notes about the prescreening")
     tags:       Optional[List[str]] = Field(None, description="Tags for categorizing/filtering prescreenings")
+
+    trial_identifier:   Optional[str] = Field(None, description="Trial Identifier")
+    conditions:         Optional[List[str]] = Field(None, description="conditions")
+    sponsors:           Optional[List[str]] = Field(None, description="sponsors")
+    trial_title:        Optional[str] = Field(None, description="Trial title from PreScreeningTrialInfo")
 
     is_admin:   Optional[bool] = Field(False, description="Flag to indicate whether if the request is for admin or not.")
     
@@ -44,7 +50,9 @@ class UpdatePreScreeningForm(BaseModel):
                 "prescreening_id": 1,
                 "status": "in_progress",
                 "notes": "Updated notes for this prescreening",
-                "tags": ["high-priority", "diabetes"]
+                "tags": ["high-priority", "diabetes"],
+                "trial_title": "Study of Drug X in Patients with Disease Y",
+                "trial_identifier": "NCT20250325"
             }
         }
     }
@@ -52,13 +60,13 @@ class UpdatePreScreeningForm(BaseModel):
 
 async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     """
-    Update prescreening status, notes, and/or tags.
+    Update prescreening status, notes, tags, trial_title, and/or trial_identifier.
     """
     # Check if at least one field is being updated
-    if form.status is None and form.notes is None and form.tags is None:
+    if form.status is None and form.notes is None and form.tags is None and form.trial_title is None and form.trial_identifier is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="At least one field (status, notes, or tags) must be provided for update"
+            detail="At least one field (status, notes, tags, trial_title, or trial_identifier) must be provided for update"
         )
     
     # Get existing prescreening
@@ -84,6 +92,10 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     
     # Track which fields are being updated
     updated_fields = []
+
+    if form.trial_identifier:
+        prescreening.trial_identifier = form.trial_identifier
+        updated_fields.append("trial_identifier")
     
     # Update status if provided
     if form.status is not None:
@@ -99,6 +111,32 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
     if form.tags is not None:
         prescreening.tags = form.tags
         updated_fields.append("tags")
+
+    if form.trial_title is not None or form.conditions or form.sponsors:
+        # Query for the related PreScreeningTrialInfo record
+        trial_info_query = select(PreScreeningTrialInfo).where(
+            PreScreeningTrialInfo.trial_id == prescreening.id
+        )
+        trial_info_result = await db.execute(trial_info_query)
+        trial_info_record = trial_info_result.scalar_one_or_none()
+        
+        if trial_info_record is None:
+            # Create a new PreScreeningTrialInfo record if it doesn't exist
+            trial_info_record = PreScreeningTrialInfo(trial_id=prescreening.id)
+            db.add(trial_info_record)
+        
+        # Update trial_title if provided
+        if form.trial_title is not None:
+            trial_info_record.trial_title = form.trial_title
+            updated_fields.append("trial_title")
+
+        if form.conditions:
+            trial_info_record.conditions = form.conditions
+            updated_fields.append("conditions")
+
+        if form.sponsors:
+            trial_info_record.sponsors = form.sponsors
+            updated_fields.append("sponsors")
     
     # Commit changes
     try:
@@ -133,7 +171,7 @@ async def update_prescreening(form: UpdatePreScreeningForm, db: DBSession):
 
 async def handler(form: UpdatePreScreeningForm, db: DBSession):
     """
-    Update prescreening status, notes, and/or tags.
+    Update prescreening status, notes, tags, trial_title, and/or trial_identifier.
     At least one field must be provided for the update.
     """
     try:
