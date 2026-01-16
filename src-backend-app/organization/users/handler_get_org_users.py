@@ -9,7 +9,7 @@ from pydantic                           import BaseModel, Field
 
 from common.db.dependencies             import DBSession
 from common.models.api_models           import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.user.org  import OrganizationMember, OrganizationRoleType
+from common.sqlalchemy_models.user.org  import OrganizationMember, OrganizationRoleType,OrgType,Organization
 from common.sqlalchemy_models.user.user import User
 from common.utils.pagination            import get_pagination_dict
 
@@ -96,13 +96,14 @@ async def get_filtered_users(
     # Prepare users list (no grouping by organization)
     users = []
     for row in raw_data:
-        user, role = row
+        user, role, is_kitsa_admin = row
         users.append({
             "user_id"           : user.id,
             "name"              : user.name,
             "email"             : user.email,
             "role"              : role.value if role else None,
-            "is_email_verified" : user.is_email_verified
+            "is_email_verified" : user.is_email_verified,
+            "is_kitsa_admin"    : is_kitsa_admin
         })
     
     # Get pagination metadata
@@ -137,10 +138,25 @@ async def handler(form: GetOrgUsersForm, db: DBSession):
                     "pagination": get_pagination_dict(total_count=0, page=form.page, limit=form.limit)
                 }
             )
-        
+        # Subquery to check if user is a Kitsa admin (single efficient query)
+        kitsa_admin_subquery = select(1).select_from(OrganizationMember).join(
+            Organization,
+            Organization.id == OrganizationMember.org_id
+        ).where(
+            and_(
+                OrganizationMember.user_id == User.id,
+                Organization.org_type == OrgType.KITSA,
+                OrganizationMember.role.in_([
+                    OrganizationRoleType.SUPERADMIN,
+                    OrganizationRoleType.ADMIN
+                ])
+            )
+        ).exists()
+
         base_query = select(
             User,
-            OrganizationMember.role
+            OrganizationMember.role,
+            kitsa_admin_subquery.label('is_kitsa_admin')
         ).join(
             OrganizationMember,
             OrganizationMember.user_id == User.id
@@ -169,8 +185,8 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GetOrgUsersForm(
-        user_id=1,
-        active_org_id=1,
+        user_id=105,
+        active_org_id=105,
         # org_uq_id="kitsa",
         # role="admin",
         # email="gmail.com",
