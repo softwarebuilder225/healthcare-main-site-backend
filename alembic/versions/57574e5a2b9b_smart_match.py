@@ -35,6 +35,12 @@ def upgrade() -> None:
         schema='smart_match',
         create_type=False
     )
+    SmartMatchStatus = ENUM(
+        'smart_match_failure', 'evaluation_in_progress', 'patient_qualified', 'patient_disqualified',
+        name='smartmatchstatus',
+        schema='smart_match',
+        create_type=False
+    )
     create_table_safely(
         'kitsa_ie_source',
         [
@@ -160,6 +166,7 @@ def upgrade() -> None:
             sa.Column('trial_id', sa.BigInteger(), nullable=False),
             sa.Column('closest_facility', sa.String(255), nullable=True),
             sa.Column('smart_match_score', sa.Integer(), nullable=True),
+            sa.Column('status',     SmartMatchStatus, nullable=True),
             sa.Column('run_basic_smart_match', sa.Boolean(), nullable=True),
             sa.Column('run_interim_smart_match', sa.Boolean(), nullable=True),
             sa.Column('run_relevant_info', sa.Boolean(), nullable=True),
@@ -254,39 +261,6 @@ def upgrade() -> None:
             sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id',
                                 'criteria_type', 'criteria_id', 'query_id', 'relevant_info_type', 'relevant_info_display_id', 'relevant_chunk_id',
                                 name='uq_kitsa_smart_match_relevant_info'),
-        ],
-        schema=schema,
-    )
-
-    create_table_safely(
-        'kitsa_smart_match_status',
-        [
-            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-            sa.Column('org_id', sa.Integer(), nullable=False),
-            sa.Column('volunteer_id', sa.Integer(), nullable=False),
-            sa.Column('trial_id', sa.BigInteger(), nullable=False),
-            sa.Column('stage_id', sa.String(100), nullable=False),
-            sa.Column('stage_status_id', sa.String(100), nullable=False),
-            sa.Column('stage_order', sa.Integer(), nullable=True),
-            sa.Column('stage_title', sa.String(255), nullable=True),
-            sa.Column('stage_status_order', sa.Integer(), nullable=True),
-            sa.Column('stage_status_title', sa.String(255), nullable=True),
-            sa.Column('stage_status_type', sa.String(100), nullable=True),
-            sa.Column('init_stage_status', sa.Boolean(), nullable=True),
-            sa.Column('exit_stage_status', sa.Boolean(), nullable=True),
-            sa.Column('current_stage', sa.Boolean(), nullable=True),
-
-            sa.Column('created_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('created_by'  , sa.BigInteger()               , nullable=True),
-            sa.Column('updated_at'  , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
-            sa.Column('updated_by'  , sa.BigInteger()               , nullable=True)
-        ],
-        [
-            sa.PrimaryKeyConstraint('id'),
-            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['volunteer_id'], ['patschema.my_volunteers.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['trial_id'], ['smart_match.my_pre_screening.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint('org_id', 'volunteer_id', 'trial_id', 'stage_id', 'stage_status_id', name='uq_kitsa_smart_match_status'),
         ],
         schema=schema,
     )
@@ -602,7 +576,6 @@ def downgrade() -> None:
     op.drop_table('kitsa_smart_match_interim_local_code', schema=schema)
     op.drop_table('kitsa_smart_match_llm_results', schema=schema)
     op.drop_table('kitsa_smart_match_facility', schema=schema)
-    op.drop_table('kitsa_smart_match_status', schema=schema)
     op.drop_table('kitsa_smart_match_relevant_info', schema=schema)
     op.drop_table('kitsa_smart_match_details', schema=schema)
     op.drop_table('kitsa_smart_match', schema=schema)

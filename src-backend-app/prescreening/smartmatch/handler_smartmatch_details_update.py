@@ -341,6 +341,7 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
     
     if smart_match:
         output['smart_match_score'] = smart_match.smart_match_score
+        output['status'] = smart_match.status
         output['stage_status_id'] = smart_match.current_stage_status_id
         
         # Get stage status info from workflow
