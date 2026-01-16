@@ -117,6 +117,7 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
             SmartMatch.org_id,
             SmartMatch.volunteer_id,
             SmartMatch.smart_match_score,
+            SmartMatch.status,
             SmartMatch.current_stage_id,
             SmartMatch.current_stage_status_id,
             MyVolunteers.source_id.label('volunteer_source_id'),  # Add source_id for display
@@ -323,6 +324,7 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
             'volunteer_id': rec.volunteer_id,
             'volunteer_source_id': rec.volunteer_source_id,  # Include the source_id for display
             'smart_match_score': rec.smart_match_score,
+            'status': rec.status,
             'current_stage_id': rec.current_stage_id,
             'current_stage_status_id': rec.current_stage_status_id,
             'age': rec.age,
