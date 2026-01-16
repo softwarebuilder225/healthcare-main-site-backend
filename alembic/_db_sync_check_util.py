@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import traceback
+import warnings
 from typing import Dict, List, Any, Tuple, Set, Optional, Union
 from enum import Enum
 from pathlib import Path
@@ -28,6 +29,9 @@ from common.db.session import get_sync_connection_url, close_ssh_tunnel, init_sy
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 logger = logging.getLogger('db_sync_checker')
+
+# Suppress warnings for PostgreSQL extension types (vector, geometry) that SQLAlchemy doesn't recognize
+warnings.filterwarnings('ignore', message=r"Did not recognize type '(vector|geometry)'", category=sa.exc.SAWarning)
 
 
 class SyncStatus(Enum):
@@ -58,14 +62,9 @@ class SyncIssue:
         self.location = location
         self.description = description
         self.severity = severity
-        self.suggested_fix = None
 
     def __str__(self):
         return f"{self.issue_type.value}: {self.location} - {self.description}"
-
-    def suggest_fix(self, suggestion: str):
-        self.suggested_fix = suggestion
-        return self
 
 
 class DatabaseSyncChecker:
@@ -74,34 +73,26 @@ class DatabaseSyncChecker:
     def __init__(
         self, 
         stage: str, 
-        models_modules: Union[str, List[str]], 
         alembic_ini_path: str, 
         detailed: bool = False,
-        fix_suggestions: bool = True,
         project: str = 'kitsa',
         env_region: str = 'us-east-1'
     ):
         self.stage = stage
         self.project = project
         self.env_region = env_region
-        
-        # Convert single module to list for consistent handling
-        if isinstance(models_modules, str):
-            self.models_modules = [models_modules]
-        else:
-            self.models_modules = models_modules
-            
         self.alembic_ini_path = alembic_ini_path
         self.detailed = detailed
-        self.fix_suggestions = fix_suggestions
         self.issues = []
         
         # Initialize database engine and connection
         self.engine = None
         self.inspector = None
+        self.db_tables_info = {}  # Will store all DB table information
+        self.model_metadata = None  # Will store SQLAlchemy metadata
 
     def setup_connections(self):
-        """Set up database connections and import models using the new connection method"""
+        """Set up database connections and load all metadata"""
         try:
             # Initialize the sync database engine (handles SSH tunnel automatically)
             init_sync_db_engine()
@@ -114,13 +105,13 @@ class DatabaseSyncChecker:
             # Create SQLAlchemy engine
             self.engine = create_engine(connection_url)
             
-            # Import SQLAlchemy models using a safer approach
-            try:
-                self.metadata = self._load_models_safely()
-                        
-            except Exception as e:
-                logger.error(f"Failed to import SQLAlchemy models: {e}")
-                raise
+            # Step 1: Read ALL tables from database (all schemas)
+            print(f"\nStep 1: Reading all tables from all schemas in database...")
+            self._load_database_metadata()
+            
+            # Step 2: Auto-discover and load SQLAlchemy models
+            print(f"\nStep 2: Auto-discovering SQLAlchemy models from '_common/common/sqlalchemy_models'...")
+            self.model_metadata = self._auto_discover_models()
                 
             # Set up Alembic
             self.alembic_config = Config(self.alembic_ini_path)
@@ -132,81 +123,122 @@ class DatabaseSyncChecker:
             logger.error(traceback.format_exc())
             return False
 
-    def _load_models_safely(self):
-        """Load SQLAlchemy models safely to avoid circular imports and metadata conflicts"""
+    def _load_database_metadata(self):
+        """Load all table information from all schemas in the database"""
+        self.inspector = inspect(self.engine)
+        
+        # Get all schemas in the database, excluding system schemas and public
+        all_schemas = self.inspector.get_schema_names()
+        schemas_to_scan = [s for s in all_schemas if s not in ['information_schema', 'pg_catalog', 'pg_toast', 'public']]
+        
+        print(f"\nStep 1: Reading all tables from all schemas in database...")
+        logger.info(f"Found {len(schemas_to_scan)} schemas to scan: {schemas_to_scan}")
+        
+        total_tables = 0
+        for schema in sorted(schemas_to_scan):
+            try:
+                # Get all tables from this schema
+                db_tables = self.inspector.get_table_names(schema=schema)
+                
+                # Filter out alembic_version table
+                db_tables = [t for t in db_tables if t != 'alembic_version']
+                
+                if not db_tables:
+                    logger.info(f"Schema '{schema}': No tables found")
+                    continue
+                    
+                logger.info(f"Schema '{schema}': Found {len(db_tables)} tables")
+                total_tables += len(db_tables)
+                
+                # Load detailed information for each table
+                for table_name in sorted(db_tables):
+                    full_table_name = f"{schema}.{table_name}"
+                    try:
+                        self.db_tables_info[full_table_name] = {
+                            'name': table_name,
+                            'schema': schema,
+                            'columns': self.inspector.get_columns(table_name, schema=schema),
+                            'indexes': self.inspector.get_indexes(table_name, schema=schema),
+                            'foreign_keys': self.inspector.get_foreign_keys(table_name, schema=schema),
+                            'pk_constraint': self.inspector.get_pk_constraint(table_name, schema=schema),
+                            'unique_constraints': self.inspector.get_unique_constraints(table_name, schema=schema)
+                        }
+                        logger.debug(f"  ✓ Loaded: {full_table_name} ({len(self.db_tables_info[full_table_name]['columns'])} columns)")
+                    except Exception as e:
+                        logger.warning(f"  ✗ Could not load details for table {full_table_name}: {e}")
+            except Exception as e:
+                logger.warning(f"Could not access schema {schema}: {e}")
+                continue
+        
+        print(f"Successfully loaded metadata for {len(self.db_tables_info)} tables from {len(schemas_to_scan)} schemas")
+
+    def _auto_discover_models(self):
+        """Auto-discover all SQLAlchemy models from _common/common/sqlalchemy_models"""
+        # Get the path to the models directory
+        script_dir = Path(__file__).parent.absolute()
+        models_base_path = script_dir.parent / '_common' / 'common' / 'sqlalchemy_models'
+        
+        if not models_base_path.exists():
+            raise ValueError(f"Models directory not found at: {models_base_path}")
+        
+        logger.info(f"Scanning for models in: {models_base_path}")
+        
+        # Add the parent directory to sys.path if not already there
+        parent_dir = str(script_dir.parent / '_common')
+        if parent_dir not in sys.path:
+            sys.path.insert(0, parent_dir)
+        
         # Create a fresh metadata instance
         metadata = MetaData()
         
-        for module_name in self.models_modules:
+        try:
+            # Import the main __init__.py which imports all models in correct order
+            logger.info("Importing common.sqlalchemy_models package...")
+            module = importlib.import_module('common.sqlalchemy_models')
+            
+            # Get the Base class
+            if hasattr(module, 'Base'):
+                base_class = module.Base
+                module_metadata = base_class.metadata
+                
+                # Copy all tables to our metadata
+                for table_name, table in module_metadata.tables.items():
+                    if table_name not in metadata.tables:
+                        table.tometadata(metadata)
+                        logger.debug(f"Added table: {table_name}")
+                
+                logger.info(f"Loaded {len(module_metadata.tables)} tables from main Base")
+            else:
+                raise ValueError("No Base class found in common.sqlalchemy_models")
+            
+            # Also import ctgov_clone which has its own separate Base
             try:
-                logger.info(f"Attempting to import module: {module_name}")
-                
-                # Try to import the module
-                module = importlib.import_module(module_name)
-                
-                # Look for Base class or metadata in the module
-                base_class = None
-                module_metadata = None
-                
-                # Check for common Base class names
-                for attr_name in ['Base', 'base', 'BaseModel']:
-                    if hasattr(module, attr_name):
-                        potential_base = getattr(module, attr_name)
-                        if hasattr(potential_base, 'metadata'):
-                            base_class = potential_base
-                            module_metadata = potential_base.metadata
-                            break
-                
-                # If no Base found, look for metadata directly
-                if module_metadata is None:
-                    if hasattr(module, 'metadata'):
-                        module_metadata = module.metadata
-                
-                if module_metadata is not None:
-                    # Copy tables from the module's metadata to our metadata
-                    for table_name, table in module_metadata.tables.items():
+                logger.info("Importing ctgov_clone models (separate Base)...")
+                ctgov_module = importlib.import_module('common.sqlalchemy_models.ctgov_clone')
+                if hasattr(ctgov_module, 'Base'):
+                    ctgov_base = ctgov_module.Base
+                    ctgov_metadata = ctgov_base.metadata
+                    
+                    # Copy ctgov tables to our metadata
+                    for table_name, table in ctgov_metadata.tables.items():
                         if table_name not in metadata.tables:
-                            # Create a copy of the table with our metadata
-                            # Don't pass the name parameter to avoid schema duplication
-                            new_table = table.tometadata(metadata)
-                            logger.debug(f"Added table {table_name} from {module_name}")
-                        else:
-                            logger.debug(f"Table {table_name} already exists, skipping")
+                            table.tometadata(metadata)
+                            logger.debug(f"Added ctgov table: {table_name}")
                     
-                    logger.info(f"Successfully loaded {len(module_metadata.tables)} tables from {module_name}")
-                else:
-                    # Fallback: look for individual model classes
-                    table_count = 0
-                    for name in dir(module):
-                        obj = getattr(module, name)
-                        if (hasattr(obj, '__table__') and 
-                            hasattr(obj.__table__, 'name') and 
-                            obj.__table__.name not in metadata.tables):
-                            try:
-                                # Copy the table to our metadata
-                                obj.__table__.tometadata(metadata)
-                                table_count += 1
-                                logger.debug(f"Added table {obj.__table__.name} from class {name}")
-                            except Exception as e:
-                                logger.warning(f"Could not add table {obj.__table__.name}: {e}")
-                    
-                    if table_count > 0:
-                        logger.info(f"Loaded {table_count} tables from individual classes in {module_name}")
-                    else:
-                        logger.warning(f"No SQLAlchemy models found in {module_name}")
-                        
-            except ImportError as e:
-                logger.error(f"Failed to import module {module_name}: {e}")
-                # Don't raise here, continue with other modules
-                continue
+                    logger.info(f"Loaded {len(ctgov_metadata.tables)} tables from ctgov_clone Base")
             except Exception as e:
-                logger.error(f"Error processing module {module_name}: {e}")
-                continue
+                logger.warning(f"Could not load ctgov_clone models: {e}")
+                
+        except Exception as e:
+            logger.error(f"Error loading models: {e}")
+            logger.error(traceback.format_exc())
+            raise
         
         if not metadata.tables:
-            raise ValueError("No SQLAlchemy tables found in any of the specified modules")
+            raise ValueError("No SQLAlchemy tables found in models")
         
-        logger.info(f"Total tables loaded: {len(metadata.tables)}")
+        logger.info(f"Total tables discovered: {len(metadata.tables)}")
+        print(f"Successfully discovered {len(metadata.tables)} model tables")
         for table_name in sorted(metadata.tables.keys()):
             logger.debug(f"  - {table_name}")
         
@@ -218,22 +250,12 @@ class DatabaseSyncChecker:
             return SyncStatus.UNKNOWN, [SyncIssue(SyncIssueType.UNKNOWN, "setup", "Failed to setup connections")]
         
         try:
-            # Set search path to include kitsa schema
-            with self.engine.connect() as connection:
-                connection.execute(text("SET search_path TO kitsa, public"))
-                
-            self.inspector = inspect(self.engine)
+            # Step 3: Compare database tables with models table-by-table
+            print("\nStep 3: Comparing database tables with SQLAlchemy models...")
+            self._compare_db_vs_models()
             
-            # Preload schema information to avoid repeated calls
-            print("Preloading schema information...")
-            self._preload_schema_info()
-            
-            # Check database schema against SQLAlchemy models
-            print("Checking models vs database...")
-            self._check_models_vs_db()
-            
-            # Check Alembic migration history
-            print("Checking Alembic status...")
+            # Step 4: Check Alembic migration history
+            print("\nStep 4: Checking Alembic migration status...")
             self._check_alembic_status()
             
             # Determine overall status
@@ -259,177 +281,139 @@ class DatabaseSyncChecker:
             # Clean up resources using the standard method
             close_ssh_tunnel()
 
-    def _preload_schema_info(self):
-        """Preload schema information to avoid repeated calls to the database"""
-        self.schema_info = {}
+    def _compare_db_vs_models(self):
+        """Compare database tables with SQLAlchemy models - database first approach"""
+        # Get all database table names
+        db_table_names = set(self.db_tables_info.keys())
         
-        # Track all schemas we need to check
-        schemas_to_check = set()
-        
-        # Get model tables and their schemas
-        self.model_tables = set()
-        self.model_tables_by_schema = {}
-        
-        for table_key in self.metadata.tables.keys():
-            # The table key in metadata will include schema if defined
+        # Get all model table names (normalize to schema.table format)
+        model_table_names = set()
+        for table_key in self.model_metadata.tables.keys():
             if '.' in table_key:
-                schema, table_name = table_key.split('.', 1)
-                schemas_to_check.add(schema)
-                self.model_tables.add(table_key)
-                if schema not in self.model_tables_by_schema:
-                    self.model_tables_by_schema[schema] = set()
-                self.model_tables_by_schema[schema].add(table_name)
+                model_table_names.add(table_key)
             else:
-                # Table has no explicit schema, assume it belongs to 'public'
-                schema = 'public'
-                table_name = table_key
-                schemas_to_check.add(schema)
-                full_table_key = f"{schema}.{table_name}"
-                self.model_tables.add(full_table_key)
-                if schema not in self.model_tables_by_schema:
-                    self.model_tables_by_schema[schema] = set()
-                self.model_tables_by_schema[schema].add(table_name)
+                # Add schema prefix if not present
+                model_table_names.add(f"{self.db_schema}.{table_key}")
+        
+        print(f"\nDatabase has {len(db_table_names)} tables")
+        print(f"Models define {len(model_table_names)} tables")
+        
+        # Tables in database but not in models
+        extra_db_tables = db_table_names - model_table_names
+        if extra_db_tables:
+            print(f"\nTables in DATABASE but NOT in MODELS: {len(extra_db_tables)}")
+            for table_name in sorted(extra_db_tables):
+                issue = SyncIssue(
+                    SyncIssueType.EXTRA_TABLE,
+                    table_name,
+                    f"Table exists in database but has no corresponding SQLAlchemy model",
+                    severity="medium"
+                )
+                self.issues.append(issue)
+        
+        # Tables in models but not in database
+        missing_db_tables = model_table_names - db_table_names
+        if missing_db_tables:
+            print(f"\nTables in MODELS but NOT in DATABASE: {len(missing_db_tables)}")
+            for table_name in sorted(missing_db_tables):
+                issue = SyncIssue(
+                    SyncIssueType.MISSING_TABLE,
+                    table_name,
+                    f"SQLAlchemy model exists but table is missing from database",
+                    severity="high"
+                )
+                self.issues.append(issue)
+        
+        # Tables that exist in both - compare them in detail
+        common_tables = db_table_names & model_table_names
+        print(f"\nComparing {len(common_tables)} common tables...")
+        
+        for table_name in sorted(common_tables):
+            self._compare_table_details(table_name)
     
-        # Get database tables and cache their information
-        self.db_tables = set()
+    def _compare_table_details(self, full_table_name: str):
+        """Compare a single table's details between database and model"""
+        # Get database table info
+        db_info = self.db_tables_info[full_table_name]
+        table_name_only = db_info['name']
         
-        for schema in schemas_to_check:
-            try:
-                # Cache table list
-                schema_tables = self.inspector.get_table_names(schema=schema)
-                
-                # Cache schema information
-                self.schema_info[schema] = {
-                    'tables': schema_tables,
-                    'table_details': {}
-                }
-                
-                for table in schema_tables:
-                    full_table_name = f"{schema}.{table}"
-                    self.db_tables.add(full_table_name)
-                    
-                    try:
-                        # Cache detailed table information
-                        self.schema_info[schema]['table_details'][table] = {
-                            'columns': self.inspector.get_columns(table, schema=schema),
-                            'indexes': self.inspector.get_indexes(table, schema=schema),
-                            'foreign_keys': self.inspector.get_foreign_keys(table, schema=schema),
-                            'pk_constraint': self.inspector.get_pk_constraint(table, schema=schema),
-                            'unique_constraints': self.inspector.get_unique_constraints(table, schema=schema)
-                        }
-                    except Exception as e:
-                        logger.warning(f"Could not load details for table {schema}.{table}: {e}")
-                        
-            except Exception as e:
-                logger.warning(f"Could not access schema {schema}: {e}")
-                continue
-    
-        # Skip alembic_version table
-        if 'public.alembic_version' in self.db_tables:
-            self.db_tables.remove('public.alembic_version')
-            
-        print(f"Preloaded information for {len(schemas_to_check)} schemas, {len(self.db_tables)} database tables")
-
-    def _check_models_vs_db(self):
-        """Compare SQLAlchemy models with the actual database schema"""
-        # Check for missing tables
-        for table_name in self.model_tables - self.db_tables:
-            issue = SyncIssue(
-                SyncIssueType.MISSING_TABLE, 
-                table_name, 
-                f"Table '{table_name}' exists in SQLAlchemy models but not in the database"
-            )
-            if self.fix_suggestions:
-                issue.suggest_fix(f"Run 'alembic revision --autogenerate' to create migration for table {table_name}")
-            self.issues.append(issue)
+        # Get model table info (try both with and without schema prefix)
+        model_table = None
+        if full_table_name in self.model_metadata.tables:
+            model_table = self.model_metadata.tables[full_table_name]
+        elif table_name_only in self.model_metadata.tables:
+            model_table = self.model_metadata.tables[table_name_only]
         
-        # Check for extra tables
-        for table_name in self.db_tables - self.model_tables:
-            issue = SyncIssue(
-                SyncIssueType.EXTRA_TABLE, 
-                table_name, 
-                f"Table '{table_name}' exists in the database but not in SQLAlchemy models",
-                severity="medium"
-            )
-            if self.fix_suggestions:
-                issue.suggest_fix(f"Either create a SQLAlchemy model for {table_name} or remove the table from database")
-            self.issues.append(issue)
-        
-        # Check columns for tables that exist in both
-        for table_name in self.model_tables.intersection(self.db_tables):
-            self._check_table_columns(table_name)
-            
-            if self.detailed:
-                self._check_table_indexes(table_name)
-                self._check_table_constraints(table_name)
-
-    def _check_table_columns(self, table_name: str):
-        """Compare columns between SQLAlchemy model and database table"""
-        # Parse schema and table
-        if '.' in table_name:
-            schema, actual_table_name = table_name.split('.', 1)
-        else:
-            schema, actual_table_name = 'public', table_name
-        
-        # Check if we have cached info for this table
-        if (schema not in self.schema_info or 
-            actual_table_name not in self.schema_info[schema]['table_details']):
-            logger.warning(f"No cached information for table {table_name}")
+        if model_table is None:
+            logger.warning(f"Could not find model table for {full_table_name}")
             return
         
-        # Get database columns from cached info
-        db_columns = {col['name']: col for col in self.schema_info[schema]['table_details'][actual_table_name]['columns']}
+        # Compare columns
+        self._compare_columns(full_table_name, db_info, model_table)
+        
+        # Compare constraints if detailed mode
+        if self.detailed:
+            # Skip index checking - indexes are not defined in SQLAlchemy models
+            # self._compare_indexes(full_table_name, db_info, model_table)
+            self._compare_constraints(full_table_name, db_info, model_table)
+    
+    def _compare_columns(self, full_table_name: str, db_info: Dict, model_table: Table):
+        """Compare columns between database and model for a specific table"""
+        # Get database columns
+        db_columns = {col['name']: col for col in db_info['columns']}
         
         # Get model columns
-        model_table = self.metadata.tables[table_name]
         model_columns = {col.name: col for col in model_table.columns}
         
-        # Check for missing or extra columns
-        for col_name in model_columns.keys() - db_columns.keys():
+        # Columns in database but not in model
+        extra_columns = set(db_columns.keys()) - set(model_columns.keys())
+        for col_name in extra_columns:
+            db_col = db_columns[col_name]
             issue = SyncIssue(
-                SyncIssueType.MISSING_COLUMN, 
-                f"{table_name}.{col_name}", 
-                f"Column '{col_name}' exists in model but not in database table"
-            )
-            if self.fix_suggestions:
-                issue.suggest_fix(f"Run 'alembic revision --autogenerate' to create migration for column {col_name}")
-            self.issues.append(issue)
-        
-        for col_name in db_columns.keys() - model_columns.keys():
-            issue = SyncIssue(
-                SyncIssueType.EXTRA_COLUMN, 
-                f"{table_name}.{col_name}", 
-                f"Column '{col_name}' exists in database table but not in model",
+                SyncIssueType.EXTRA_COLUMN,
+                f"{full_table_name}.{col_name}",
+                f"Column exists in database but not in model (type: {db_col['type']})",
                 severity="medium"
             )
-            if self.fix_suggestions:
-                issue.suggest_fix(f"Either add column {col_name} to model or create migration to remove it")
             self.issues.append(issue)
         
-        # Check column properties for columns that exist in both
-        for col_name in model_columns.keys() & db_columns.keys():
+        # Columns in model but not in database
+        missing_columns = set(model_columns.keys()) - set(db_columns.keys())
+        for col_name in missing_columns:
             model_col = model_columns[col_name]
-            db_col = db_columns[col_name]
-            
-            # Check nullability
-            if model_col.nullable != db_col['nullable']:
-                issue = SyncIssue(
-                    SyncIssueType.NULLABLE_MISMATCH,
-                    f"{table_name}.{col_name}",
-                    f"Column '{col_name}' nullable mismatch: model={model_col.nullable}, db={db_col['nullable']}"
-                )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Update model or create migration to fix nullable constraint for {col_name}")
-                self.issues.append(issue)
-            
-            # Check data type (this is complex and may need refinement)
-            self._check_column_type(table_name, col_name, model_col, db_col)
-            
-            # Check default value if detailed mode
-            if self.detailed and model_col.server_default is not None:
-                self._check_default_value(table_name, col_name, model_col, db_col)
+            issue = SyncIssue(
+                SyncIssueType.MISSING_COLUMN,
+                f"{full_table_name}.{col_name}",
+                f"Column exists in model but not in database (type: {model_col.type})",
+                severity="high"
+            )
+            self.issues.append(issue)
+        
+        # Compare columns that exist in both
+        common_columns = set(db_columns.keys()) & set(model_columns.keys())
+        for col_name in common_columns:
+            self._compare_column_properties(full_table_name, col_name, db_columns[col_name], model_columns[col_name])
+    
+    def _compare_column_properties(self, table_name: str, col_name: str, db_col: Dict, model_col: Column):
+        """Compare properties of a single column between database and model"""
+        # Check nullability
+        if model_col.nullable != db_col['nullable']:
+            issue = SyncIssue(
+                SyncIssueType.NULLABLE_MISMATCH,
+                f"{table_name}.{col_name}",
+                f"Column '{col_name}' nullable mismatch - Database: {db_col['nullable']}, Model: {model_col.nullable}",
+                severity="high"
+            )
+            self.issues.append(issue)
+        
+        # Check data type
+        self._compare_column_type(table_name, col_name, model_col, db_col)
+        
+        # Check default value if detailed mode
+        if self.detailed and (model_col.server_default is not None or db_col.get('default') is not None):
+            self._check_default_value(table_name, col_name, model_col, db_col)
 
-    def _check_column_type(self, table_name: str, col_name: str, model_col: Column, db_col: Dict):
+    def _compare_column_type(self, table_name: str, col_name: str, model_col: Column, db_col: Dict):
         """Check if column types match between model and database"""
         # This is a simplified check and might need adjustments for specific types
         model_type = model_col.type
@@ -483,10 +467,8 @@ class DatabaseSyncChecker:
                         issue = SyncIssue(
                             SyncIssueType.TYPE_MISMATCH,
                             f"{table_name}.{col_name}",
-                            f"Column '{col_name}' string length mismatch: model={model_type.length}, db={db_length}"
+                            f"Column '{col_name}' string length mismatch - Model: {model_type.length}, Database: {db_length}"
                         )
-                        if self.fix_suggestions:
-                            issue.suggest_fix(f"Update model or create migration to fix length for {col_name}")
                         self.issues.append(issue)
                         return
                     
@@ -514,10 +496,8 @@ class DatabaseSyncChecker:
                 issue = SyncIssue(
                     SyncIssueType.TYPE_MISMATCH,
                     f"{table_name}.{col_name}",
-                    f"Column '{col_name}' type mismatch: model={model_type_str}, db={db_type_str}"
+                    f"Column '{col_name}' type mismatch - Model: {model_type_str}, Database: {db_type_str}"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Update model type or create migration to fix type for {col_name}")
                 self.issues.append(issue)
 
     def _check_default_value(self, table_name: str, col_name: str, model_col: Column, db_col: Dict):
@@ -543,32 +523,17 @@ class DatabaseSyncChecker:
                 issue = SyncIssue(
                     SyncIssueType.DEFAULT_MISMATCH,
                     f"{table_name}.{col_name}",
-                    f"Column '{col_name}' default value mismatch: model={model_default}, db={db_default}",
+                    f"Column '{col_name}' default value mismatch - Model: {model_default}, Database: {db_default}",
                     severity="medium"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Update model default or create migration for {col_name}")
                 self.issues.append(issue)
 
-    def _check_table_indexes(self, table_name: str):
-        """Compare indexes between SQLAlchemy model and database table"""
-        # Parse schema and table
-        if '.' in table_name:
-            schema, actual_table_name = table_name.split('.', 1)
-        else:
-            schema, actual_table_name = 'public', table_name
-        
-        # Check if we have cached info for this table
-        if (schema not in self.schema_info or 
-            actual_table_name not in self.schema_info[schema]['table_details']):
-            return
-        
-        # Get database indexes and constraints from cached data
-        db_details = self.schema_info[schema]['table_details'][actual_table_name]
-        db_indexes = db_details['indexes']
-        db_unique_constraints = db_details['unique_constraints']
-        pk_constraint = db_details['pk_constraint']
-        db_foreign_keys = db_details['foreign_keys']
+    def _compare_indexes(self, full_table_name: str, db_info: Dict, model_table: Table):
+        """Compare indexes between database and model for a specific table"""
+        db_indexes = db_info['indexes']
+        db_unique_constraints = db_info['unique_constraints']
+        pk_constraint = db_info['pk_constraint']
+        db_foreign_keys = db_info['foreign_keys']
         
         # Build comprehensive sets of constraint-related index names
         constraint_related_indexes = set()
@@ -582,13 +547,12 @@ class DatabaseSyncChecker:
             if uc.get('name'):
                 constraint_related_indexes.add(uc['name'])
         
-        # 3. Foreign key constraint indexes (these are often auto-created)
+        # 3. Foreign key constraint indexes
         for fk in db_foreign_keys:
             if fk.get('name'):
                 constraint_related_indexes.add(fk['name'])
         
         # 4. Find indexes that support constraints by matching column sets
-        model_table = self.metadata.tables[table_name]
         model_constraints_column_sets = []
         
         # Get model unique constraints
@@ -609,114 +573,137 @@ class DatabaseSyncChecker:
         for db_idx in db_indexes:
             if db_idx.get('column_names'):
                 db_idx_columns = set(db_idx['column_names'])
-                # If this index's columns match any model constraint, it's constraint-related
                 if any(db_idx_columns == model_cols for model_cols in model_constraints_column_sets):
                     constraint_related_indexes.add(db_idx['name'])
         
-        # Get explicitly defined model indexes (not constraint-generated)
+        # Get explicitly defined model indexes
         model_indexes = list(model_table.indexes)
         model_indexes_by_name = {idx.name: idx for idx in model_indexes if idx.name}
         db_indexes_by_name = {idx['name']: idx for idx in db_indexes}
         
-        # Check for missing indexes (model indexes not in database)
+        # Check for missing indexes
         for idx_name, model_idx in model_indexes_by_name.items():
             if idx_name not in db_indexes_by_name:
                 issue = SyncIssue(
                     SyncIssueType.INDEX_MISMATCH,
-                    f"{table_name}.{idx_name}",
-                    f"Index '{idx_name}' exists in model but not in database"
+                    f"{full_table_name}.{idx_name}",
+                    f"Index exists in model but not in database"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Create migration to add index {idx_name}")
                 self.issues.append(issue)
         
-        # Check for extra indexes (database indexes not in model and not constraint-related)
+        # Check for extra standalone indexes
         for idx_name, db_idx in db_indexes_by_name.items():
             if (idx_name not in model_indexes_by_name and 
                 idx_name not in constraint_related_indexes):
-                
-                # This is a true standalone index that doesn't correspond to any model constraint or explicit index
                 issue = SyncIssue(
                     SyncIssueType.INDEX_MISMATCH,
-                    f"{table_name}.{idx_name}",
-                    f"Index '{idx_name}' exists in database but not in model (standalone index)",
+                    f"{full_table_name}.{idx_name}",
+                    f"Standalone index exists in database but not in model",
                     severity="medium"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Either add index to model or remove from database if not needed")
                 self.issues.append(issue)
-
-    def _check_table_constraints(self, table_name: str):
-        """Compare constraints between SQLAlchemy model and database table"""
-        # Check unique constraints
-        self._check_unique_constraints(table_name)
+    
+    def _compare_constraints(self, full_table_name: str, db_info: Dict, model_table: Table):
+        """Compare constraints between database and model for a specific table"""
+        # Compare unique constraints
+        self._compare_unique_constraints(full_table_name, db_info, model_table)
         
-        # Check foreign keys
-        self._check_foreign_keys(table_name)
-
-    def _check_unique_constraints(self, table_name: str):
-        """Compare unique constraints between SQLAlchemy model and database table"""
-        # Parse schema and table
-        if '.' in table_name:
-            schema, actual_table_name = table_name.split('.', 1)
-        else:
-            schema, actual_table_name = 'public', table_name
-        
-        # Check if we have cached info for this table
-        if (schema not in self.schema_info or 
-            actual_table_name not in self.schema_info[schema]['table_details']):
-            return
-        
-        # Get database unique constraints with schema from cached data
-        db_details = self.schema_info[schema]['table_details'][actual_table_name]
-        db_unique = db_details['unique_constraints']
-        db_unique_by_name = {uc['name']: uc for uc in db_unique if uc['name']}
-        
-        # Get unique indexes which may also represent unique constraints
-        db_indexes = db_details['indexes']
-        db_unique_indexes = [idx for idx in db_indexes if idx.get('unique', False)]
-        
-        # Get primary key which can also be a unique constraint
-        pk_constraint = db_details['pk_constraint']
+        # Compare foreign keys
+        self._compare_foreign_keys(full_table_name, db_info, model_table)
+    
+    def _compare_unique_constraints(self, full_table_name: str, db_info: Dict, model_table: Table):
+        """Compare unique constraints between database and model"""
+        db_unique = db_info['unique_constraints']
+        db_unique_indexes = [idx for idx in db_info['indexes'] if idx.get('unique', False)]
+        pk_constraint = db_info['pk_constraint']
         
         # Get model unique constraints
-        model_table = self.metadata.tables[table_name]
         model_unique = [c for c in model_table.constraints if isinstance(c, sa.UniqueConstraint)]
         model_unique_by_name = {uc.name: uc for uc in model_unique if uc.name}
         
-        # Track the columns covered by unique constraints or indexes in the database
-        # This avoids needing to check each model constraint against every DB constraint
+        # Track column sets covered by unique constraints/indexes in database
         unique_covered_columns_sets = []
         
-        # Add unique constraints columns
         for uc in db_unique:
             if uc.get('column_names'):
                 unique_covered_columns_sets.append(set(uc['column_names']))
         
-        # Add unique indexes columns
         for idx in db_unique_indexes:
             if idx.get('column_names'):
                 unique_covered_columns_sets.append(set(idx['column_names']))
         
-        # Add primary key columns
         if pk_constraint and pk_constraint.get('constrained_columns'):
             unique_covered_columns_sets.append(set(pk_constraint['constrained_columns']))
         
-        # Check each model constraint once
+        # Check model constraints
         for uc_name, model_uc in model_unique_by_name.items():
             model_columns = set(col.name for col in model_uc.columns)
-            
-            # Check if this constraint is covered by any database constraint/index
             constraint_found = any(model_columns == db_columns for db_columns in unique_covered_columns_sets)
             
             if not constraint_found:
                 issue = SyncIssue(
                     SyncIssueType.CONSTRAINT_MISMATCH,
-                    f"{table_name}.{uc_name}",
-                    f"Unique constraint '{uc_name}' exists in model but not in database"
+                    f"{full_table_name}.{uc_name}",
+                    f"Unique constraint exists in model but not in database"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix(f"Create migration to add unique constraint {uc_name}")
+                self.issues.append(issue)
+    
+    def _compare_foreign_keys(self, full_table_name: str, db_info: Dict, model_table: Table):
+        """Compare foreign keys between database and model"""
+        db_fks = db_info['foreign_keys']
+        model_fks = [c for c in model_table.constraints if isinstance(c, sa.ForeignKeyConstraint)]
+        
+        matched_model_fks = set()
+        matched_db_fks = set()
+        
+        # Match model FKs to database FKs
+        for model_fk in model_fks:
+            try:
+                model_columns = [col.name for col in model_fk.columns]
+                # Safely get referenced table - may fail if table doesn't exist in metadata
+                try:
+                    model_ref_table = list(model_fk.elements)[0].column.table.name
+                    model_ref_columns = [elem.column.name for elem in model_fk.elements]
+                except Exception as e:
+                    # FK references a table not in our metadata (e.g., ctgov.studies)
+                    logger.warning(f"Could not resolve FK {model_fk.name} in {full_table_name}: {e}")
+                    continue
+                
+                for i, db_fk in enumerate(db_fks):
+                    if (set(model_columns) == set(db_fk['constrained_columns']) and
+                        model_ref_table == db_fk['referred_table'] and
+                        set(model_ref_columns) == set(db_fk['referred_columns'])):
+                        matched_model_fks.add(id(model_fk))
+                        matched_db_fks.add(i)
+                        break
+            except Exception as e:
+                logger.warning(f"Error processing model FK in {full_table_name}: {e}")
+                continue
+        
+        # Report unmatched model FKs
+        for model_fk in model_fks:
+            if id(model_fk) not in matched_model_fks:
+                model_columns = [col.name for col in model_fk.columns]
+                model_ref_table = list(model_fk.elements)[0].column.table.name
+                model_ref_columns = [elem.column.name for elem in model_fk.elements]
+                
+                issue = SyncIssue(
+                    SyncIssueType.FOREIGN_KEY_MISMATCH,
+                    f"{full_table_name}.{model_fk.name or 'unnamed_fk'}",
+                    f"Foreign key exists in model but not in database - Columns: {model_columns} -> {model_ref_table}({model_ref_columns})",
+                    severity="high"
+                )
+                self.issues.append(issue)
+        
+        # Report unmatched database FKs
+        for i, db_fk in enumerate(db_fks):
+            if i not in matched_db_fks:
+                issue = SyncIssue(
+                    SyncIssueType.FOREIGN_KEY_MISMATCH,
+                    f"{full_table_name}.{db_fk['name']}",
+                    f"Foreign key exists in database but not in model - Columns: {db_fk['constrained_columns']} -> {db_fk['referred_table']}({db_fk['referred_columns']})",
+                    severity="medium"
+                )
                 self.issues.append(issue)
 
     def _check_alembic_status(self):
@@ -739,8 +726,6 @@ class DatabaseSyncChecker:
                     "alembic",
                     f"Database revision '{current_rev}' does not match head revision '{head_rev}'"
                 )
-                if self.fix_suggestions:
-                    issue.suggest_fix("Run 'alembic upgrade head' to apply pending migrations")
                 self.issues.append(issue)
                 
         except Exception as e:
@@ -751,100 +736,25 @@ class DatabaseSyncChecker:
             )
             self.issues.append(issue)
 
-    def _check_foreign_keys(self, table_name: str):
-        """Compare foreign keys between SQLAlchemy model and database table"""
-        # Parse schema and table
-        if '.' in table_name:
-            schema, actual_table_name = table_name.split('.', 1)
-        else:
-            schema, actual_table_name = 'public', table_name
-        
-        # Check if we have cached info for this table
-        if (schema not in self.schema_info or 
-            actual_table_name not in self.schema_info[schema]['table_details']):
-            return
-        
-        # Get database foreign keys from cached data
-        db_fks = self.schema_info[schema]['table_details'][actual_table_name]['foreign_keys']
-        
-        # Get model foreign keys
-        model_table = self.metadata.tables[table_name]
-        model_fks = [c for c in model_table.constraints if isinstance(c, sa.ForeignKeyConstraint)]
-        
-        # Track model FKs that match something in the database
-        matched_model_fks = set()
-        
-        # Track DB FKs that match something in the model
-        matched_db_fks = set()
-        
-        # First pass: check model FKs against database
-        for model_fk in model_fks:
-            model_columns = [col.name for col in model_fk.columns]
-            model_ref_table = list(model_fk.elements)[0].column.table.name
-            model_ref_columns = [elem.column.name for elem in model_fk.elements]
-            
-            # Look for matching FK in database
-            for i, db_fk in enumerate(db_fks):
-                if (set(model_columns) == set(db_fk['constrained_columns']) and
-                    model_ref_table == db_fk['referred_table'] and
-                    set(model_ref_columns) == set(db_fk['referred_columns'])):
-                    matched_model_fks.add(id(model_fk))
-                    matched_db_fks.add(i)
-                    break
-                    
-        # Report model FKs not found in database
-        for model_fk in model_fks:
-            if id(model_fk) not in matched_model_fks:
-                issue = SyncIssue(
-                    SyncIssueType.FOREIGN_KEY_MISMATCH,
-                    f"{table_name}.{model_fk.name or 'unnamed_fk'}",
-                    f"Foreign key exists in model but not in database"
-                )
-                if self.fix_suggestions:
-                    issue.suggest_fix("Create migration to add foreign key constraint")
-                self.issues.append(issue)
-
-        
-        # Report database FKs not found in model
-        for i, db_fk in enumerate(db_fks):
-            if i not in matched_db_fks:
-                issue = SyncIssue(
-                    SyncIssueType.FOREIGN_KEY_MISMATCH,
-                    f"{table_name}.{db_fk['name']}",
-                    f"Foreign key exists in database but not in model",
-                    severity="medium"
-                )
-                if self.fix_suggestions:
-                    issue.suggest_fix("Either add foreign key to model or remove from database")
-                self.issues.append(issue)
-
 
 def main(event):
-    stage = event.get("stage")                            # Stage (dev, stg, prd)
-    models = event.get("models")                           # SQLAlchemy models module path (e.g. 'myapp.models' or list of modules)
-    alembic_ini = event.get("alembic-ini", "alembic.ini")       # Path to the Alembic .ini file
-    detailed = event.get("detailed", True)                   # Include detailed checks for indexes, constraints, and default values
-    fix_suggestions = event.get("fix_suggestions", False)            # Include suggestions for fixing issues
-    format = event.get("format", "text")                   # Output format (text or json) 
-
-    # Convert models to list if it's a comma-separated string
-    if isinstance(models, str) and ',' in models:
-        models = [model.strip() for model in models.split(',')]
+    stage = event.get("stage", "dev")                      # Stage (dev, stg, prd)
+    alembic_ini = event.get("alembic-ini", "alembic.ini")  # Path to the Alembic .ini file
+    detailed = event.get("detailed", True)                  # Include detailed checks for indexes, constraints, and default values
+    format_output = event.get("format", "text")             # Output format (text or json)
     
-    # Create the checker
+    # Create the checker (no models parameter needed - auto-discovery, scans all schemas)
     checker = DatabaseSyncChecker(
         stage=stage,
-        models_modules=models,
         alembic_ini_path=alembic_ini,
-        detailed=detailed,
-        fix_suggestions=fix_suggestions
+        detailed=detailed
     )
     
     # Run the check
     status, issues = checker.check_sync()
     
     # Output results
-    if format == "json":
+    if format_output == "json":
         # JSON output
         result = {
             "status": status.value,
@@ -854,8 +764,7 @@ def main(event):
                     "type": issue.issue_type.value,
                     "location": issue.location,
                     "description": issue.description,
-                    "severity": issue.severity,
-                    "suggested_fix": issue.suggested_fix
+                    "severity": issue.severity
                 } for issue in issues
             ]
         }
@@ -903,8 +812,6 @@ def main(event):
                 print("="*60)
                 for issue in general_issues:
                     print(f"[{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
-                    if issue.suggested_fix:
-                        print(f"  → Suggested fix: {issue.suggested_fix}")
             
             # Print table-specific issues grouped by table
             if table_issues:
@@ -930,8 +837,6 @@ def main(event):
                         if len(type_issues) == 1:
                             issue = type_issues[0]
                             print(f"  [{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
-                            if issue.suggested_fix:
-                                print(f"    → Suggested fix: {issue.suggested_fix}")
                         else:
                             print(f"  [{type_issues[0].severity.upper()}] {issue_type} ({len(type_issues)} issues):")
                             for issue in type_issues:
@@ -944,8 +849,6 @@ def main(event):
                                 else:
                                     # If no component can be extracted, show the full description
                                     print(f"    - {issue.description}")
-                                if issue.suggested_fix:
-                                    print(f"      → Suggested fix: {issue.suggested_fix}")
             
             # Summary by issue type
             print("\n" + "="*60)
@@ -966,17 +869,13 @@ def main(event):
 
 if __name__ == "__main__":
     import os
-    os.environ['STAGE'] = 'prd'
+    os.environ['STAGE'] = 'dev'
+    
+    # Simple event - no models parameter needed, scans all schemas!
     event = {
-        'models': ['common.sqlalchemy_models.manage',
-                   'common.sqlalchemy_models.mlops',
-                   'common.sqlalchemy_models.modules',
-                   'common.sqlalchemy_models.operations',
-                   'common.sqlalchemy_models.protocol',
-                   'common.sqlalchemy_models.sites',
-                   'common.sqlalchemy_models.user',
-                   'common.sqlalchemy_models',                   
-                   ]
-    }    
+        'stage': 'dev',
+        'detailed': True,
+        'format': 'text'
+    }
         
     main(event)
