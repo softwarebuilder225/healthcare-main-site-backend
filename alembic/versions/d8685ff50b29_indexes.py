@@ -374,10 +374,16 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_site_data_ctgov_trials_trial_id', 'site_data_ctgov_trials', ['trial_id'], 'sites')
     create_index_if_not_exists('idx_site_data_ctgov_trials_recruitment_status', 'site_data_ctgov_trials', ['recruitment_status'], 'sites')
     create_index_if_not_exists('idx_site_data_ctgov_trials_is_visible', 'site_data_ctgov_trials', ['is_visible'], 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_from_user', 'site_data_ctgov_trials', ['from_user'], 'sites')
     # Composite index for common query patterns: find trials by site and status
     create_index_if_not_exists('idx_site_data_ctgov_trials_site_status', 'site_data_ctgov_trials', ['site_id', 'recruitment_status'], 'sites')
     # Composite index for trial-centric queries: find sites by trial and status
-    create_index_if_not_exists('idx_site_data_ctgov_trials_trial_status', 'site_data_ctgov_trials', ['trial_id', 'recruitment_status'], 'sites')
+    create_index_if_not_exists('idx_site_data_ctgov_trials_trial_status', 'site_data_ctgov_trials', ['trial_id', 'recruitment_status'], 'sites')    
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_data_ctgov_trials_user_visible_count 
+        ON sites.site_data_ctgov_trials(site_id, from_user, is_visible)
+        WHERE from_user = true AND is_visible = true
+    """)
     
     # Site Data Google Maps indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'site_data_google_maps', 'sites')
@@ -989,6 +995,9 @@ def upgrade() -> None:
 
     # Posts table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'posts', 'social')
+    
+    # CRITICAL: Unique index for post_uq_id (public sharing URLs)
+    create_index_if_not_exists('idx_social_posts_post_uq_id', 'posts', ['post_uq_id'], 'social')
     
     # CRITICAL: Main foreign key indexes for joins
     create_index_if_not_exists('idx_social_posts_user_id', 'posts', ['user_id'], 'social')

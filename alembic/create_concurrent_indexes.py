@@ -26,6 +26,7 @@ def create_concurrent_indexes():
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_conditions_covering_idx ON ctgov.conditions (nct_id, downcase_name) INCLUDE (id);",
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_browse_conditions_covering_idx ON ctgov.browse_conditions (nct_id, downcase_mesh_term) INCLUDE (id);",
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ctgov_sponsors_covering_idx ON ctgov.sponsors (nct_id, name) INCLUDE (id);",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_site_data_ctgov_trials_user_visible_count ON sites.site_data_ctgov_trials(site_id, from_user, is_visible) WHERE from_user = true AND is_visible = true;",
         
         # Token blacklist performance optimization indexes (fixed - removed NOW() predicate)
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_blacklisted_tokens_jti_expires ON users.blacklisted_tokens (jti, expires_at);",

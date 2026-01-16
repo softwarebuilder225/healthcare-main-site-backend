@@ -70,7 +70,7 @@ async def get_site_trials_data(db: DBSession, site_id: int, max_trials: int = 10
     """
     try:
         # Query to get trials associated with the site
-        trials_query = select(
+        auto_mapped_query = select(
             Studies.nct_id,
             Studies.official_title,
             Studies.brief_title,
@@ -87,18 +87,13 @@ async def get_site_trials_data(db: DBSession, site_id: int, max_trials: int = 10
             func.array_agg(func.distinct(Interventions.intervention_type)).label('intervention_types'),
             func.array_agg(func.distinct(Sponsors.name)).label('sponsors')
         ).select_from(
-            Studies
-        ).outerjoin(
-            Facilities, Studies.nct_id == Facilities.nct_id
-        ).outerjoin(
-            KitsaCtGovSiteMapping, 
-            Facilities.id == KitsaCtGovSiteMapping.ctgov_facility_id
-        ).outerjoin(
-            SiteDataCtGovTrials,
-            and_(
-                Studies.nct_id == SiteDataCtGovTrials.trial_id,
-                SiteDataCtGovTrials.site_id == site_id
-            )
+            KitsaCtGovSiteMapping  # ✅ Start from site-specific mapping
+        ).join(
+            Facilities,
+            KitsaCtGovSiteMapping.ctgov_facility_id == Facilities.id
+        ).join(
+            Studies,
+            Facilities.nct_id == Studies.nct_id
         ).outerjoin(
             BriefSummaries, Studies.nct_id == BriefSummaries.nct_id
         ).outerjoin(
@@ -110,9 +105,59 @@ async def get_site_trials_data(db: DBSession, site_id: int, max_trials: int = 10
         ).outerjoin(
             Sponsors, Studies.nct_id == Sponsors.nct_id
         ).where(
-            or_(
-                KitsaCtGovSiteMapping.site_id == site_id,
-                SiteDataCtGovTrials.site_id == site_id
+            KitsaCtGovSiteMapping.site_id == site_id  # ✅ Efficient index usage
+        ).group_by(
+            Studies.nct_id,
+            Studies.official_title,
+            Studies.brief_title,
+            Studies.phase,
+            Studies.study_type,
+            Studies.overall_status,
+            BriefSummaries.description,
+            Eligibilities.criteria,
+            Eligibilities.gender,
+            Eligibilities.minimum_age,
+            Eligibilities.maximum_age
+        )
+        
+        # OPTIMIZATION 2: User-added trials - start from SiteDataCtGovTrials
+        # Only includes visible user-added trials (from_user=True, is_visible!=False)
+        user_added_query = select(
+            Studies.nct_id,
+            Studies.official_title,
+            Studies.brief_title,
+            Studies.phase,
+            Studies.study_type,
+            Studies.overall_status,
+            BriefSummaries.description.label('brief_summary'),
+            Eligibilities.criteria.label('eligibility_criteria'),
+            Eligibilities.gender,
+            Eligibilities.minimum_age,
+            Eligibilities.maximum_age,
+            func.array_agg(func.distinct(Conditions.name)).label('conditions'),
+            func.array_agg(func.distinct(Interventions.name)).label('interventions'),
+            func.array_agg(func.distinct(Interventions.intervention_type)).label('intervention_types'),
+            func.array_agg(func.distinct(Sponsors.name)).label('sponsors')
+        ).select_from(
+            SiteDataCtGovTrials  # ✅ Start from user-added trials table
+        ).join(
+            Studies,
+            SiteDataCtGovTrials.trial_id == Studies.nct_id
+        ).outerjoin(
+            BriefSummaries, Studies.nct_id == BriefSummaries.nct_id
+        ).outerjoin(
+            Eligibilities, Studies.nct_id == Eligibilities.nct_id
+        ).outerjoin(
+            Conditions, Studies.nct_id == Conditions.nct_id
+        ).outerjoin(
+            Interventions, Studies.nct_id == Interventions.nct_id
+        ).outerjoin(
+            Sponsors, Studies.nct_id == Sponsors.nct_id
+        ).where(
+            and_(
+                SiteDataCtGovTrials.site_id == site_id,  # ✅ Efficient index
+                SiteDataCtGovTrials.from_user == True,   # ✅ Efficient index
+                SiteDataCtGovTrials.is_visible != False  # Include visible trials only
             )
         ).group_by(
             Studies.nct_id,
@@ -126,7 +171,9 @@ async def get_site_trials_data(db: DBSession, site_id: int, max_trials: int = 10
             Eligibilities.gender,
             Eligibilities.minimum_age,
             Eligibilities.maximum_age
-        ).limit(max_trials)
+        )
+        
+        trials_query = auto_mapped_query.union(user_added_query).limit(max_trials)
         
         result = await db.execute(trials_query)
         trials_data = []

@@ -37,6 +37,7 @@ def upgrade() -> None:
     create_table_safely('posts',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('post_uq_id', sa.String(50), nullable=False),
         sa.Column('user_id', sa.BigInteger(), nullable=False),
         sa.Column('organization_id', sa.BigInteger(), nullable=True),
         sa.Column('parent_post_id', sa.BigInteger(), nullable=True),
