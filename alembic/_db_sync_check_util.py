@@ -3,7 +3,6 @@ import os
 import sys
 import argparse
 import importlib
-import json
 import logging
 import re
 import traceback
@@ -72,17 +71,12 @@ class DatabaseSyncChecker:
 
     def __init__(
         self, 
-        stage: str, 
-        alembic_ini_path: str, 
-        detailed: bool = False,
         project: str = 'kitsa',
         env_region: str = 'us-east-1'
     ):
-        self.stage = stage
         self.project = project
         self.env_region = env_region
-        self.alembic_ini_path = alembic_ini_path
-        self.detailed = detailed
+        self.alembic_ini_path = 'alembic.ini'
         self.issues = []
         
         # Initialize database engine and connection
@@ -124,53 +118,234 @@ class DatabaseSyncChecker:
             return False
 
     def _load_database_metadata(self):
-        """Load all table information from all schemas in the database"""
+        """Load all table information from all schemas in the database using bulk queries"""
         self.inspector = inspect(self.engine)
         
-        # Get all schemas in the database, excluding system schemas and public
-        all_schemas = self.inspector.get_schema_names()
-        schemas_to_scan = [s for s in all_schemas if s not in ['information_schema', 'pg_catalog', 'pg_toast', 'public']]
+        # Schemas to exclude from scanning
+        excluded_schemas = ['information_schema', 'pg_catalog', 'pg_toast', 'public']
+        excluded_schema_list = "'" + "','".join(excluded_schemas) + "'"
         
-        print(f"\nStep 1: Reading all tables from all schemas in database...")
-        logger.info(f"Found {len(schemas_to_scan)} schemas to scan: {schemas_to_scan}")
+        print(f"\nStep 1: Reading all metadata from database in bulk...")
         
-        total_tables = 0
-        for schema in sorted(schemas_to_scan):
-            try:
-                # Get all tables from this schema
-                db_tables = self.inspector.get_table_names(schema=schema)
-                
-                # Filter out alembic_version table
-                db_tables = [t for t in db_tables if t != 'alembic_version']
-                
-                if not db_tables:
-                    logger.info(f"Schema '{schema}': No tables found")
+        with self.engine.connect() as conn:
+            # Query 1: Get all tables (1 query)
+            print("  - Loading table list...")
+            query = text(f"""
+                SELECT table_schema, table_name 
+                FROM information_schema.tables 
+                WHERE table_type = 'BASE TABLE'
+                  AND table_schema NOT IN ({excluded_schema_list})
+                  AND table_name != 'alembic_version'
+                ORDER BY table_schema, table_name
+            """)
+            result = conn.execute(query)
+            all_tables = [(row[0], row[1]) for row in result]
+            
+            # Initialize data structures
+            tables_by_schema = {}
+            for schema, table_name in all_tables:
+                if schema not in tables_by_schema:
+                    tables_by_schema[schema] = []
+                tables_by_schema[schema].append(table_name)
+                full_table_name = f"{schema}.{table_name}"
+                self.db_tables_info[full_table_name] = {
+                    'name': table_name,
+                    'schema': schema,
+                    'columns': [],
+                    'indexes': [],
+                    'foreign_keys': [],
+                    'pk_constraint': {'name': None, 'constrained_columns': []},
+                    'unique_constraints': []
+                }
+            
+            logger.info(f"Found {len(tables_by_schema)} schemas with {len(all_tables)} total tables")
+            
+            # Query 2: Get ALL columns for ALL tables (1 query)
+            print("  - Loading all columns...")
+            columns_query = text(f"""
+                SELECT 
+                    c.table_schema,
+                    c.table_name,
+                    c.column_name,
+                    c.ordinal_position,
+                    c.is_nullable,
+                    c.data_type,
+                    c.column_default,
+                    c.character_maximum_length,
+                    c.numeric_precision,
+                    c.numeric_scale,
+                    c.udt_name,
+                    -- Get actual NOT NULL constraint from pg_catalog
+                    CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END as actual_nullable
+                FROM information_schema.columns c
+                LEFT JOIN pg_catalog.pg_attribute a ON 
+                    a.attname = c.column_name
+                    AND a.attrelid = (c.table_schema || '.' || c.table_name)::regclass
+                WHERE c.table_schema NOT IN ({excluded_schema_list})
+                  AND c.table_name != 'alembic_version'
+                ORDER BY c.table_schema, c.table_name, c.ordinal_position
+            """)
+            result = conn.execute(columns_query)
+            for row in result:
+                full_table_name = f"{row[0]}.{row[1]}"
+                if full_table_name in self.db_tables_info:
+                    # Build column info in SQLAlchemy inspector format
+                    # Use actual_nullable from pg_catalog (row[11]) instead of information_schema (row[4])
+                    col_info = {
+                        'name': row[2],
+                        'nullable': row[11] == 'YES',  # Use actual_nullable from pg_catalog
+                        'default': row[6],
+                        'type': self._parse_column_type(row[5], row[7], row[8], row[9], row[10])
+                    }
+                    self.db_tables_info[full_table_name]['columns'].append(col_info)
+            
+            # Query 3: Get ALL indexes for ALL tables (1 query)
+            print("  - Loading all indexes...")
+            indexes_query = text(f"""
+                SELECT 
+                    schemaname,
+                    tablename,
+                    indexname,
+                    indexdef
+                FROM pg_indexes
+                WHERE schemaname NOT IN ({excluded_schema_list})
+                  AND tablename != 'alembic_version'
+                ORDER BY schemaname, tablename, indexname
+            """)
+            result = conn.execute(indexes_query)
+            for row in result:
+                full_table_name = f"{row[0]}.{row[1]}"
+                if full_table_name in self.db_tables_info:
+                    # Parse index definition to extract columns
+                    idx_def = row[3]
+                    # Simple parsing - extract column names from index definition
+                    # This is a simplified version, might need enhancement for complex indexes
+                    idx_info = {
+                        'name': row[2],
+                        'unique': 'UNIQUE' in idx_def.upper(),
+                        'column_names': self._parse_index_columns(idx_def)
+                    }
+                    self.db_tables_info[full_table_name]['indexes'].append(idx_info)
+            
+            # Query 4: Get ALL constraints (PKs and FKs) for ALL tables (1 query)
+            print("  - Loading all constraints...")
+            constraints_query = text(f"""
+                SELECT 
+                    tc.table_schema,
+                    tc.table_name,
+                    tc.constraint_name,
+                    tc.constraint_type,
+                    array_agg(kcu.column_name::text ORDER BY kcu.ordinal_position)::text[] as columns,
+                    MAX(ccu.table_schema) as foreign_table_schema,
+                    MAX(ccu.table_name) as foreign_table_name,
+                    array_agg(ccu.column_name::text ORDER BY kcu.ordinal_position)::text[] as foreign_columns
+                FROM information_schema.table_constraints tc
+                LEFT JOIN information_schema.key_column_usage kcu 
+                    ON tc.constraint_name = kcu.constraint_name 
+                    AND tc.table_schema = kcu.table_schema
+                    AND tc.table_name = kcu.table_name
+                LEFT JOIN information_schema.constraint_column_usage ccu
+                    ON tc.constraint_name = ccu.constraint_name
+                    AND tc.table_schema = ccu.constraint_schema
+                WHERE tc.table_schema NOT IN ({excluded_schema_list})
+                  AND tc.table_name != 'alembic_version'
+                  AND tc.constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY', 'UNIQUE')
+                GROUP BY tc.table_schema, tc.table_name, tc.constraint_name, tc.constraint_type
+                ORDER BY tc.table_schema, tc.table_name, tc.constraint_name
+            """)
+            result = conn.execute(constraints_query)
+            for row in result:
+                full_table_name = f"{row[0]}.{row[1]}"
+                if full_table_name not in self.db_tables_info:
                     continue
                     
-                logger.info(f"Schema '{schema}': Found {len(db_tables)} tables")
-                total_tables += len(db_tables)
+                constraint_type = row[3]
+                constraint_name = row[2]
+                columns = list(row[4]) if row[4] else []
                 
-                # Load detailed information for each table
-                for table_name in sorted(db_tables):
-                    full_table_name = f"{schema}.{table_name}"
-                    try:
-                        self.db_tables_info[full_table_name] = {
-                            'name': table_name,
-                            'schema': schema,
-                            'columns': self.inspector.get_columns(table_name, schema=schema),
-                            'indexes': self.inspector.get_indexes(table_name, schema=schema),
-                            'foreign_keys': self.inspector.get_foreign_keys(table_name, schema=schema),
-                            'pk_constraint': self.inspector.get_pk_constraint(table_name, schema=schema),
-                            'unique_constraints': self.inspector.get_unique_constraints(table_name, schema=schema)
-                        }
-                        logger.debug(f"  ✓ Loaded: {full_table_name} ({len(self.db_tables_info[full_table_name]['columns'])} columns)")
-                    except Exception as e:
-                        logger.warning(f"  ✗ Could not load details for table {full_table_name}: {e}")
-            except Exception as e:
-                logger.warning(f"Could not access schema {schema}: {e}")
-                continue
+                if constraint_type == 'PRIMARY KEY':
+                    self.db_tables_info[full_table_name]['pk_constraint'] = {
+                        'name': constraint_name,
+                        'constrained_columns': columns
+                    }
+                elif constraint_type == 'FOREIGN KEY':
+                    fk_info = {
+                        'name': constraint_name,
+                        'constrained_columns': columns,
+                        'referred_schema': row[5],
+                        'referred_table': row[6],
+                        'referred_columns': list(row[7]) if row[7] else []
+                    }
+                    self.db_tables_info[full_table_name]['foreign_keys'].append(fk_info)
+                elif constraint_type == 'UNIQUE':
+                    uc_info = {
+                        'name': constraint_name,
+                        'column_names': columns
+                    }
+                    self.db_tables_info[full_table_name]['unique_constraints'].append(uc_info)
         
-        print(f"Successfully loaded metadata for {len(self.db_tables_info)} tables from {len(schemas_to_scan)} schemas")
+        print(f"Successfully loaded metadata for {len(self.db_tables_info)} tables using 4 bulk queries")
+        for schema in sorted(tables_by_schema.keys()):
+            logger.info(f"Schema '{schema}': {len(tables_by_schema[schema])} tables")
+    
+    def _parse_column_type(self, data_type: str, max_length, numeric_precision, numeric_scale, udt_name: str):
+        """Parse column type from information_schema into a simple type object"""
+        # Create a simple type representation that matches what inspector returns
+        class SimpleType:
+            def __init__(self, type_str):
+                self.type_str = type_str
+            def __str__(self):
+                return self.type_str
+            def __repr__(self):
+                return self.type_str
+        
+        # Handle common types
+        if data_type == 'character varying':
+            if max_length:
+                return SimpleType(f"VARCHAR({max_length})")
+            return SimpleType("VARCHAR")
+        elif data_type == 'character':
+            if max_length:
+                return SimpleType(f"CHAR({max_length})")
+            return SimpleType("CHAR")
+        elif data_type in ('integer', 'bigint', 'smallint'):
+            return SimpleType(data_type.upper())
+        elif data_type == 'numeric':
+            if numeric_precision and numeric_scale:
+                return SimpleType(f"NUMERIC({numeric_precision},{numeric_scale})")
+            return SimpleType("NUMERIC")
+        elif data_type == 'timestamp without time zone':
+            return SimpleType("TIMESTAMP")
+        elif data_type == 'timestamp with time zone':
+            return SimpleType("TIMESTAMPTZ")
+        elif data_type in ('boolean', 'text', 'date', 'time', 'uuid'):
+            return SimpleType(data_type.upper())
+        elif data_type == 'double precision':
+            return SimpleType("DOUBLE PRECISION")
+        elif data_type == 'ARRAY':
+            # For arrays, use the udt_name which has the element type
+            return SimpleType(udt_name)
+        elif data_type == 'USER-DEFINED':
+            # For custom types (JSONB, ENUM, etc.), use udt_name
+            return SimpleType(udt_name.upper())
+        else:
+            return SimpleType(data_type.upper())
+    
+    def _parse_index_columns(self, index_def: str) -> list:
+        """Extract column names from index definition"""
+        # Example: CREATE INDEX idx_name ON schema.table USING btree (col1, col2)
+        try:
+            # Find the part between parentheses
+            start = index_def.find('(')
+            end = index_def.rfind(')')
+            if start != -1 and end != -1:
+                cols_str = index_def[start+1:end]
+                # Split by comma and clean up
+                columns = [col.strip().split()[0] for col in cols_str.split(',')]
+                return columns
+        except Exception as e:
+            logger.debug(f"Could not parse index columns from: {index_def}")
+        return []
 
     def _auto_discover_models(self):
         """Auto-discover all SQLAlchemy models from _common/common/sqlalchemy_models"""
@@ -351,11 +526,10 @@ class DatabaseSyncChecker:
         # Compare columns
         self._compare_columns(full_table_name, db_info, model_table)
         
-        # Compare constraints if detailed mode
-        if self.detailed:
-            # Skip index checking - indexes are not defined in SQLAlchemy models
-            # self._compare_indexes(full_table_name, db_info, model_table)
-            self._compare_constraints(full_table_name, db_info, model_table)
+        # Compare constraints
+        # Skip index checking - indexes are not defined in SQLAlchemy models
+        # self._compare_indexes(full_table_name, db_info, model_table)
+        self._compare_constraints(full_table_name, db_info, model_table)
     
     def _compare_columns(self, full_table_name: str, db_info: Dict, model_table: Table):
         """Compare columns between database and model for a specific table"""
@@ -372,7 +546,7 @@ class DatabaseSyncChecker:
             issue = SyncIssue(
                 SyncIssueType.EXTRA_COLUMN,
                 f"{full_table_name}.{col_name}",
-                f"Column exists in database but not in model (type: {db_col['type']})",
+                f"Column '{col_name}' exists in database but not in model (type: {db_col['type']})",
                 severity="medium"
             )
             self.issues.append(issue)
@@ -384,7 +558,7 @@ class DatabaseSyncChecker:
             issue = SyncIssue(
                 SyncIssueType.MISSING_COLUMN,
                 f"{full_table_name}.{col_name}",
-                f"Column exists in model but not in database (type: {model_col.type})",
+                f"Column '{col_name}' exists in model but not in database (type: {model_col.type})",
                 severity="high"
             )
             self.issues.append(issue)
@@ -409,8 +583,8 @@ class DatabaseSyncChecker:
         # Check data type
         self._compare_column_type(table_name, col_name, model_col, db_col)
         
-        # Check default value if detailed mode
-        if self.detailed and (model_col.server_default is not None or db_col.get('default') is not None):
+        # Check default value
+        if model_col.server_default is not None or db_col.get('default') is not None:
             self._check_default_value(table_name, col_name, model_col, db_col)
 
     def _compare_column_type(self, table_name: str, col_name: str, model_col: Column, db_col: Dict):
@@ -418,6 +592,31 @@ class DatabaseSyncChecker:
         # This is a simplified check and might need adjustments for specific types
         model_type = model_col.type
         db_type = db_col['type']
+        
+        # Special handling for Enum types
+        if isinstance(model_type, sa.Enum):
+            # Model uses proper Enum type - check if database has matching enum type
+            db_type_str = str(db_type).lower()
+            
+            # Get the expected enum type name from the model
+            # SQLAlchemy Enum can have a name attribute or derive from enum class
+            expected_enum_name = None
+            if hasattr(model_type, 'name') and model_type.name:
+                expected_enum_name = model_type.name.lower()
+            elif hasattr(model_type, 'enum_class') and model_type.enum_class:
+                # Derive name from enum class name (e.g., MediaType -> mediatype)
+                expected_enum_name = model_type.enum_class.__name__.lower()
+            
+            # Check if database type matches the expected enum name
+            if expected_enum_name and db_type_str != expected_enum_name:
+                # Database should have the enum type
+                issue = SyncIssue(
+                    SyncIssueType.TYPE_MISMATCH,
+                    f"{table_name}.{col_name}",
+                    f"Column '{col_name}' enum type mismatch - Model expects '{expected_enum_name}', Database has '{db_type_str}'"
+                )
+                self.issues.append(issue)
+            return  # Done with enum check
         
         # Convert both to string representations for comparison
         model_type_str = str(model_type).lower().replace('(', '').replace(')', '')
@@ -491,6 +690,10 @@ class DatabaseSyncChecker:
                 if any(mt in model_type_str for mt in model_types) and any(dt in db_type_str for dt in db_types):
                     is_compatible = True
                     break
+            
+            # Check for PostgreSQL array types - _varchar, _text, _int4, etc. are internal array types
+            if db_type_str.startswith('_') and 'array' in model_type_str:
+                is_compatible = True  # PostgreSQL internal array representation
             
             if not is_compatible:
                 issue = SyncIssue(
@@ -737,145 +940,112 @@ class DatabaseSyncChecker:
             self.issues.append(issue)
 
 
-def main(event):
-    stage = event.get("stage", "dev")                      # Stage (dev, stg, prd)
-    alembic_ini = event.get("alembic-ini", "alembic.ini")  # Path to the Alembic .ini file
-    detailed = event.get("detailed", True)                  # Include detailed checks for indexes, constraints, and default values
-    format_output = event.get("format", "text")             # Output format (text or json)
-    
+def main():
     # Create the checker (no models parameter needed - auto-discovery, scans all schemas)
-    checker = DatabaseSyncChecker(
-        stage=stage,
-        alembic_ini_path=alembic_ini,
-        detailed=detailed
-    )
+    checker = DatabaseSyncChecker()
     
     # Run the check
     status, issues = checker.check_sync()
     
     # Output results
-    if format_output == "json":
-        # JSON output
-        result = {
-            "status": status.value,
-            "issues_count": len(issues),
-            "issues": [
-                {
-                    "type": issue.issue_type.value,
-                    "location": issue.location,
-                    "description": issue.description,
-                    "severity": issue.severity
-                } for issue in issues
-            ]
-        }
-        print(json.dumps(result, indent=2))
-    else:
-        # Text output with improved formatting
-        print(f"\nDatabase Sync Status: {status.value}")
-        print(f"Found {len(issues)} issues")
+    print(f"\nDatabase Sync Status: {status.value}")
+    print(f"Found {len(issues)} issues")
+    
+    if issues:
+        # Group issues by category and table for better presentation
+        issues_by_category = {}
+        table_issues = {}
+        general_issues = []
         
-        if issues:
-            # Group issues by category and table for better presentation
-            issues_by_category = {}
-            table_issues = {}
-            general_issues = []
-            
-            for issue in issues:
-                # Categorize issues
-                if issue.location in ["alembic", "general", "setup"]:
-                    general_issues.append(issue)
-                else:
-                    # Extract table name from location (e.g., "sites.users.column" -> "sites.users")
-                    if '.' in issue.location:
-                        parts = issue.location.split('.')
-                        if len(parts) >= 2:
-                            table_name = '.'.join(parts[:2])  # schema.table
-                        else:
-                            table_name = parts[0]
+        for issue in issues:
+            # Categorize issues
+            if issue.location in ["alembic", "general", "setup"]:
+                general_issues.append(issue)
+            else:
+                # Extract table name from location (e.g., "sites.users.column" -> "sites.users")
+                if '.' in issue.location:
+                    parts = issue.location.split('.')
+                    if len(parts) >= 2:
+                        table_name = '.'.join(parts[:2])  # schema.table
                     else:
-                        table_name = issue.location
-                    
-                    if table_name not in table_issues:
-                        table_issues[table_name] = []
-                    table_issues[table_name].append(issue)
+                        table_name = parts[0]
+                else:
+                    table_name = issue.location
                 
-                # Also group by issue type
-                category = issue.issue_type.value
-                if category not in issues_by_category:
-                    issues_by_category[category] = []
-                issues_by_category[category].append(issue)
+                if table_name not in table_issues:
+                    table_issues[table_name] = []
+                table_issues[table_name].append(issue)
             
-            # Print general issues first
-            if general_issues:
-                print("\n" + "="*60)
-                print("GENERAL ISSUES")
-                print("="*60)
-                for issue in general_issues:
-                    print(f"[{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
-            
-            # Print table-specific issues grouped by table
-            if table_issues:
-                print("\n" + "="*60)
-                print("TABLE-SPECIFIC ISSUES")
-                print("="*60)
-                
-                for table_name in sorted(table_issues.keys()):
-                    table_issue_list = table_issues[table_name]
-                    print(f"\nTable: {table_name}")
-                    print("-" * (len(table_name) + 7))
-                    
-                    # Group by issue type within each table
-                    table_issues_by_type = {}
-                    for issue in table_issue_list:
-                        issue_type = issue.issue_type.value
-                        if issue_type not in table_issues_by_type:
-                            table_issues_by_type[issue_type] = []
-                        table_issues_by_type[issue_type].append(issue)
-                    
-                    for issue_type in sorted(table_issues_by_type.keys()):
-                        type_issues = table_issues_by_type[issue_type]
-                        if len(type_issues) == 1:
-                            issue = type_issues[0]
-                            print(f"  [{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
-                        else:
-                            print(f"  [{type_issues[0].severity.upper()}] {issue_type} ({len(type_issues)} issues):")
-                            for issue in type_issues:
-                                # Extract just the column/component name from location
-                                location_parts = issue.location.split('.')
-                                if len(location_parts) > 2:
-                                    component = '.'.join(location_parts[2:])
-                                    # Show the full description for detailed issues, not just the component name
-                                    print(f"    - {component}: {issue.description}")
-                                else:
-                                    # If no component can be extracted, show the full description
-                                    print(f"    - {issue.description}")
-            
-            # Summary by issue type
+            # Also group by issue type
+            category = issue.issue_type.value
+            if category not in issues_by_category:
+                issues_by_category[category] = []
+            issues_by_category[category].append(issue)
+        
+        # Print general issues first
+        if general_issues:
             print("\n" + "="*60)
-            print("SUMMARY BY ISSUE TYPE")
+            print("GENERAL ISSUES")
             print("="*60)
-            for category in sorted(issues_by_category.keys()):
-                count = len(issues_by_category[category])
-                severity_counts = {}
-                for issue in issues_by_category[category]:
-                    severity_counts[issue.severity] = severity_counts.get(issue.severity, 0) + 1
+            for issue in general_issues:
+                print(f"[{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
+            
+        # Print table-specific issues grouped by table
+        if table_issues:
+            print("\n" + "="*60)
+            print("TABLE-SPECIFIC ISSUES")
+            print("="*60)
+            
+            for table_name in sorted(table_issues.keys()):
+                table_issue_list = table_issues[table_name]
+                print(f"\nTable: {table_name}")
+                print("-" * (len(table_name) + 7))
                 
-                severity_str = ", ".join([f"{count} {severity}" for severity, count in severity_counts.items()])
-                print(f"  {category}: {count} issues ({severity_str})")
+                # Group by issue type within each table
+                table_issues_by_type = {}
+                for issue in table_issue_list:
+                    issue_type = issue.issue_type.value
+                    if issue_type not in table_issues_by_type:
+                        table_issues_by_type[issue_type] = []
+                    table_issues_by_type[issue_type].append(issue)
                 
-        else:
-            print("\n✅ All checks passed! Database is in sync with models and migrations.")
+                for issue_type in sorted(table_issues_by_type.keys()):
+                    type_issues = table_issues_by_type[issue_type]
+                    if len(type_issues) == 1:
+                        issue = type_issues[0]
+                        print(f"  [{issue.severity.upper()}] {issue.issue_type.value}: {issue.description}")
+                    else:
+                        print(f"  [{type_issues[0].severity.upper()}] {issue_type} ({len(type_issues)} issues):")
+                        for issue in type_issues:
+                            # Extract just the column/component name from location
+                            location_parts = issue.location.split('.')
+                            if len(location_parts) > 2:
+                                component = '.'.join(location_parts[2:])
+                                # Show the full description for detailed issues, not just the component name
+                                print(f"    - {component}: {issue.description}")
+                            else:
+                                # If no component can be extracted, show the full description
+                                print(f"    - {issue.description}")
+        
+        # Summary by issue type
+        print("\n" + "="*60)
+        print("SUMMARY BY ISSUE TYPE")
+        print("="*60)
+        for category in sorted(issues_by_category.keys()):
+            count = len(issues_by_category[category])
+            severity_counts = {}
+            for issue in issues_by_category[category]:
+                severity_counts[issue.severity] = severity_counts.get(issue.severity, 0) + 1
+            
+            severity_str = ", ".join([f"{count} {severity}" for severity, count in severity_counts.items()])
+            print(f"  {category}: {count} issues ({severity_str})")
+    else:
+        print("\n✅ All checks passed! Database is in sync with models and migrations.")
 
 
 if __name__ == "__main__":
     import os
-    os.environ['STAGE'] = 'dev'
+    os.environ['STAGE'] = 'prd'  # Set the stage for database connection
     
-    # Simple event - no models parameter needed, scans all schemas!
-    event = {
-        'stage': 'dev',
-        'detailed': True,
-        'format': 'text'
-    }
-        
-    main(event)
+    # Run the sync checker
+    main()
