@@ -68,6 +68,7 @@ def upgrade() -> None:
             sa.Column('created_at'      , sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
             sa.Column('created_by'      , sa.BigInteger(), nullable=True),
             sa.Column('updated_at'      , sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by'      , sa.BigInteger(), nullable=True),
         ],
         [
             sa.PrimaryKeyConstraint('id'),

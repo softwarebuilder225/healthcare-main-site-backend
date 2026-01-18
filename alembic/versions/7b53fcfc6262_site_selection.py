@@ -56,7 +56,7 @@ def upgrade() -> None:
     create_table_safely('site_selection_trial_info',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), nullable=False),
 
         sa.Column('trial_title', sa.String(512), nullable=True),
         sa.Column('conditions', sa.ARRAY(sa.String()), nullable=True),
@@ -80,8 +80,8 @@ def upgrade() -> None:
     create_table_safely('site_selection_team_members',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
-        sa.Column('user_id', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
         sa.Column('role', sa.String(100), nullable=False),
 
         sa.Column('can_edit', sa.Boolean(), nullable=False, server_default=sa.text('false')),
@@ -105,8 +105,8 @@ def upgrade() -> None:
     create_table_safely('my_site_selection_sites',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
-        sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), nullable=False),
+        sa.Column('site_id', sa.BigInteger(), nullable=False),
 
         sa.Column('status', site_status, nullable=False, server_default='in_progress'),
         sa.Column('tags', sa.ARRAY(sa.String()), server_default='{}'),
@@ -133,7 +133,7 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
-        sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+        sa.Column('site_id', sa.BigInteger(), nullable=False),
         
         # Personal Information
         sa.Column('first_name', sa.String(100), nullable=False),
@@ -205,7 +205,7 @@ def upgrade() -> None:
     create_table_safely('site_selection_activities',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_site_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection_sites.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_site_id', sa.BigInteger(), nullable=False),
 
         sa.Column('activity_type', sa.String(100), nullable=False),
         sa.Column('activity_detail', sa.Text(), nullable=True),
@@ -231,7 +231,7 @@ def upgrade() -> None:
     create_table_safely('site_selection_activity_documents',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('activity_id', sa.BigInteger(), sa.ForeignKey('site_selection.site_selection_activities.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('activity_id', sa.BigInteger(), nullable=False),
 
         sa.Column('document_type', sa.String(255), nullable=True),
         sa.Column('file_name', sa.String(255), nullable=False),
@@ -256,7 +256,7 @@ def upgrade() -> None:
     create_table_safely('site_selection_documents',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('site_selection_id', sa.BigInteger(), sa.ForeignKey('site_selection.my_site_selection.id', ondelete="CASCADE"), nullable=False),
+        sa.Column('site_selection_id', sa.BigInteger(), nullable=False),
 
         sa.Column('title', sa.String(255), nullable=False),
         sa.Column('version_number', sa.Float(), nullable=False),

@@ -1,7 +1,7 @@
 """Indexes
 
 Revision ID: d8685ff50b29
-Revises: e5f6bbcef989
+Revises: 57e1c8002ca5
 Create Date: 2025-04-08 12:55:43.975091
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import (create_index_if_not_exists, get_unique_c
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8685ff50b29'
-down_revision: Union[str, None] = 'e5f6bbcef989'
+down_revision: Union[str, None] = '57e1c8002ca5'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
