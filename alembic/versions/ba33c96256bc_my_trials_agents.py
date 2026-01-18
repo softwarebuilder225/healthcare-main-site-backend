@@ -392,6 +392,7 @@ def upgrade() -> None:
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
         sa.Column('org_id', sa.BigInteger(), nullable=False),
+        sa.Column('trial_id', sa.BigInteger(), nullable=False),
         sa.Column('source_id_hash', sa.String(255), nullable=False),
         sa.Column('s3_url', sa.Text(), nullable=False),
         sa.Column('source_content_hash', sa.String(64), nullable=False),
@@ -414,6 +415,8 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('org_id', 'source_content_hash', name='uq_data_hub_content_hash'),
+        sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['trial_id'], ['my_trials.my_trials.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
@@ -470,6 +473,7 @@ def upgrade() -> None:
         sa.Column('scope', knowledge_base_scope, server_default='protocol', nullable=False),
         sa.Column('kb_research_agent_id', sa.BigInteger(), nullable=True),
         sa.Column('ctgov_content_id', sa.BigInteger(), nullable=True),
+        sa.Column('my_trials_data_hub_id', sa.BigInteger(), nullable=True),
         sa.Column('is_active', sa.Boolean(), server_default='true', nullable=False),
         sa.Column('tags', postgresql.ARRAY(sa.String()), server_default='{}', nullable=False),
         sa.Column('notes', sa.Text(), nullable=True),
@@ -485,6 +489,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(['deliverable_id'], ['my_trials.my_trials_deliverables.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['kb_research_agent_id'], ['my_trials.kb_research_agent.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['ctgov_content_id'], ['ctgov.ctgov_content.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['my_trials_data_hub_id'], ['my_trials.my_trials_data_hub.id'], ondelete='CASCADE'),
     ],
         schema='my_trials'
     )
