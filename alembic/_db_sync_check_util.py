@@ -128,14 +128,23 @@ class DatabaseSyncChecker:
         print(f"\nStep 1: Reading all metadata from database in bulk...")
         
         with self.engine.connect() as conn:
-            # Query 1: Get all tables (1 query)
-            print("  - Loading table list...")
+            # Query 1: Get all tables and materialized views (2 queries combined)
+            print("  - Loading table list (including materialized views)...")
+            
+            # Query for base tables
             query = text(f"""
                 SELECT table_schema, table_name 
                 FROM information_schema.tables 
                 WHERE table_type = 'BASE TABLE'
                   AND table_schema NOT IN ({excluded_schema_list})
                   AND table_name != 'alembic_version'
+                
+                UNION
+                
+                SELECT schemaname as table_schema, matviewname as table_name
+                FROM pg_matviews
+                WHERE schemaname NOT IN ({excluded_schema_list})
+                
                 ORDER BY table_schema, table_name
             """)
             result = conn.execute(query)
@@ -160,9 +169,10 @@ class DatabaseSyncChecker:
             
             logger.info(f"Found {len(tables_by_schema)} schemas with {len(all_tables)} total tables")
             
-            # Query 2: Get ALL columns for ALL tables (1 query)
-            print("  - Loading all columns...")
+            # Query 2: Get ALL columns for ALL tables and materialized views (1 query)
+            print("  - Loading all columns (including materialized views)...")
             columns_query = text(f"""
+                -- Columns from regular tables
                 SELECT 
                     c.table_schema,
                     c.table_name,
@@ -175,7 +185,6 @@ class DatabaseSyncChecker:
                     c.numeric_precision,
                     c.numeric_scale,
                     c.udt_name,
-                    -- Get actual NOT NULL constraint from pg_catalog
                     CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END as actual_nullable
                 FROM information_schema.columns c
                 LEFT JOIN pg_catalog.pg_attribute a ON 
@@ -183,7 +192,47 @@ class DatabaseSyncChecker:
                     AND a.attrelid = (c.table_schema || '.' || c.table_name)::regclass
                 WHERE c.table_schema NOT IN ({excluded_schema_list})
                   AND c.table_name != 'alembic_version'
-                ORDER BY c.table_schema, c.table_name, c.ordinal_position
+                
+                UNION
+                
+                -- Columns from materialized views
+                SELECT 
+                    n.nspname::text as table_schema,
+                    c.relname::text as table_name,
+                    a.attname::text as column_name,
+                    a.attnum::integer as ordinal_position,
+                    CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END as is_nullable,
+                    pg_catalog.format_type(a.atttypid, a.atttypmod) as data_type,
+                    pg_get_expr(ad.adbin, ad.adrelid) as column_default,
+                    CASE 
+                        WHEN t.typname = 'varchar' OR t.typname = 'bpchar' 
+                        THEN CASE WHEN a.atttypmod > 0 THEN a.atttypmod - 4 ELSE NULL END
+                        ELSE NULL 
+                    END as character_maximum_length,
+                    CASE 
+                        WHEN t.typname = 'numeric' 
+                        THEN ((a.atttypmod - 4) >> 16) & 65535 
+                        ELSE NULL 
+                    END as numeric_precision,
+                    CASE 
+                        WHEN t.typname = 'numeric' 
+                        THEN (a.atttypmod - 4) & 65535 
+                        ELSE NULL 
+                    END as numeric_scale,
+                    t.typname as udt_name,
+                    CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END as actual_nullable
+                FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+                JOIN pg_catalog.pg_type t ON a.atttypid = t.oid
+                LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = c.oid AND ad.adnum = a.attnum
+                WHERE c.relkind = 'm'  -- 'm' = materialized view
+                  AND n.nspname NOT IN ({excluded_schema_list})
+                  AND c.relname != 'alembic_version'
+                  AND a.attnum > 0
+                  AND NOT a.attisdropped
+                
+                ORDER BY table_schema, table_name, ordinal_position
             """)
             result = conn.execute(columns_query)
             for row in result:
@@ -592,6 +641,15 @@ class DatabaseSyncChecker:
         # This is a simplified check and might need adjustments for specific types
         model_type = model_col.type
         db_type = db_col['type']
+        
+        # Special handling for ARRAY types
+        from sqlalchemy.dialects.postgresql import ARRAY
+        if isinstance(model_type, ARRAY):
+            db_type_str = str(db_type).lower()
+            # PostgreSQL array types: varchar[], text[], int4[], _varchar, _text, etc.
+            # These are all valid representations of ARRAY types
+            if any(array_indicator in db_type_str for array_indicator in ['[]', '_varchar', '_text', '_int', '_bool', '_float']):
+                return  # This is a valid array type match, no issue
         
         # Special handling for Enum types
         if isinstance(model_type, sa.Enum):
