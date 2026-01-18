@@ -15,6 +15,7 @@ from common.sqlalchemy_models.sites.curation import SiteCurationMaster, SiteCura
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
+from common.sqlalchemy_models.smart_match.smart_match import SmartMatchStatus
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
 from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatus, ClaimSiteRequest, RegisterSiteRequest
@@ -605,7 +606,11 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             smartmatch_workflow, *_ = get_default_workflows()
 
             output = {
-                'smart_match_workflow': smartmatch_workflow['smart_match']
+                'smart_match_workflow': smartmatch_workflow['smart_match'],
+                'status': [
+                    {'value': status.value, 'label': status.value.replace('_', ' ').title()}
+                    for status in SmartMatchStatus
+                ]
             }
 
         return StandardResponse(

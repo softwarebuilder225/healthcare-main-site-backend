@@ -99,6 +99,7 @@ def upgrade() -> None:
     # -----------------
 
     create_enum_if_not_exists('prescreeningstatus', ['draft', 'in_progress', 'in_review', 'approved', 'finalized', 'archived'], schema='smart_match')
+    create_enum_if_not_exists('smartmatchstatus', ['smart_match_failure', 'evaluation_in_progress', 'patient_qualified', 'patient_disqualified'], schema='smart_match')
 
     # -----------------
     # Social Media ENUMS

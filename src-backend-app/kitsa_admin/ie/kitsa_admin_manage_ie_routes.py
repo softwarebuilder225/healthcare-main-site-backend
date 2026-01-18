@@ -613,7 +613,6 @@ async def delete_ie_source(
     - PreScreeningTrialInfo
     - SmartMatch records
     - SmartMatchDetails
-    - SmartMatchStatus
     - SmartMatchFacility
     - LlmResults
     - InterimLocalCode

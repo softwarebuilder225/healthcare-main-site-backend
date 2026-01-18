@@ -33,7 +33,6 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_details'                  , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_jobs'                     , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_relevant_info'            , 'smart_match')
-    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_status'                   , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_facility'                 , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_llm_results'              , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_interim_local_code'       , 'smart_match')

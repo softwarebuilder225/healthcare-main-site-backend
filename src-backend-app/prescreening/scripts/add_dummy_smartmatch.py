@@ -30,7 +30,7 @@ from common.sqlalchemy_models.smart_match.pre_screening import (
 )
 from common.sqlalchemy_models.smart_match.ie import IESource
 from common.sqlalchemy_models.smart_match.smart_match import (
-    SmartMatch, SmartMatchDetails, SmartMatchStatus,
+    SmartMatch, SmartMatchDetails,
     SmartMatchFacility, SmartMatchTrialVolunteerDetails
 )
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers, MyVolunteersAddress
@@ -88,13 +88,6 @@ async def load_smartmatch_demo_data(
             delete(SmartMatchDetails).where(
                 SmartMatchDetails.org_id == org_id,
                 SmartMatchDetails.volunteer_id.in_(volunteer_ids)
-            )
-        )
-        
-        await session.execute(
-            delete(SmartMatchStatus).where(
-                SmartMatchStatus.org_id == org_id,
-                SmartMatchStatus.volunteer_id.in_(volunteer_ids)
             )
         )
         
@@ -293,24 +286,6 @@ async def load_smartmatch_demo_data(
         )
         session.add(smart_match)
         sm_count += 1
-        
-        # Add status record
-        status = SmartMatchStatus(
-            org_id=org_id,
-            volunteer_id=volunteer_id,
-            trial_id=trial_id,
-            stage_id='smart_match',
-            stage_status_id='smart_match_success',
-            stage_order=1,
-            stage_title='Smart Match',
-            stage_status_order=2,
-            stage_status_title='Success',
-            stage_status_type='success',
-            init_stage_status=False,
-            exit_stage_status=True,
-            current_stage=True
-        )
-        session.add(status)
         
         # Add trial volunteer details
         details = SmartMatchTrialVolunteerDetails(
