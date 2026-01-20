@@ -692,33 +692,76 @@ async def handler(form: GetLocationDataGoogleMapsForm, db: DBSession) -> Standar
                     )
 
         # Get details using RapidAPI Google Maps fetcher
-        google_maps_data = rapid_api.get_location_business_data(
-            query_string=querystring,
-            use_business_id=use_business_id,
-            get_photos=True
-        )
+        retry_count = 3
+        best_response = None
+        best_validated_response = None
+        min_missing_count = float('inf')
+        
+        for attempt in range(retry_count):
+            
+            google_maps_data = rapid_api.get_location_business_data(
+                query_string=querystring,
+                use_business_id=use_business_id,
+                get_photos=True
+            )
 
-        if not google_maps_data:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="No data retrieved from Google Maps",
-                data=None
-            )
+            if not google_maps_data:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="No data retrieved from Google Maps",
+                    data=None
+                )
+            
+            if google_maps_data.get('success') is False:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Error from Google Maps API: {google_maps_data.get('error')}",
+                    data=None
+                )
+            
+            # Validate and parse the API response using Pydantic
+            try:
+                validated_response = GoogleMapsAPIResponse(**google_maps_data.get('data', {}))
+            except Exception as validation_error:
+                logger.warning(f"Response validation warning: {validation_error}")
+                # If validation fails, use the raw data but log the error
+                validated_response = None
+
+            # Check for empty critical fields to decide on retry
+            mandatory_fields = [
+                'place_id', 'name', 'latitude', 'longitude', 'full_address', 
+                'city', 'state', 'zipcode', 'country',
+                'phone_number', 'type', 'photos_sample',
+                'place_link', 'reviews_link','emails_and_contacts'
+            ]
+            
+            if validated_response and validated_response.data:
+                business_data = validated_response.data[0]
+                missing_fields = [field for field in mandatory_fields if getattr(business_data, field, None) is None]
+                missing_count = len(missing_fields)
+                
+                # Track the best response (with minimum missing fields)
+                if missing_count < min_missing_count:
+                    min_missing_count = missing_count
+                    best_response = google_maps_data
+                    best_validated_response = validated_response
+                
+                if missing_fields:
+                    if attempt < retry_count - 1:
+                        continue  # Retry the API call
+                    else:
+                        logger.warning(f"Using best response with {min_missing_count} missing fields: {[f for f in mandatory_fields if getattr(business_data, f, None) is None]}")
+                else:
+                    logger.info(f"All mandatory fields present")
+                    break  # All mandatory fields present, exit retry loop
+            else:
+                if attempt < retry_count - 1:
+                    continue  # Retry the API call
         
-        if google_maps_data.get('success') is False:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message=f"Error from Google Maps API: {google_maps_data.get('error')}",
-                data=None
-            )
-        
-        # Validate and parse the API response using Pydantic
-        try:
-            validated_response = GoogleMapsAPIResponse(**google_maps_data.get('data', {}))
-        except Exception as validation_error:
-            logger.warning(f"Response validation warning: {validation_error}")
-            # If validation fails, use the raw data but log the error
-            validated_response = None
+        # Use the best response found across all attempts
+        if best_response:
+            google_maps_data = best_response
+            validated_response = best_validated_response
 
         # Process google maps data for database insertion
         raw_business_data = google_maps_data.get('data', {})
