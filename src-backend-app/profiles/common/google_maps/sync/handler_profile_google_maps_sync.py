@@ -8,6 +8,7 @@ Uses common/utils/google_maps/google_maps_qa_mapping.py for field mappings.
 
 import enum
 import logging
+import uuid
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
@@ -39,11 +40,8 @@ from common.sqlalchemy_models.user.org_data import (
     OrgDataAnswerRegistry, 
     OrgDataQuestionRegistry
 )
-from common.utils.utils_photos import (
-    validate_image_file, process_image, upload_photo_to_s3, 
-    delete_s3_objects, list_profile_objects, generate_random_key,
-    get_site_profile_prefix, get_org_profile_prefix
-)
+from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.storage import S3MediaStorage
 from common.utils.google_maps.sync_table_mapping import (
     CONTACT_MAPPING,
     SITE_LOCATION_MAPPING,
@@ -643,7 +641,8 @@ async def _delete_existing_photos(session, id: int, media_table, id_key: str, en
 
     if s3_objects_to_delete:
         logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
-        delete_s3_objects(s3_objects_to_delete)
+        storage = S3MediaStorage()
+        storage.delete_objects(s3_objects_to_delete)
         logger.info("S3 documents deleted successfully")
 
     # Delete from database
@@ -665,47 +664,39 @@ def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_k
         upload_key: Random key for upload
         is_org: Whether this is for an organization
     """
-    uploaded_urls = {}
-    
-    # Get base prefix using helper functions
+    # Get base path based on entity type
     if is_org:
-        base_prefix = get_org_profile_prefix(int(path_id))  # Returns "public/org_profile/{org_id}/"
+        base_path = f"org_profile/{path_id}/{idx+1}"
     else:
-        base_prefix = get_site_profile_prefix(path_id)  # Returns "public/site_profile/{kitsa_id}/"
+        base_path = f"site_profile/{path_id}/{idx+1}"
     
-    # Define image variants to process
-    image_variants = [
-        ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 100),
-        ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 100),
-        ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 100)
-    ]
-
-    for variant_name, size, quality in image_variants:
-        # Process image
-        processed_data = process_image(file_data, size, quality=quality)
-        
-        # Generate CloudFront path using base prefix
-        cloudfront_path = f"{base_prefix}{idx+1}/{upload_key}/photo_{variant_name}.webp"
-        
-        # For S3 upload, we need to add the "public/" prefix if not already there
-        # The helper functions return paths with "public/" prefix, so we can use directly
-        s3_key = f"{base_prefix}{idx+1}/{upload_key}/photo_{variant_name}.webp"
-        
-        logger.debug(f"CloudFront path: {cloudfront_path}")
-        logger.debug(f"S3 key for upload: {s3_key}")
-        
-        # Upload to S3
-        if not upload_photo_to_s3(processed_data, s3_key):
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to upload {variant_name} image for photo {idx+1}"
-            )
-        
-        # Store CloudFront path (not full URL)
-        uploaded_urls[variant_name] = cloudfront_path
-        logger.info(f"Uploaded {variant_name} image for photo {idx+1} with key: {cloudfront_path}")
+    # Use gallery photo type for Google Maps photos
     
-    return uploaded_urls
+    # Create a temporary file-like object from bytes for MediaUploader
+    from io import BytesIO
+    from fastapi import UploadFile
+    
+    file_buffer = BytesIO(file_data)
+    # Seek to start to ensure file can be read
+    file_buffer.seek(0)
+    temp_file = UploadFile(filename=f"google_maps_photo_{idx+1}.jpg", file=file_buffer)
+    
+    # Use MediaUploader (note: this is synchronous wrapper)
+    import asyncio
+    uploader = MediaUploader()
+    upload_request = MediaUploadRequest(
+        file=temp_file,
+        media_type="image",
+        base_path=base_path,
+        media_category="gallery"
+    )
+    
+    # Run async upload in sync context
+    loop = asyncio.get_event_loop()
+    result = loop.run_until_complete(uploader.upload_single(upload_request))
+    
+    logger.info(f"Uploaded photo {idx+1} with variants: {result.variant_urls}")
+    return result.variant_urls
 
 
 
@@ -787,7 +778,7 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                     continue
                 
                 # Generate unique filename base
-                upload_key = generate_random_key()
+                upload_key = str(uuid.uuid4())
                 
                 # Process and upload images using helper function
                 try:
@@ -796,24 +787,23 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                     # Clean up any previously uploaded files for this batch (NOT existing photos)
                     logger.error(f"Upload failed for photo {idx+1}, cleaning up {len(uploaded_photos)} previously uploaded photos")
                     
+                    storage = S3MediaStorage()
                     for prev_photo in uploaded_photos:
                         prev_photo_id = prev_photo["photo_id"]
                         prev_upload_key = prev_photo["upload_key"]
                         
-                        # Build cleanup prefix using helper functions
+                        # Build cleanup prefix
                         if is_org:
                             # For orgs: public/org_profile/{org_id}/{photo_id}/{upload_key}/
-                            base_prefix = get_org_profile_prefix(int(path_id))  # Returns "public/org_profile/{org_id}/"
-                            cleanup_prefix = f"{base_prefix}{prev_photo_id}/{prev_upload_key}/"
+                            cleanup_prefix = f"public/org_profile/{path_id}/{prev_photo_id}/{prev_upload_key}/"
                         else:
                             # For sites: public/site_profile/{kitsa_id}/{photo_id}/{upload_key}/
-                            base_prefix = get_site_profile_prefix(path_id)  # Returns "public/site_profile/{kitsa_id}/"
-                            cleanup_prefix = f"{base_prefix}{prev_photo_id}/{prev_upload_key}/"
+                            cleanup_prefix = f"public/site_profile/{path_id}/{prev_photo_id}/{prev_upload_key}/"
                         
-                        prev_objects = list_profile_objects(cleanup_prefix)
+                        prev_objects = storage.list_objects(cleanup_prefix)
                         if prev_objects:
                             logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")
-                            delete_s3_objects(prev_objects)
+                            storage.delete_objects(prev_objects)
                     
                     # Re-raise the exception to stop processing
                     raise upload_error

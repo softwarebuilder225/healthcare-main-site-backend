@@ -11,11 +11,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
-from common.utils.utils_photos import (
-    validate_image_file, process_image, upload_photo_to_s3,
-    delete_s3_objects, generate_random_key
-)
-from common.utils.config_settings import get_settings
+from common.media.uploader import MediaUploader, MediaUploadRequest
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -137,43 +133,21 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         profile_photo_urls = {}
         if org_data.profile_photo:
             try:
-                # Validate file
-                validate_image_file(org_data.profile_photo)
+                # Use MediaUploader for single photo upload with variants
+                uploader = MediaUploader()
+                base_path = f"org_logo/{org_uq_id}"
                 
-                # Read file data
-                file_data = await org_data.profile_photo.read()
+                upload_request = MediaUploadRequest(
+                    file=org_data.profile_photo,
+                    media_type="image",
+                    base_path=base_path,
+                    media_category="profile"  # Automatically creates original, thumbnail, medium variants
+                )
                 
-                # Generate unique filename base
-                random_key = generate_random_key()
+                result = await uploader.upload_single(upload_request)
+                profile_photo_urls = result.variant_urls
                 
-                # Get settings
-                settings = get_settings()
-                
-                # Process and upload images
-                image_variants = [
-                    ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
-                    ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
-                    ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
-                ]
-                
-                for variant_name, size, quality in image_variants:
-                    # Process image
-                    processed_data = process_image(file_data, size, quality=quality)
-                    
-                    # Generate S3 key and CloudFront path
-                    cloudfront_path = f"public/org_logo/{org_uq_id}/{random_key}/logo_{variant_name}.webp"
-                    s3_key = settings.get_public_s3_key(f"org_logo/{org_uq_id}/{random_key}/logo_{variant_name}.webp")
-
-                    # Upload to S3
-                    if not upload_photo_to_s3(processed_data, s3_key):
-                        raise HTTPException(
-                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail=f"Failed to upload {variant_name} image"
-                        )
-                    
-                    # Store CloudFront path
-                    profile_photo_urls[variant_name] = cloudfront_path
-                    logger.info(f"Uploaded {variant_name} image for org {org_uq_id} with key: {cloudfront_path}")
+                logger.info(f"Uploaded org logo for {org_uq_id}: {profile_photo_urls}")
                     
             except Exception as photo_error:
                 logger.error(f"Error processing profile photo: {str(photo_error)}")
@@ -247,15 +221,20 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
         )
     
 if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
+    from common.utils.utils_test import test_handler, MockUploadFile
+    
+    # Create test form data with mock photo
+    mock_photo = MockUploadFile("test-logo.jpg", size=(200, 200), color='blue')
+    
     profile_data = CreateOrgForm(
-        user_id=5,
+        user_id=1,
         name="Demo Org",
         # org_uq_id="demo-org-789",  # Let it auto-generate
-        org_type= 'smo',
+        org_type='smo',
         description="A demo organization",
         website="https://demo.org",
         logo_url="https://demo.org/logo.png",
+        profile_photo=mock_photo,  # Include test photo
         address1="123 Main St",
         address2="Suite 100",
         city="San Francisco",
@@ -265,5 +244,8 @@ if __name__ == "__main__":
         phone="+1234567890",
         email="info@demo.org"
     )
+    
+    print("🧪 Testing Organization Creation with Photo Upload")
+    print("=" * 50)
     result = test_handler(handler, profile_data, stage='dev')
     print(result)

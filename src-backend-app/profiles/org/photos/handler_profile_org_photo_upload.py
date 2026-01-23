@@ -10,11 +10,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMedia
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.utils.utils_photos import (
-    validate_image_file, process_image, upload_photo_to_s3, 
-    delete_s3_objects, list_profile_objects, generate_random_key,
-    get_org_photos_prefix
-)
+from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.storage import S3MediaStorage
 from common.utils.config_settings import get_settings
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
@@ -215,11 +212,9 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         existing_photos_to_replace = existing_photos_result.scalars().all()
         
         # Always check S3 for existing photos to replace (DB and S3 might be out of sync)
-        existing_s3_objects_to_delete = []
-
-        # Get all S3 objects for this organization's photos using config settings
-        org_photos_prefix = get_org_photos_prefix(organization.id)
-        all_org_objects = list_profile_objects(org_photos_prefix)
+        storage = S3MediaStorage()
+        org_photos_prefix = f"public/org_photos/{organization.id}/"
+        all_org_objects = storage.list_objects(org_photos_prefix)
 
         logger.info(f"Organization photos prefix: {org_photos_prefix}")
         logger.info(f"Found {len(all_org_objects)} total S3 objects for organization {organization.org_uq_id}")
@@ -227,6 +222,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
             logger.info(f"Sample S3 objects: {all_org_objects[:3]}")
         
         # Filter to only objects for photo_ids being replaced
+        existing_s3_objects_to_delete = []
         for obj_key in all_org_objects:
             logger.debug(f"Processing S3 object: {obj_key}")
 
@@ -264,81 +260,45 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
             logger.warning(f"Organization photos prefix was: {org_photos_prefix}")
             logger.warning(f"Total objects found: {len(all_org_objects)}")
 
-        # Process each photo
-        uploaded_photos = []
+        # Prepare batch upload requests with MediaUploader
         
+        # Create upload requests for each photo
+        upload_requests = []
         for photo_id, photo_info in photos_dict.items():
-            file = photo_info.file
-            title = photo_info.title or f"Organization photo {photo_id} - {file.filename}"
+            base_path = f"org_photos/{organization.id}/{photo_id}"
+            
+            upload_request = MediaUploadRequest(
+                file=photo_info.file,
+                media_type="image",
+                base_path=base_path,
+                media_category="gallery"
+            )
+            upload_requests.append(upload_request)
+        
+        # Upload all photos using MediaUploader (with automatic rollback on failure)
+        uploader = MediaUploader()
+        upload_results = await uploader.upload_batch(upload_requests)
+        
+        # Create OrganizationMedia records for each uploaded photo
+        uploaded_photos = []
+        photo_ids_list = list(photos_dict.keys())
+        for i, result in enumerate(upload_results):
+            # Get photo info from original dict
+            photo_id = photo_ids_list[i]
+            photo_info = photos_dict[photo_id]
+            title = photo_info.title or f"Organization photo {photo_id} - {photo_info.file.filename}"
             description = photo_info.description or f"Organization photo {photo_id}"
             is_primary = photo_info.is_primary or False
             
-            # Validate file
-            validate_image_file(file)
-            
-            # Read file data
-            file_data = await file.read()
-            
-            # Generate unique filename base (temp variable, not stored in metadata)
-            upload_key = generate_random_key()
-            
-            # Process and upload images
-            uploaded_urls = {}
-            
-            # Define image variants to process
-            image_variants = [
-                ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 100),
-                ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 100),
-                ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 100)
-            ]
-            
-            for variant_name, size, quality in image_variants:
-                # Process image
-                processed_data = process_image(file_data, size, quality=quality)
-                
-                # Generate CloudFront path with photo_id  
-                # Store with public/ prefix for org photos (they are public)
-                cloudfront_path = f"public/org_photos/{organization.id}/{photo_id}/{upload_key}/photo_{variant_name}.webp"
-                
-                # Generate S3 key for upload (already has public/ prefix)
-                s3_key = settings.get_public_s3_key(f"org_photos/{organization.id}/{photo_id}/{upload_key}/photo_{variant_name}.webp")
-
-                logger.debug(f"CloudFront path: {cloudfront_path}")
-                logger.debug(f"S3 key for upload: {s3_key}")
-                
-                # Upload to S3
-                if not upload_photo_to_s3(processed_data, s3_key):
-                    # Clean up any previously uploaded files for this batch (NOT existing photos)
-                    for prev_photo in uploaded_photos:
-                        prev_photo_id = prev_photo["photo_id"]
-                        prev_upload_key = prev_photo["upload_key"]
-                        # Use config settings for cleanup prefix
-                        cleanup_org_prefix = get_org_photos_prefix(organization.id)
-                        prev_prefix = f"{cleanup_org_prefix}{prev_photo_id}/{prev_upload_key}/"
-                        prev_objects = list_profile_objects(prev_prefix)
-                        if prev_objects:
-                            logger.info(f"Cleaning up {len(prev_objects)} newly uploaded objects for failed batch")
-                            delete_s3_objects(prev_objects)
-                    
-                    raise HTTPException(
-                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                        detail=f"Failed to upload {variant_name} image for photo {photo_id}"
-                    )
-                
-                # Store CloudFront path (not full URL)
-                uploaded_urls[variant_name] = cloudfront_path
-                logger.info(f"Uploaded {variant_name} image for photo {photo_id} with key: {cloudfront_path}")
-
-            # Create OrganizationMedia record with media_order and empty file_metadata
             org_media = OrganizationMedia(
                 org_id=organization.id,
                 media_type=MediaType.PHOTO,
                 media_order=photo_id,  # Use photo_id as media_order
                 title=title,
                 description=description,
-                url=uploaded_urls["original"],
-                thumbnail_url=uploaded_urls["thumbnail"],
-                medium_url=uploaded_urls["medium"],
+                url=result.variant_urls["original"],
+                thumbnail_url=result.variant_urls["thumbnail"],
+                medium_url=result.variant_urls["medium"],
                 source="user_upload",
                 is_primary=is_primary,
                 file_metadata={}  # Keep empty as requested
@@ -346,18 +306,17 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
 
             db.add(org_media)
 
-            # Store info for response (include upload_key for cleanup purposes)
+            # Store info for response
             uploaded_photos.append({
                 "photo_id": photo_id,
                 "title": title,
                 "description": description,
                 "is_primary": is_primary,
                 "urls": {
-                    "original": settings.s3_key_to_datastore_url(uploaded_urls["original"]),
-                    "thumbnail": settings.s3_key_to_datastore_url(uploaded_urls["thumbnail"]),
-                    "medium": settings.s3_key_to_datastore_url(uploaded_urls["medium"])
-                },
-                "upload_key": upload_key  # Store in temp response for cleanup
+                    "original": settings.s3_key_to_datastore_url(result.variant_urls["original"]),
+                    "thumbnail": settings.s3_key_to_datastore_url(result.variant_urls["thumbnail"]),
+                    "medium": settings.s3_key_to_datastore_url(result.variant_urls["medium"])
+                }
             })
         
         await db.commit()
@@ -380,7 +339,7 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
             logger.info(f"Deleting {len(existing_s3_objects_to_delete)} old S3 objects after successful upload")
             for obj in existing_s3_objects_to_delete:
                 logger.info(f"Deleting S3 object: {obj}")
-            delete_s3_objects(existing_s3_objects_to_delete)
+            storage.delete_objects(existing_s3_objects_to_delete)
             logger.info("S3 deletion completed")
         else:
             logger.info("No S3 objects to delete")
@@ -417,37 +376,10 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
 
 
 if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
-    from fastapi import UploadFile as FastAPIUploadFile
-    from io import BytesIO
-    from PIL import Image
-    
-    class MockUploadFile(FastAPIUploadFile):
-        def __init__(self, filename: str = "test.jpg"):
-            # Create a valid test image programmatically
-            test_image = Image.new('RGB', (100, 100), color='blue')
-            
-            # Save to BytesIO as JPEG
-            image_buffer = BytesIO()
-            test_image.save(image_buffer, format='JPEG', quality=90)
-            image_bytes = image_buffer.getvalue()
-            
-            # Reset buffer position
-            image_buffer.seek(0)
-            
-            # Initialize with proper parameters
-            super().__init__(
-                file=image_buffer,
-                filename=filename,
-                headers={"content-type": "image/jpeg"}
-            )
-            self._content = image_bytes
-        
-        async def read(self) -> bytes:
-            return self._content
+    from common.utils.utils_test import test_handler, MockUploadFile
     
     # Create test form data
-    mock_file = MockUploadFile("org_test.jpg")
+    mock_file = MockUploadFile("org_test.jpg", size=(100, 100), color='blue')
     
     # Test photo upload
     mock_file_1 = MockUploadFile("test_1.jpg")
@@ -455,9 +387,9 @@ if __name__ == "__main__":
     mock_file_3 = MockUploadFile("test_3.jpg")
     
     photo_form = OrgPhotoUploadForm(
-        profile_id="example-org",
-        user_id=43,
-        active_org_id=7,
+        profile_id="kitsa",
+        user_id=1,
+        active_org_id=1,
         photos={
             1: OrgPhotoInfo(
                 file=mock_file_1,

@@ -9,7 +9,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
-from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_user_profile_prefix
+from common.media.uploader import MediaUploader
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -41,21 +41,7 @@ async def handler(user_id: int, db: DBSession):
             user.profile_photo_medium_url
         ])
         
-        # List all existing profile photo objects in S3 (independent check)
-        user_prefix = get_user_profile_prefix(user_id)
-        existing_objects = list_profile_objects(user_prefix)
-        
-        # Check if there's anything to delete
-        if not has_photos and not existing_objects:
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="No profile photos to delete",
-                data={
-                    "user_id": user_id, 
-                    "database_had_photos": False,
-                    "s3_objects_found": 0
-                }
-            )
+        # Even if DB says no photos, we'll clean S3 to handle sync issues
         
         # Update database first to clear photo keys (stored in URL columns)
         photo_data = {
@@ -73,21 +59,23 @@ async def handler(user_id: int, db: DBSession):
         await db.commit()
         logger.info(f"Successfully cleared photo keys from database for user {user_id}")
         
-        # Independent S3 cleanup
+        # Clean up ALL profile photos from S3 after successful DB update
+        # This handles DB/S3 sync issues by deleting everything under user's prefix
         s3_deletion_success = True
         s3_error_details = None
         
-        if existing_objects:
-            try:
-                logger.info(f"Deleting {len(existing_objects)} profile photo objects from S3")
-                delete_s3_objects(existing_objects)
-                logger.info(f"Successfully deleted {len(existing_objects)} S3 objects")
-            except Exception as s3_error:
-                s3_deletion_success = False
-                s3_error_details = str(s3_error)
-                logger.error(f"Failed to delete S3 objects: {s3_error}")
-        else:
-            logger.info("No S3 objects found to delete")
+        try:
+            uploader = MediaUploader()
+            s3_deletion_success = uploader.cleanup_old_media(
+                base_path=f"user_profile/{user_id}",
+                access_level="public"
+                # No exclude_keys - delete everything
+            )
+            logger.info(f"Successfully cleaned up all profile photos for user {user_id}")
+        except Exception as s3_error:
+            s3_deletion_success = False
+            s3_error_details = str(s3_error)
+            logger.error(f"Failed to clean up S3 objects: {s3_error}")
         
         # Return success response with detailed status
         return StandardResponse(
@@ -97,7 +85,6 @@ async def handler(user_id: int, db: DBSession):
                 "user_id": user_id,
                 "database_cleared": True,
                 "database_had_photos": has_photos,
-                "s3_objects_found": len(existing_objects),
                 "s3_deletion_success": s3_deletion_success,
                 "s3_error": s3_error_details
             }
