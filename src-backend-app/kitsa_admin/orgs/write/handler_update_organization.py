@@ -11,11 +11,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.sqlalchemy_models.user.user import User
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
-from common.utils.utils_photos import (
-    validate_image_file, process_image, upload_photo_to_s3,
-    generate_random_key
-)
 from common.utils.config_settings import get_settings
+from common.media.uploader import MediaUploader, MediaUploadRequest
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -122,39 +119,32 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
         # Process profile photo if provided
         if org_data.profile_photo is not None:
             try:
-                validate_image_file(org_data.profile_photo)
-                file_data = await org_data.profile_photo.read()
-
-                random_key = generate_random_key()
-                settings = get_settings()
-
-                image_variants = [
-                    ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
-                    ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
-                    ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
-                ]
-
-                photo_urls: Dict[str, str] = {}
-                for variant_name, size, quality in image_variants:
-                    processed_data = process_image(file_data, size, quality=quality)
-                    cloudfront_path = f"public/org_logo/{org.org_uq_id}/{random_key}/logo_{variant_name}.webp"
-                    s3_key = settings.get_public_s3_key(f"org_logo/{org.org_uq_id}/{random_key}/logo_{variant_name}.webp")
-
-                    if not upload_photo_to_s3(processed_data, s3_key):
-                        raise HTTPException(
-                            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            detail=f"Failed to upload {variant_name} image"
-                        )
-
-                    photo_urls[variant_name] = cloudfront_path
-                    logger.info(f"Uploaded org photo {variant_name} for {org.org_uq_id}: {cloudfront_path}")
-
+                # Use MediaUploader for single photo upload with variants
+                uploader = MediaUploader()
+                base_path = f"org_logo/{org.org_uq_id}"
+                
+                upload_request = MediaUploadRequest(
+                    file=org_data.profile_photo,
+                    media_type="image",
+                    base_path=base_path,
+                    media_category="profile"
+                )
+                
+                result = await uploader.upload_single(upload_request)
+                
                 # Merge photo URL updates into update_data
                 update_data.update({
-                    'profile_photo_original_url': photo_urls.get('original'),
-                    'profile_photo_thumbnail_url': photo_urls.get('thumbnail'),
-                    'profile_photo_medium_url': photo_urls.get('medium'),
+                    'profile_photo_original_url': result.variant_urls.get('original'),
+                    'profile_photo_thumbnail_url': result.variant_urls.get('thumbnail'),
+                    'profile_photo_medium_url': result.variant_urls.get('medium'),
                 })
+                
+                logger.info(f"Uploaded org photo for {org.org_uq_id}: {result.variant_urls}")
+                
+                # Track new keys to exclude from cleanup
+                new_photo_keys = list(result.results.keys())  # Get S3 keys from results
+                new_photo_s3_keys = [result.results[key].s3_key for key in new_photo_keys]
+                
             except Exception as photo_error:
                 logger.error(f"Error processing org profile photo: {str(photo_error)}")
                 raise HTTPException(
@@ -201,6 +191,22 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
                 db.add(new_contact)
         
         await db.commit()
+        
+        # Clean up ALL old photos from S3 after successful commit
+        # This is more robust than tracking individual URLs - it handles DB/S3 sync issues
+        if org_data.profile_photo is not None:
+            try:
+                uploader = MediaUploader()
+                # Clean up old org_logo directory, excluding newly uploaded files
+                uploader.cleanup_old_media(
+                    base_path=f"org_logo/{org_uq_id}",
+                    access_level="public",
+                    exclude_keys=new_photo_s3_keys
+                )
+                logger.info(f"Cleaned up old photos for org {org_uq_id}")
+            except Exception as cleanup_error:
+                # Log but don't fail the request if cleanup fails
+                logger.warning(f"Failed to clean up old photos from S3: {str(cleanup_error)}")
         
         # Fetch updated organization with contact to return in response
         updated_org_query = select(Organization, OrganizationContact).outerjoin(
@@ -267,15 +273,19 @@ async def handler(org_data: UpdateOrgForm, db: DBSession):
     
 
 if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
+    from common.utils.utils_test import test_handler, MockUploadFile
+    
+    # Create test mock photo
+    mock_photo = MockUploadFile("updated-logo.jpg", size=(300, 300), color='green')
 
     request = UpdateOrgForm(
         user_id=5,
-        org_uq_id='d1cae0f3-ffd3-4776-a40f-418e27e6ea98',
+        org_uq_id='ko-ec2f7c05',
         name='Organization Name',
         description='Updated description of the organization',
         website='https://updated-example.org',
         logo_url='https://updated-example.org/logo.png',
+        profile_photo=mock_photo,  # Include test photo
         address1='456 New Street',
         address2='Suite 200',
         city='San Francisco',
@@ -286,5 +296,7 @@ if __name__ == "__main__":
         email='updated@example.org'
     )
     
+    print("🧪 Testing Organization Update with Photo Upload")
+    print("=" * 50)
     result = test_handler(handler, request, stage='dev')
     print(result)

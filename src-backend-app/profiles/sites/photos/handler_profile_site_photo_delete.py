@@ -10,7 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, SiteMedia
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_site_profile_prefix
+from common.media.storage import S3MediaStorage
 from common.utils.config_settings import get_settings
 
 # Set up logging
@@ -79,8 +79,10 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         deleted_photo_id = photo.id
         
         # Find all S3 objects for this photo slot (media_order)
-        site_profile_prefix = get_site_profile_prefix(site.kitsa_id)
-        all_site_objects = list_profile_objects(site_profile_prefix)
+        storage = S3MediaStorage()
+        access_level = "public"  # Site photos are always public
+        site_profile_prefix = f"{access_level}/site_profile/{site.kitsa_id}/"
+        all_site_objects = storage.list_objects(site_profile_prefix)
         
         # Filter objects for this specific media_order (photo slot)
         objects_to_delete = []
@@ -154,7 +156,7 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         if objects_to_delete:
             try:
                 logger.info(f"Deleting {len(objects_to_delete)} S3 objects for photo {photo_id}")
-                delete_s3_objects(objects_to_delete)
+                storage.delete_objects(objects_to_delete)
                 logger.info(f"Successfully deleted {len(objects_to_delete)} S3 objects")
             except Exception as s3_error:
                 s3_deletion_success = False
@@ -235,8 +237,10 @@ async def delete_all_site_photos_handler(request: SitePhotosDeleteAllRequest, db
             )
         
         # Get all S3 objects for this site
-        site_prefix = get_site_profile_prefix(site.kitsa_id)
-        all_objects = list_profile_objects(site_prefix)
+        access_level = "public"  # Site photos are always public
+        site_prefix = f"{access_level}/site_profile/{site.kitsa_id}/"
+        storage2 = S3MediaStorage()
+        all_objects = storage2.list_objects(site_prefix)
         
         # Delete all photo records from database
         for photo in photos:
@@ -252,7 +256,7 @@ async def delete_all_site_photos_handler(request: SitePhotosDeleteAllRequest, db
         if all_objects:
             try:
                 logger.info(f"Deleting {len(all_objects)} S3 objects for site {profile_id}")
-                delete_s3_objects(all_objects)
+                storage2.delete_objects(all_objects)
                 logger.info(f"Successfully deleted {len(all_objects)} S3 objects")
             except Exception as s3_error:
                 s3_deletion_success = False
