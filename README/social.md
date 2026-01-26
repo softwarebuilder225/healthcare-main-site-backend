@@ -10,7 +10,9 @@
 
 ---
 
-## Phase 1: Following System
+## Phase 1: Following System ✅
+
+**Status**: Complete - All endpoints implemented and operational
 
 ### Database Schema (Implemented)
 **Table**: `social.follows`  
@@ -34,64 +36,84 @@
 
 #### ✅ POST `/api/social/follow`
 **Handler**: `handler_social_follow_create.py`  
-**Body**: `{follower_type: EntityType, follower_id: int, following_type: EntityType, following_id: int}`  
+**Route**: `social_routes.py`  
+**Body**: `{following_type: EntityType, following_id: int}`  
 **Purpose**: Create follow relationship  
+**Rate Limit**: 50 requests/minute  
+**Cache Invalidation**: Clears follower's "following" list + following entity's "followers" list  
 
 **Implemented Logic**:
+- Follower automatically determined from user_context (active_org_id or user_id)
 - Validates both follower and following entities exist (queries User/Organization tables)
 - Prevents self-following
 - Checks for existing follow relationship
 - Creates follow record with proper NULL handling for user/org IDs
-- Returns complete relationship details including entity names
+- Returns simple success message
 - Proper error handling with database rollback
+
+**Security**: Follower derived server-side from JWT token (user_context), not trusted from request body
 
 **Models Used**:
 - Request: `FollowCreateRequest` with EntityType enum validation
-- Response: `FollowResponse` with id, types, ids, names, created_at
+- Response: StandardResponse with success/error status
 
-**Note**: Currently does NOT increment follower_count (denormalized counter) - to be added if needed  
-**Note**: Cache invalidation handled at route level, not in handler  
-**Note**: Notifications to be implemented separately
+**Cache Strategy**:
+- Pattern: `social/follow/list:entity_id={id}:list_type={type}:*`
+- TTL: 5 minutes
+- Invalidation: Precise - only clears the 2 affected lists (follower's "following" + following entity's "followers")
 
-#### DELETE `/api/social/unfollow`
-**Handler**: `handler_social_unfollow.py` (To Implement)  
-**Body**: `{follower_type, follower_id, following_type, following_id}`  
+---
+
+#### ✅ DELETE `/api/social/unfollow`
+**Handler**: `handler_social_follow_delete.py`  
+**Route**: `social_routes.py`  
+**Body**: `{following_type: EntityType, following_id: int}`  
 **Purpose**: Remove follow relationship  
+**Rate Limit**: 50 requests/minute  
+**Cache Invalidation**: Clears follower's "following" list + following entity's "followers" list  
 
 **Logic**:
-- Verify follow relationship exists
+- Follower automatically determined from user_context (active_org_id or user_id)
+- Idempotent operation (returns success even if relationship doesn't exist)
 - Delete follow record
 - Return success confirmation
 
-#### GET `/api/social/following`
-**Handler**: `handler_social_list_following.py` (To Implement)  
-**Query Params**: `follower_type, follower_id, entity_type (all/user/organization), page, limit`  
-**Purpose**: Get list of entities that follower is following  
+**Security**: Follower derived server-side from JWT token (user_context)
+
+**Cache Strategy**: Same as follow endpoint (precise invalidation)
+
+---
+
+#### ✅ GET `/api/social/follow/list`
+**Handler**: `handler_social_follow_list.py`  
+**Route**: `social_routes.py`  
+**Query Params**: `entity_type (USER/ORG), entity_id (int), list_type (followers/following), page (int, 0-based), limit (int, max 100)`  
+**Purpose**: Get paginated list of followers or following  
+**Rate Limit**: 100 requests/minute  
+**Cache**: 5 minutes TTL  
 
 **Logic**:
-- Query follows table where follower matches
-- Filter by following entity type if specified
+- Query follows table where entity matches
+- Page-based pagination (0-indexed)
 - Join with users/organizations for entity details
-- Return paginated list with StandardResponse + PaginationMeta
+- Return paginated list with StandardResponse + pagination metadata
 
 **Response Structure**:
 ```python
 {
   "status": "success",
   "message": "...",
-  "data": {
-    "items": [
-      {
-        "follow_id": int,
-        "entity_type": "USER" | "ORGANIZATION",
-        "entity_id": int,
-        "entity_name": str,
-        "entity_profile_id": str,
-        "entity_profile_photo_url": str | None,
-        "followed_at": str (ISO format)
-      }
-    ]
-  },
+  "data": [
+    {
+      "follow_id": int,
+      "entity_type": "USER" | "ORG",
+      "entity_id": int,
+      "entity_name": str,
+      "profile_id": str,  # username for users, slug for orgs
+      "profile_photo_url": str | None,
+      "followed_at": str (ISO format)
+    }
+  ],
   "pagination": {
     "page": int,
     "limit": int,
@@ -101,22 +123,26 @@
 }
 ```
 
-#### GET `/api/social/followers`
-**Handler**: `handler_social_list_followers.py` (To Implement)  
-**Query Params**: `following_type, following_id, entity_type (all/user/organization), page, limit`  
-**Purpose**: Get list of entities following the specified entity  
+**Cache Strategy**:
+- Key: `social/follow/list:entity_id={id}:list_type={type}:hash={params}`
+- Invalidation keys: `entity_id`, `list_type`
+- TTL: 300 seconds (5 minutes)
 
-**Logic**:
-- Query follows where following matches
-- Filter by follower entity type if specified
-- Join with follower entity details
-- Return paginated list
+---
 
-**Response Structure**: Same as `/following` endpoint
+### Phase 1 Summary
+
+**Endpoints**: 3/3 complete  
+**Rate Limiting**: All endpoints protected  
+**Cache Strategy**: Precise invalidation with 5-minute TTL  
+**Security**: Server-side follower derivation from JWT  
+**Testing**: Ready for integration testing  
 
 ---
 
 ## Phase 2: Content Creation
+
+**Status**: ✅ Complete - Post creation with media upload implemented
 
 ### Database Schema (Implemented)
 
@@ -172,26 +198,132 @@
 
 ### 2.1 Post Management
 
-#### POST `/api/social/posts/create`
-**Handler**: (To Implement)  
-**Body**: `{user_id, organization_id?, content, post_type, visibility, tags?, parent_post_id?, media[]?}`  
-**Purpose**: Create new post  
+#### ✅ POST `/api/social/posts/create`
+**Handler**: `handler_social_posts_write.py`  
+**Route**: `social_routes.py`  
+**Body**: `{content: str, post_type: str, visibility: str, tags?: str (comma-separated), parent_post_id?: int, media?: {id: {file, media_type, title?, description?, alt_text?, media_order?}}}`  
+**Purpose**: Create new post with optional media attachments (multipart/form-data)  
+**Rate Limit**: 30 requests/minute  
+**Cache Invalidation**: Clears feed cache for poster and their followers  
 
-**Logic**:
-- Validate user exists
-- If organization_id provided, validate org exists and user has permission
-- Process and create post record
-- Handle media attachments if provided
-- Return created post with details
+**Implemented Logic**:
+- Poster automatically determined from user_context (active_org_id or user_id)
+- user_id always set (tracks who created the post)
+- organization_id set if posting as organization
+- Validates user exists (handled by authentication)
+- If organization_id provided, validates org exists and user has permission
+- If parent_post_id provided (repost), validates parent post exists and is not deleted
+- Parses comma-separated tags (max 20 tags, each max 50 characters)
+- Validates and converts string enums to PostType and VisibilityType
+- **Handles media uploads inline**:
+  - Accepts multipart form data with media files
+  - Validates media files (images validated, max 10 files per post)
+  - Uploads to S3 using utility functions from `upload_media.py`
+  - Creates multiple image sizes (original, thumbnail, medium) for images
+  - Stores other media types (video, document, pdf, protocol, icf, publication) as-is
+  - Generates CloudFront URLs for all media
+  - Cleans up S3 uploads if post creation fails
+- Creates post record with proper enum handling
+- Creates media attachment records with full metadata
+- Returns complete post details with engagement counts and media count
 
-#### PUT `/api/social/posts/{post_id}`
-**Handler**: (To Implement)  
-**Purpose**: Edit existing post  
+**Security**: Poster identity derived server-side from JWT token (user_context), not trusted from request body
 
-**Logic**:
-- Verify ownership (user_id matches or user is org admin)
-- Update content, set is_edited = true, edited_at = now()
-- Return updated post
+**Models Used**:
+- Request: `PostCreateRequest` with string-based post_type/visibility (converted to enums)
+- Request: `PostMediaInfo` for multipart media file handling
+- Response: `PostResponse` with complete post details including media_count
+
+**Cache Strategy**:
+- Pattern: `social/feed:entity_type={type}:entity_id={id}:*` and `social/posts/list:entity_type={type}:entity_id={id}:*`
+- Invalidation: Clears poster's own feed + follower feeds (when implemented)
+- TTL: 2-5 minutes for feeds
+
+**Media Upload Integration**:
+- **No separate upload endpoint needed** - media uploaded directly with post creation
+- Types supported: image, video, document, pdf, protocol, icf, publication
+- Image processing: Generates original, thumbnail (85% quality), and medium (90% quality) sizes
+- S3 structure: `public/social/posts/org/{org_id}/user/{user_id}/` or `public/social/posts/user/{user_id}/`
+- Metadata stored: filename, title, description, alt_text, file_size, mime_type, dimensions, media_order
+- Error handling: Automatic S3 cleanup on failure (via `cleanup_uploaded_media()`)
+- Uses utility functions from `upload_media.py`:
+  - `upload_post_media()` - handles S3 upload and returns URLs
+  - `cleanup_uploaded_media()` - removes S3 objects on error
+  - `get_post_media_prefix()` - generates S3 prefix based on user/org
+
+**Validation**:
+- Content: 1-10,000 characters
+- Tags: Max 20 tags, each max 50 characters, comma-separated string
+- Media: Max 10 files per post
+- Post type: Validated against PostType enum values
+- Visibility: Validated against VisibilityType enum values
+- Parent post: Must exist and not be deleted
+
+**Multipart Form Data Format**:
+```
+content: "Post content text"
+post_type: "create"
+visibility: "public"
+tags: "tag1,tag2,tag3"
+parent_post_id: 123 (optional)
+media[1][file]: <file upload>
+media[1][media_type]: "image"
+media[1][title]: "Optional title"
+media[1][description]: "Optional description"
+media[1][alt_text]: "Optional alt text"
+media[1][media_order]: 0
+media[2][file]: <file upload>
+media[2][media_type]: "document"
+...
+```
+
+---
+
+#### ✅ PUT `/api/social/posts/edit`
+**Handler**: `handler_social_posts_edit.py`  
+**Route**: `social_routes.py`  
+**Body**: `{post_id: int, content?: str, tags?: str, delete_media_ids?: str, add_media?: {id: {file, media_type, title?, description?, alt_text?, media_order?}}}`  
+**Purpose**: Edit existing post with media management (multipart/form-data)  
+**Rate Limit**: 30 requests/minute  
+**Cache Invalidation**: Clears feed cache, post list cache, and post detail cache  
+
+**Implemented Logic**:
+- Loads existing post by post_id
+- Verifies ownership (user_id matches OR organization_id matches)
+- Updates content and/or tags if provided (optional fields)
+- **Media Management**:
+  - Add new media files (validates max 10 total)
+  - Delete media by IDs (removes from DB and S3)
+  - Automatic S3 cleanup on errors
+- Sets is_edited = true, edited_at = now() if any changes made
+- Returns updated post with current media count
+- Cannot change post_type or visibility (would need delete + recreate)
+
+**Security**: Ownership verified server-side from JWT token (user_context)
+
+**Models Used**:
+- Request: `PostEditRequest` with optional fields
+- Request: `PostMediaInfoEdit` for multipart media file handling
+- Response: `PostEditResponse` with complete post details including edited_at
+
+**Multipart Form Data Format**:
+```
+post_id: 123
+content: "Updated content" (optional)
+tags: "updated,research" (optional)
+delete_media_ids: "5,6,7" (optional)
+add_media[1][file]: <file upload> (optional)
+add_media[1][media_type]: "image"
+add_media[1][title]: "New image"
+...
+```
+
+**Shared Utilities**:
+- Uses `parse_and_validate_tags()` from `post_validation.py`
+- Uses `upload_post_media()` and `cleanup_uploaded_media()` from `upload_media.py`
+- Reuses S3 cleanup logic with `delete_s3_objects()`
+
+---
 
 #### DELETE `/api/social/posts/{post_id}`
 **Handler**: (To Implement)  
@@ -203,17 +335,51 @@
 - Don't actually delete (maintain audit trail)
 - Return success
 
-### 2.2 Media Upload
+---
 
-#### POST `/api/social/media/upload`
-**Handler**: (To Implement)  
-**Purpose**: Upload images/documents for posts  
+### Phase 2 Summary
 
-**Logic**:
-- Validate file type and size
-- Upload to S3 with unique key
-- Generate thumbnail/medium sizes for images
-- Return URLs for inclusion in post media
+**Endpoints**: 2/2 complete (create + edit with integrated media upload)  
+**Rate Limiting**: All endpoints protected  
+**Cache Strategy**: Precise invalidation with 2-5 minute TTL  
+**Security**: Server-side poster/editor derivation from JWT  
+**Media Upload**: Fully integrated - add/delete media in both create and edit  
+**S3 Cleanup**: Automatic cleanup on errors and when deleting media  
+**Shared Code**: Common validation logic extracted to `post_validation.py`  
+**Testing**: Ready for integration testing  
+
+---
+
+### Phase 2 Cache Strategy
+
+**Post Creation**:
+- **Write Operations** (create/edit/delete): Invalidate feed caches
+- **Invalidation Scope**: Poster's entity + their followers (when feed system implemented)
+- **Pattern**: `social/feed:*`, `social/posts/list:*`
+- **Rate Limit**: 30 posts/minute (prevents spam)
+
+**Read Operations** (when implemented):
+- **Individual Posts**: `social/posts/{post_id}:*` - 5 minute TTL
+- **Post Lists**: `social/posts/list:entity_type={type}:entity_id={id}:*` - 2-3 minute TTL
+- **Feeds**: `social/feed:user_id={id}:*` - 2-3 minute TTL (frequent updates expected)
+
+**Media Uploads**:
+- **Integrated with post creation** - no separate caching needed
+- **S3 URLs**: Direct S3 URLs with CloudFront CDN caching
+- **Validation**: File type, size limits (max 10 files per post)
+- **Image processing**: Multiple sizes generated (original, thumbnail, medium)
+
+**Cache Invalidation Strategy**:
+- **Post Create**: Clear poster's feed, followers' feeds, poster's post list
+- **Post Edit**: Clear post detail cache, poster's feed, followers' feeds
+- **Post Delete**: Clear post detail cache, poster's feed, followers' feeds, poster's post list
+- **Like/Comment**: Update denormalized counters, clear post detail cache (short TTL acceptable)
+
+**Performance Considerations**:
+- Feed generation is expensive (joins with follows, users, orgs, media)
+- Shorter TTL (2-3 min) for feeds to show recent content
+- Longer TTL (5 min) for individual posts (less frequent updates)
+- Consider Redis pub/sub for real-time feed updates in future
 
 ---
 
@@ -221,25 +387,92 @@
 
 ### 3.1 Core Feed API
 
-#### GET `/api/social/feed`
-**Handler**: (To Implement)  
-**Query Params**: `user_id, page, limit (default 20)`  
+#### ✅ GET `/api/social/feed`
+**Handler**: `handler_social_posts_feed_get.py`  
+**Route**: `social_routes.py`  
+**Query Params**: `page (default 0), limit (default 20, max 100)`  
 **Purpose**: Get user's personalized feed  
+**Rate Limit**: 100 requests/minute  
+**Cache**: 3 minutes TTL per user  
 
-**Logic**:
-```python
-# Get list of followed users/orgs from social.follows table
-# Query posts WHERE:
-#   - (user_id IN followed_users AND organization_id IS NULL) OR
-#   - (organization_id IN followed_orgs) OR
-#   - (user_id = requesting_user)
-# Filter is_deleted = false
-# JOIN with User/Organization for poster details
-# Add user_liked flag (check if user has liked each post)
-# Order by created_at DESC
-# Apply pagination (page, limit)
-# Return with PaginationMeta
+**Implemented Logic**:
+- Gets list of followed users/orgs from social.follows table
+- Queries posts WHERE:
+  - Author is a followed user (organization_id IS NULL AND user_id IN followed_users) OR
+  - Author is a followed org (organization_id IN followed_orgs) OR
+  - Author is the requesting user themselves
+- Filters: is_deleted = false, visibility = public
+- Joins with User/Organization for author details (name, username/slug, profile photo)
+- Adds engagement flags:
+  - user_liked: Whether requesting user has liked the post
+  - is_following_author: Whether requesting user follows the author
+- Gets media count for each post from post_media table
+- Orders by created_at DESC (newest first)
+- Applies pagination (page, limit)
+- Returns with PaginationMeta (total posts, total pages)
+
+**Security**: User ID automatically derived from JWT token (user_context)
+
+**Models Used**:
+- Request: `FeedRequest` with user_id, page, limit
+- Response: `FeedPostResponse` with author details, engagement flags, media_count
+- Includes: `PostAuthorInfo` (entity_type, entity_id, name, username_or_slug, profile_photo_url)
+
+**Cache Strategy**:
+- Pattern: `social/feed:user_id={id}:*`
+- TTL: 3 minutes (short TTL for fresh content)
+- Invalidation: When user creates/edits their own posts
+- Note: We don't invalidate followers' feeds on post creation (too expensive for large follower counts)
+  - Followers see new posts when their cache expires naturally
+
+**Performance**:
+- Feed generation includes: follows lookup + posts query + user/org joins + media counts + likes lookup
+- Cached to avoid expensive joins on every request
+- Pagination limits result set size
+- Empty feed handling for users with no follows
+
+**Response Example**:
+```json
+{
+  "status": "SUCCESS",
+  "message": "Feed retrieved successfully",
+  "data": [
+    {
+      "post_uq_id": "abc123xyz",
+      "post_id": 456,
+      "author": {
+        "entity_type": "USER",
+        "entity_id": 789,
+        "name": "John Doe",
+        "username_or_slug": "johndoe",
+        "profile_photo_url": "https://cdn.example.com/photos/johndoe.jpg"
+      },
+      "content": "Excited to announce our new trial!",
+      "post_type": "trial_announcement",
+      "visibility": "public",
+      "tags": ["oncology", "phase3"],
+      "like_count": 42,
+      "comment_count": 15,
+      "repost_count": 5,
+      "view_count": 230,
+      "is_edited": false,
+      "edited_at": null,
+      "created_at": "2024-01-15T10:30:00",
+      "media_count": 2,
+      "user_liked": true,
+      "is_following_author": true
+    }
+  ],
+  "pagination": {
+    "page": 0,
+    "limit": 20,
+    "total": 156,
+    "total_pages": 8
+  }
+}
 ```
+
+---
 
 #### GET `/api/social/feed/organization/{org_id}`
 **Handler**: (To Implement)  

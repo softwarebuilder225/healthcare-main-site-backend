@@ -10,11 +10,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import UserProfile, User
 from common.utils.config_settings import get_settings
-from common.utils.utils_photos import (
-    validate_image_file, process_image, upload_photo_to_s3,
-    delete_s3_objects, list_profile_objects, generate_random_key,
-    get_user_profile_prefix
-)
+from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.storage import S3MediaStorage
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -47,50 +44,26 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
                 detail=f"User with ID {user_id} not found"
             )
         
-        # Validate file
-        validate_image_file(file)
+        # Upload using unified media uploader
+        uploader = MediaUploader()
+        request = MediaUploadRequest(
+            file=file,
+            media_type="image",
+            base_path=f"user_profile/{user_id}",
+            media_category="profile",
+            metadata={"user_id": str(user_id)}
+        )
         
-        # Read file data
-        file_data = await file.read()
+        results = await uploader.upload_single(request)
         
-        # Identify existing profile photos to delete (but don't delete them yet)
-        user_prefix = get_user_profile_prefix(user_id)
-        existing_objects = list_profile_objects(user_prefix)
-        if existing_objects:
-            logger.info(f"Found {len(existing_objects)} existing profile photos for user {user_id} to delete after successful upload")
+        uploaded_keys = {
+            "original": results.variant_urls["original"],
+            "thumbnail": results.variant_urls["thumbnail"],
+            "medium": results.variant_urls["medium"]
+        }
         
-        # Generate unique filename base
-        random_key = generate_random_key()
-        
-        # Process and upload images using loop to avoid repetition
-        uploaded_keys = {}
-        
-        # Define image variants to process
-        image_variants = [
-            ("original", settings.PROFILE_ORIGINAL_MAX_SIZE, 90),
-            ("thumbnail", settings.PROFILE_THUMBNAIL_SIZES["small"], 80),
-            ("medium", settings.PROFILE_THUMBNAIL_SIZES["medium"], 80)
-        ]
-        
-        for variant_name, size, quality in image_variants:
-            # Process image
-            processed_data = process_image(file_data, size, quality=quality)
-            
-            # Generate S3 key and CloudFront path
-            # Store with public/ prefix for user profiles (they are public)
-            cloudfront_path = f"public/user_profile/{user_id}/{random_key}/profile_{variant_name}.webp"
-            s3_key = settings.get_public_s3_key(f"user_profile/{user_id}/{random_key}/profile_{variant_name}.webp")
-            
-            # Upload to S3
-            if not upload_photo_to_s3(processed_data, s3_key):
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Failed to upload {variant_name} image"
-                )
-            
-            # Store S3 key (with the public/ prefix for proper URL generation)
-            uploaded_keys[variant_name] = cloudfront_path
-            logger.info(f"Uploaded {variant_name} image with key: {cloudfront_path}")
+        # Track new S3 keys to exclude from cleanup
+        new_photo_s3_keys = [results.results[key].s3_key for key in results.results.keys()]
         
         logger.info(f"Successfully uploaded all profile images for user {user_id}")
         
@@ -112,10 +85,18 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
         
-        # Only delete old photos after successful database commit
-        if existing_objects:
-            logger.info(f"Deleting {len(existing_objects)} old profile photos after successful upload")
-            delete_s3_objects(existing_objects)
+        # Clean up ALL old photos from S3 after successful commit
+        # This is more robust than tracking individual URLs - it handles DB/S3 sync issues
+        try:
+            uploader.cleanup_old_media(
+                base_path=f"user_profile/{user_id}",
+                access_level="public",
+                exclude_keys=new_photo_s3_keys
+            )
+            logger.info(f"Cleaned up old profile photos for user {user_id}")
+        except Exception as cleanup_error:
+            # Log but don't fail the request if cleanup fails
+            logger.warning(f"Failed to clean up old photos from S3: {str(cleanup_error)}")
         
         # Return success response with dynamically generated URLs
         return StandardResponse(
@@ -147,36 +128,7 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         )
 
 if __name__ == "__main__":
-    from common.utils.utils_test import test_handler
-    
-    # Create a simple mock file that inherits from UploadFile
-    from fastapi import UploadFile as FastAPIUploadFile
-    from io import BytesIO
-    from PIL import Image
-    
-    class MockUploadFile(FastAPIUploadFile):
-        def __init__(self, filename: str = "test.jpg"):
-            # Create a valid test image programmatically
-            test_image = Image.new('RGB', (100, 100), color='red')
-            
-            # Save to BytesIO as JPEG
-            image_buffer = BytesIO()
-            test_image.save(image_buffer, format='JPEG', quality=90)
-            image_bytes = image_buffer.getvalue()
-            
-            # Reset buffer position
-            image_buffer.seek(0)
-            
-            # Initialize with proper parameters
-            super().__init__(
-                file=image_buffer,
-                filename=filename,
-                headers={"content-type": "image/jpeg"}
-            )
-            self._content = image_bytes
-        
-        async def read(self) -> bytes:
-            return self._content
+    from common.utils.utils_test import test_handler, MockUploadFile
     
     # Create test form data
     mock_file = MockUploadFile("test.jpg")

@@ -11,7 +11,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.config_settings import get_settings
-from common.utils.utils_photos import delete_s3_objects, list_profile_objects, get_org_profile_prefix
+from common.media.uploader import MediaUploader
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
 # Set up logging
@@ -41,9 +41,9 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
         org = org_result.scalars().first()
        
         if not org:
-            return StandardResponse(
-                status=ResponseStatus.FAILURE,
-                message=f"Profile with ID {profile_id} not found"
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Profile with ID {profile_id} not found"
             )
         
         # Check permissions
@@ -72,21 +72,7 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
             org.profile_photo_medium_url
         ])
         
-        # List all existing profile photo objects in S3 (independent check)
-        org_prefix = get_org_profile_prefix(org.id)
-        existing_objects = list_profile_objects(org_prefix)
-        
-        # Check if there's anything to delete
-        if not has_photos and not existing_objects:
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="No profile photos to delete",
-                data={
-                    "user_id": user_id, 
-                    "database_had_photos": False,
-                    "s3_objects_found": 0
-                }
-            )
+        # Even if DB says no photos, we'll clean S3 to handle sync issues
         
         # Update database first to clear photo keys (stored in URL columns)
         photo_data = {
@@ -104,21 +90,23 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
         await db.commit()
         logger.info(f"Successfully cleared photo keys from database for user {user_id}")
         
-        # Independent S3 cleanup
+        # Clean up ALL profile photos from S3 after successful DB update
+        # This handles DB/S3 sync issues by deleting everything under org's prefix
         s3_deletion_success = True
         s3_error_details = None
         
-        if existing_objects:
-            try:
-                logger.info(f"Deleting {len(existing_objects)} profile photo objects from S3")
-                delete_s3_objects(existing_objects)
-                logger.info(f"Successfully deleted {len(existing_objects)} S3 objects")
-            except Exception as s3_error:
-                s3_deletion_success = False
-                s3_error_details = str(s3_error)
-                logger.error(f"Failed to delete S3 objects: {s3_error}")
-        else:
-            logger.info("No S3 objects found to delete")
+        try:
+            uploader = MediaUploader()
+            s3_deletion_success = uploader.cleanup_old_media(
+                base_path=f"org_profile/{org.id}",
+                access_level="public"
+                # No exclude_keys - delete everything
+            )
+            logger.info(f"Successfully cleaned up all profile photos for org {org.id}")
+        except Exception as s3_error:
+            s3_deletion_success = False
+            s3_error_details = str(s3_error)
+            logger.error(f"Failed to clean up S3 objects: {s3_error}")
         
         # Return success response with detailed status
         return StandardResponse(
@@ -128,7 +116,6 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
                 "user_id": user_id,
                 "database_cleared": True,
                 "database_had_photos": has_photos,
-                "s3_objects_found": len(existing_objects),
                 "s3_deletion_success": s3_deletion_success,
                 "s3_error": s3_error_details
             }
@@ -137,27 +124,27 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
     except SQLAlchemyError as dbe:
         await db.rollback()
         logger.error(f"Database error deleting photos: {str(dbe)}")
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message="Database error occurred while deleting photos",
-            data={"user_id": user_id, "error": "DATABASE_ERROR", "details": str(dbe)}
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error occurred while deleting photos"
         )
+    except HTTPException:
+        raise
     except Exception as e:
         await db.rollback()
         logger.error(f"Unexpected error deleting photos: {str(e)}")
-        return StandardResponse(
-            status=ResponseStatus.ERROR,
-            message="An error occurred deleting your photos",
-            data={"user_id": user_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred deleting your photos"
         )
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     delete_request = OrgProfilePhotosDeleteRequest(
-        profile_id="example-org",
-        user_id=33,
-        active_org_id=7
+        profile_id="demo-org-san-francisco-2eab06",
+        user_id=1,
+        active_org_id=1
     )
 
     result = test_handler(handler, delete_request, stage='dev')

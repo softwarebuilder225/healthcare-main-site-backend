@@ -172,7 +172,7 @@ async def handler(request: OrgDetailRequest, db: DBSession):
             response.qr_code_url = org.qr_code_url
         else:
             # Generate new QR code
-            from common.utils.utils_qrcode import generate_qr_code
+            from common.media.qrcode import generate_qr_code
             qr_code_url = await generate_qr_code(
                 profile_type="org",
                 profile_id=org.org_uq_id

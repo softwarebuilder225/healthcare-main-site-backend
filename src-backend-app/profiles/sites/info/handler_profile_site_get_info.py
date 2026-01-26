@@ -210,7 +210,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             response.qr_code_url = site.qr_code_url
         else:
             # Generate new QR code
-            from common.utils.utils_qrcode import generate_qr_code
+            from common.media.qrcode import generate_qr_code
             qr_code_url = await generate_qr_code(
                 profile_type="site",
                 profile_id=site.kitsa_id
