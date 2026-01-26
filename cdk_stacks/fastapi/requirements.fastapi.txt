@@ -29,5 +29,7 @@ geoalchemy2
 pgvector
 openpyxl
 Pillow
+ffmpeg-python
 websockets
 qrcode[pil]
+better-profanity

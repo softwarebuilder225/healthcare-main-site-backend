@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Query, Depends, Request, File, UploadFile
 import logging
+from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
@@ -10,6 +11,10 @@ from common.security import with_rate_limit
 from social.follow.handler_social_follow_create import handler as handler_follow_create, FollowCreateRequest
 from social.follow.handler_social_follow_delete import handler as handler_unfollow, UnfollowRequest
 from social.follow.handler_social_follow_list   import handler as handler_follow_list, FollowListRequest
+from social.posts.write.handler_social_posts_write import handler as handler_post_create, PostCreateRequest
+from social.posts.write.handler_social_posts_edit import handler as handler_post_edit, PostEditRequest
+from social.posts.write.handler_social_posts_delete import handler as handler_post_delete, PostDeleteRequest
+from social.posts.feed.handler_social_posts_feed_get import handler as handler_feed_get, FeedRequest
 from common.sqlalchemy_models.social.enums import EntityType
 
 # Create router with prefix and tag
@@ -195,3 +200,353 @@ async def list_follow(
         limit=limit
     )
     return await handler_follow_list(request, db)
+
+
+# -----------------------------------------
+# Post Management
+# -----------------------------------------
+
+@with_rate_limit(requests=30, window=60)  # 30 post creations per minute
+@social_router.post("/posts/create", summary="Create a new post")
+async def create_post(
+    request: PostCreateRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Create a new post with optional media attachments.
+    
+    **JSON Body** (PostCreateRequest):
+    - **content**: Post text content (1-10,000 characters) - REQUIRED
+    - **post_type**: Type of post (create, trial_announcement, article, etc.) - default: "create"
+    - **visibility**: Visibility level (public, network, organization, private) - default: "public"
+    - **tags**: Array of strings, e.g., ["tag1", "tag2"] (max 20, each max 50 chars) - optional
+    - **parent_post_id**: ID of parent post for reposts - optional
+    - **media**: Array of media objects (files embedded) - optional
+      - **file**: The actual file to upload
+      - **media_type**: Type (image, video, pdf, document)
+      - **title**: Media title - optional
+      - **description**: Media description - optional
+      - **alt_text**: Alt text for accessibility - optional
+      - **media_order**: Display order (0-based) - optional
+    
+    **Media Upload**:
+    - Max 10 media files per post
+    - Files embedded directly in media objects
+    - Images: Automatically generates original, thumbnail, and medium sizes
+    - Videos: 500MB max, 10min duration max
+    - Documents: 25MB max
+    - Stored in S3: `public/social/posts/org/{org_id}/{post_uq_id}/{user_id}/` or `public/social/posts/{user_id}/{post_uq_id}/`
+    - Automatic cleanup if post creation fails
+    
+    **Poster Identity**:
+    - If user has active_org_id set → Post as organization
+    - Otherwise → Post as user
+    - User ID always tracked (who created the post)
+    
+    **Returns**: Complete post details including ID, engagement counts, and media count.
+    
+    **Cache invalidation**: Clears feed cache for the poster (user or org).
+    """
+    # Derive poster from user_context
+    user_id = user_context["user_id"]
+    active_org_id = user_context.get("active_org_id")
+    
+    # Always set user_id (who is posting)
+    request.user_id = user_id
+    
+    # Set organization_id if posting as org
+    if active_org_id:
+        request.organization_id = active_org_id
+    else:
+        request.organization_id = None
+    
+    result = await handler_post_create(request, db)
+    
+    # Custom cache invalidation: Need to invalidate feeds for the poster and their followers
+    from common.cache.route_cache import invalidate_cache_for_entities
+    from common.cache.redis_config import get_redis_client
+    
+    try:
+        redis = await get_redis_client()
+        
+        # Invalidate poster's feed cache (the entity that posted)
+        poster_entity_type = "org" if active_org_id else "user"
+        poster_entity_id = active_org_id if active_org_id else user_id
+        
+        # Invalidate poster's own feed and post list caches
+        # Note: We don't invalidate followers' feeds here (too expensive for large follower counts)
+        # Followers will see new posts when their feed cache expires (2-3 min TTL)
+        await invalidate_cache_for_entities(
+            keys=["social/feed", "social/posts/list"],
+            invalidation_params={
+                "entity_type": poster_entity_type,
+                "entity_id": poster_entity_id
+            },
+            redis=redis
+        )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed: {e}")
+    
+    return result
+
+
+@with_rate_limit(requests=30, window=60)  # 30 post edits per minute
+@social_router.put("/posts/edit", summary="Edit an existing post")
+async def edit_post(
+    request: PostEditRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Edit an existing post with optional media management.
+    
+    **JSON Body** (PostEditRequest):
+    - **post_uq_id**: Unique ID of the post to edit - REQUIRED
+    - **content**: Updated post text (1-10,000 characters) - optional
+    - **tags**: Array of strings, e.g., ["tag1", "tag2"] (max 20, each max 50 chars) - optional
+    - **delete_media_ids**: Array of media IDs to delete, e.g., [1, 2, 3] - optional
+    - **add_media**: Array of media objects (files embedded) - optional
+      - **file**: The actual file to upload
+      - **media_type**: Type (image, video, pdf, document)
+      - **title**: Media title - optional
+      - **description**: Media description - optional
+      - **alt_text**: Alt text for accessibility - optional
+      - **media_order**: Display order (0-based) - optional
+    
+    **Media Management**:
+    - Can add new media files (max 10 total per post)
+    - Can delete existing media by ID
+    - Files embedded directly in add_media objects
+    - Images: Automatically generates original, thumbnail, and medium sizes
+    - Deleted media automatically removed from S3
+    - Automatic cleanup if edit fails
+    
+    **Permissions**:
+    - Must be the post creator (user_id matches) OR
+    - Organization admin/superadmin can edit posts from their organization
+    
+    **Editing Rules**:
+    - Cannot change post_type or visibility (use delete + recreate instead)
+    - Sets is_edited = true and edited_at timestamp
+    - If no changes provided, returns current post state
+    - When org admin edits, user_id updates to editor and old user media cleaned
+    
+    **Returns**: Complete updated post details including media count.
+    
+    **Cache invalidation**: Clears feed cache and post detail cache.
+    """
+    # Derive editor from user_context
+    user_id = user_context["user_id"]
+    active_org_id = user_context.get("active_org_id")
+    
+    # Set user_id and organization_id for ownership verification
+    request.user_id = user_id
+    request.organization_id = active_org_id
+    
+    result = await handler_post_edit(request, db)
+    
+    # Custom cache invalidation
+    from common.cache.route_cache import invalidate_cache_for_entities
+    from common.cache.redis_config import get_redis_client
+    
+    try:
+        redis = await get_redis_client()
+        
+        # Invalidate poster's feed, post list, and the specific post detail cache
+        poster_entity_type = "org" if active_org_id else "user"
+        poster_entity_id = active_org_id if active_org_id else user_id
+        
+        await invalidate_cache_for_entities(
+            keys=["social/feed", "social/posts/list", "social/posts/detail"],
+            invalidation_params={
+                "entity_type": poster_entity_type,
+                "entity_id": poster_entity_id,
+                "post_uq_id": request.post_uq_id
+            },
+            redis=redis
+        )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed: {e}")
+    
+    return result
+
+
+@with_rate_limit(requests=30, window=60)  # 30 post deletions per minute
+@social_router.delete("/posts/delete", summary="Delete a post")
+async def delete_post(
+    request: PostDeleteRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Delete a post or specific media from a post.
+    
+    **JSON Body** (PostDeleteRequest):
+    - **post_uq_id**: Unique ID of the post - REQUIRED
+    - **media_ids**: Optional array of media IDs to delete, e.g., [1, 2, 3] - OPTIONAL
+      - If provided: Only deletes specified media files (post remains)
+      - If not provided: Deletes entire post (soft delete)
+    
+    **Permissions**:
+    - Post creator can delete their own post/media
+    - Organization admin/superadmin can delete posts/media from their organization
+    - Kitsa admin/superadmin can delete any post/media
+    
+    **Behavior**:
+    - **Delete entire post** (when media_ids not provided):
+      - Soft delete (sets is_deleted = true)
+      - Automatically removes all associated media from S3
+      - Post remains in database for audit/recovery
+    - **Delete specific media** (when media_ids provided):
+      - Permanently removes specified media from database
+      - Removes media files from S3
+      - Post remains active with remaining media
+    
+    **Returns**: Deletion confirmation with timestamp, media count, and post_deleted flag.
+    
+    **Cache invalidation**: Clears feed cache and post detail cache.
+    
+    **Example JSON Body (Delete entire post)**:
+    ```json
+    {
+      "post_uq_id": "2014309371048792339"
+    }
+    ```
+    
+    **Example JSON Body (Delete only media)**:
+    ```json
+    {
+      "post_uq_id": "2014309371048792339",
+      "media_ids": [1, 2, 3]
+    }
+    ```
+    """
+    # Derive user context
+    user_id = user_context["user_id"]
+    active_org_id = user_context.get("active_org_id")
+    
+    # Set user_id and organization_id for permission checks
+    request.user_id = user_id
+    request.organization_id = active_org_id
+    
+    result = await handler_post_delete(request, db)
+    
+    # Custom cache invalidation
+    from common.cache.route_cache import invalidate_cache_for_entities
+    from common.cache.redis_config import get_redis_client
+    
+    try:
+        redis = await get_redis_client()
+        
+        # Invalidate all feed caches and post detail cache
+        await invalidate_cache_for_entities(
+            keys=["social/feed", "social/posts/list", "social/posts/detail"],
+            invalidation_params={
+                "post_uq_id": request.post_uq_id
+            },
+            redis=redis
+        )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed: {e}")
+    
+    return result
+
+
+# -----------------------------------------
+# Feed Retrieval
+# -----------------------------------------
+
+@with_rate_limit(requests=100, window=60)  # 100 feed requests per minute
+@social_router.get("/feed", summary="Get personalized user feed")
+@with_cache(
+    key="social/feed",
+    invalidation_keys=["user_id"],
+    ttl=180  # 3 minutes cache - short TTL for fresh feeds
+)
+async def get_feed(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of posts per page")
+):
+    """
+    Get personalized feed of posts for the logged-in user.
+    
+    **Feed Logic**:
+    - Includes posts from users and organizations that the user follows
+    - Includes the user's own posts
+    - Only shows public posts (visibility=public)
+    - Excludes deleted posts (is_deleted=false)
+    - Ordered by created_at DESC (newest first)
+    
+    **Parameters**:
+    - **page**: Page number for pagination (0-based, default: 0)
+    - **limit**: Number of posts per page (1-100, default: 20)
+    
+    **Response Includes**:
+    - Post content and metadata (tags, type, visibility)
+    - Author details (name, username/slug, profile photo)
+    - Engagement counts (likes, comments, reposts, views)
+    - Media count for the post
+    - user_liked: Whether the requesting user has liked this post
+    - is_following_author: Whether the requesting user follows the post author
+    - Pagination metadata (total posts, total pages)
+    
+    **Cache Strategy**:
+    - Feed is cached for 3 minutes per user
+    - Cache automatically refreshes after TTL expires
+    - Cache invalidated when user creates/edits their own posts
+    - Followers see new posts from followed entities when their cache expires (no aggressive invalidation)
+    
+    **Example Response**:
+    ```json
+    {
+      "status": "SUCCESS",
+      "message": "Feed retrieved successfully",
+      "data": [
+        {
+          "post_uq_id": "abc123xyz",
+          "post_id": 456,
+          "author": {
+            "entity_type": "USER",
+            "entity_id": 789,
+            "name": "John Doe",
+            "username_or_slug": "johndoe",
+            "profile_photo_url": "https://cdn.example.com/photos/johndoe.jpg"
+          },
+          "content": "Excited to announce our new trial!",
+          "post_type": "trial_announcement",
+          "visibility": "public",
+          "tags": ["oncology", "phase3"],
+          "like_count": 42,
+          "comment_count": 15,
+          "repost_count": 5,
+          "view_count": 230,
+          "is_edited": false,
+          "edited_at": null,
+          "created_at": "2024-01-15T10:30:00",
+          "media_count": 2,
+          "user_liked": true,
+          "is_following_author": true
+        }
+      ],
+      "pagination": {
+        "page": 0,
+        "limit": 20,
+        "total": 156,
+        "total_pages": 8
+      }
+    }
+    ```
+    """
+    # User ID from auth context
+    user_id = user_context["user_id"]
+    
+    request = FeedRequest(
+        user_id=user_id,
+        page=page,
+        limit=limit
+    )
+    
+    return await handler_feed_get(request, db)
