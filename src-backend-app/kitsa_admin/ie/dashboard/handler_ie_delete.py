@@ -8,12 +8,7 @@ from typing import Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import (
-    IESource,
-    KitsaIESplit,
-    IEQueryMapping,
-    QueryRegistry
-)
+from common.sqlalchemy_models.smart_match.ie import IESource
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 
 
@@ -98,7 +93,6 @@ async def delete_ie_source(form: DeleteIESourceForm, db: DBSession):
         response_data = {
             "deleted_ie_source": {
                 "trial_id": form.trial_id,
-                "version_id": form.version_id,
                 "id": ie_source_id
             },
             "cascade_info": {

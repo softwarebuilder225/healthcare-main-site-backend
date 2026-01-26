@@ -110,6 +110,30 @@ def upgrade() -> None:
     )
 
     create_table_safely(
+        'kitsa_ie_source_trial_info',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('ie_source_id', sa.BigInteger(), nullable=False),
+            sa.Column('trial_display_name', sa.String(20), nullable=False),
+            sa.Column('trial_title', sa.String(512), nullable=True),
+            sa.Column('conditions', sa.ARRAY(sa.String), nullable=True),
+            sa.Column("trial_info",sa.Text(), nullable=True),
+            sa.Column('sponsors', sa.ARRAY(sa.String(100)), server_default='{}', nullable=True),
+
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True)
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['ie_source_id'], ['smart_match.kitsa_ie_source.id'], ondelete='CASCADE'),
+            sa.UniqueConstraint('ie_source_id', name='uq_kitsa_ie_source_trial_info'),
+        ],
+        schema=schema,
+    )
+
+    create_table_safely(
         'my_pre_screening_eligibilities_weight',
         [
             sa.Column('id', sa.Integer(), autoincrement=True, nullable=False),
@@ -563,6 +587,7 @@ def downgrade() -> None:
     # drop pre-screening  and IE child tables first
     op.drop_table('my_pre_screening_trial_info', schema=schema)
     op.drop_table('my_pre_screening_eligibilities_weight', schema=schema)
+    op.drop_table('kitsa_ie_source_trial_info', schema=schema)
     op.drop_table('kitsa_ie_interim_local_code', schema=schema)
     op.drop_table('kitsa_ie_interim_global_code', schema=schema)
     op.drop_table('kitsa_ie_query_registry', schema=schema)
