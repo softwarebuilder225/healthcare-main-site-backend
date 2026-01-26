@@ -7,7 +7,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource
+from common.sqlalchemy_models.smart_match.ie import IESource, IESourceTrialInfo
 
 
 logger = logging.getLogger(__name__)
@@ -40,19 +40,23 @@ async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
     Get complete IESource (Inclusion/Exclusion criteria source) details.
     """
     
-    # Query IESource by natural key
-    query = select(IESource).where(
-        IESource.id == form.trial_id,
+    # Query IESource with left join to IESourceTrialInfo
+    query = (
+        select(IESource, IESourceTrialInfo)
+        .outerjoin(IESourceTrialInfo, IESource.id == IESourceTrialInfo.ie_source_id)
+        .where(IESource.id == form.trial_id)
     )
     
     result = await db.execute(query)
-    ie_source = result.scalar_one_or_none()
+    row = result.first()
     
-    if ie_source is None:
+    if row is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"IESource not found for trial {form.trial_id}"
         )
+    
+    ie_source, trial_info = row
     
     # Build basic criteria from IESource
     basic_criteria = [
@@ -73,6 +77,17 @@ async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
         }
     ]
     
+    # Build trial info from the joined IESourceTrialInfo
+    trial_info_data = None
+    if trial_info:
+        trial_info_data = {
+            "trial_display_name": trial_info.trial_display_name,
+            "trial_title": trial_info.trial_title,
+            "conditions": trial_info.conditions or [],
+            "trial_info": trial_info.trial_info,
+            "sponsors": trial_info.sponsors or [],
+        }
+    
     # Build response
     response_data = {
         "id": ie_source.id,
@@ -81,6 +96,7 @@ async def get_ie_source_details(form: GetIESourceDetailsForm, db: DBSession):
         "version_name": ie_source.version_name or "",
         "eligibility_criteria": ie_source.criteria or "",
         "basic_criteria": basic_criteria,
+        "trial_info": trial_info_data,
         "tags": ie_source.tags or [],
         "notes": ie_source.notes,
         "source": ie_source.source,

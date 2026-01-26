@@ -14,7 +14,7 @@ from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit
+from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IESourceTrialInfo
 from common.sqlalchemy_models.smart_match.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
@@ -50,22 +50,24 @@ class UpdateOrganizationsForm(BaseModel):
     }
 
 
-async def get_ie_source(trial_id: int, db: DBSession) -> IESource:
-    query = select(IESource).where(
-        and_(
-            IESource.id == trial_id,
-        )
+async def get_ie_source(trial_id: int, db: DBSession) -> tuple[IESource, Optional[IESourceTrialInfo]]:
+    """Get IESource and its associated IESourceTrialInfo"""
+    query = (
+        select(IESource, IESourceTrialInfo)
+        .outerjoin(IESourceTrialInfo, IESource.id == IESourceTrialInfo.ie_source_id)
+        .where(IESource.id == trial_id)
     )
     result = await db.execute(query)
-    ie_source = result.scalar_one_or_none()
+    row = result.first()
     
-    if not ie_source:
+    if not row:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"IESource not found for id={trial_id}"
         )
     
-    return ie_source
+    ie_source, trial_info = row
+    return ie_source, trial_info
 
 
 async def get_existing_prescreenings(ie_source_id: int, db: DBSession) -> dict:
@@ -132,6 +134,7 @@ async def populate_eligibility_weights(
 async def create_prescreening_for_org(
     org_id: int,
     ie_source: IESource,
+    ie_source_trial_info: Optional[IESourceTrialInfo],
     ie_splits: List[KitsaIESplit],
     db: DBSession,
     user_id: int,
@@ -142,7 +145,7 @@ async def create_prescreening_for_org(
     new_prescreening = MyPreScreening(
         pre_screening_uq_id=MyPreScreening.generate_pre_screening_id(),
         org_id=org_id,
-        trial_identifier=ie_source.trial_id,
+        trial_identifier=ie_source_trial_info.trial_display_name if ie_source_trial_info else ie_source.trial_id,
         trial_id_ie_source=ie_source.id,
         protocol_version_name=ie_source.version_name or f"v{ie_source.version_id}",
         status=PreScreeningStatus.DRAFT,
@@ -155,13 +158,13 @@ async def create_prescreening_for_org(
     db.add(new_prescreening)
     await db.flush()  # Get the ID without committing
     
-    # Create PreScreeningTrialInfo
+    # Create PreScreeningTrialInfo, populate from IESourceTrialInfo if available
     trial_info = PreScreeningTrialInfo(
         trial_id=new_prescreening.id,
-        trial_title=None,  # To be populated from external source
-        conditions=[],
-        trial_info=None,
-        sponsors=[],
+        trial_title=ie_source_trial_info.trial_title if ie_source_trial_info else None,
+        conditions=ie_source_trial_info.conditions if ie_source_trial_info else [],
+        trial_info=ie_source_trial_info.trial_info if ie_source_trial_info else None,
+        sponsors=ie_source_trial_info.sponsors if ie_source_trial_info else [],
         created_by=user_id,
         updated_by=user_id,
     )
@@ -198,8 +201,8 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     - Reactivates archived organizations if they're in the input
     - Keeps existing active assignments unchanged
     """
-    # 1. Get the IESource
-    ie_source = await get_ie_source(form.trial_id, db)
+    # 1. Get the IESource with its trial info
+    ie_source, ie_source_trial_info = await get_ie_source(form.trial_id, db)
     
     # 2. Get IE splits for this IESource
     ie_splits = await get_ie_splits(ie_source.id, db)
@@ -226,7 +229,9 @@ async def update_organizations(form: UpdateOrganizationsForm, db: DBSession):
     
     # 6. Process organizations to add (new assignments)
     for org_id in orgs_to_add:
-        new_prescreening = await create_prescreening_for_org(org_id, ie_source, ie_splits, db, form.user_id)
+        new_prescreening = await create_prescreening_for_org(
+            org_id, ie_source, ie_source_trial_info, ie_splits, db, form.user_id
+        )
 
         created.append({
             "org_id": org_id,
