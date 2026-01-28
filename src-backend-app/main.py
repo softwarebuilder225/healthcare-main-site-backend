@@ -19,6 +19,7 @@ from media.authenticated_media_routes   import authenticated_media_router
 from volunteers.volunteer_routes        import volunteers_router
 from prescreening.prescreening_routes   import prescreening_router
 from _websocket.websocket_routes        import websocket_router
+from social.social_routes               import social_router
 
 from common.db.lifecycle                import lifespan as db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
@@ -260,6 +261,7 @@ app.include_router(authenticated_media_router   , prefix="/media"           , ta
 app.include_router(volunteers_router            , prefix="/volunteers"      , tags=["volunteer", "patient"])
 app.include_router(prescreening_router          , prefix="/prescreening"    , tags=["prescreening"])
 app.include_router(websocket_router             , prefix="/ws"              , tags=["websocket"])
+app.include_router(social_router                , prefix="/social"          , tags=["social"])
 
 # Root endpoint
 @app.get("/")
