@@ -7,7 +7,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource
+from common.sqlalchemy_models.smart_match.ie import IESource, IESourceTrialInfo
 
 
 logger = logging.getLogger(__name__)
@@ -28,13 +28,6 @@ class BasicCriterion(BaseModel):
         return v
 
 
-class SponsorInfo(BaseModel):
-    """Sponsor information"""
-    name: str = Field(..., description="Sponsor name")
-    agency_class: Optional[str] = Field(None, description="Agency class")
-    lead_or_collaborator: Optional[str] = Field(None, description="Lead or collaborator")
-
-
 class UpdateIESourceForm(BaseModel):
     """Request parameters for creating or updating an IESource (Inclusion/Exclusion criteria source)"""
     user_id: Optional[int] = Field(None, description="User ID making the request")
@@ -47,7 +40,7 @@ class UpdateIESourceForm(BaseModel):
     trial_display_name: Optional[str]               = Field(None, description="Display name for the trial")
     trial_title:        Optional[str]               = Field(None, description="Trial title/brief title")
     conditions:         Optional[List[str]]         = Field(default_factory=list, description="List of conditions")
-    sponsors:           Optional[List[SponsorInfo]] = Field(default_factory=list, description="List of sponsors")
+    sponsors:           Optional[List[str]]         = Field(default_factory=list, description="List of sponsors")
 
     # Eligibility criteria - stored in IESource
     eligibility_criteria:   Optional[str]                   = Field(None, description="Full eligibility criteria text")
@@ -66,13 +59,7 @@ class UpdateIESourceForm(BaseModel):
                 "trial_display_name": "Drug X Diabetes Study",
                 "trial_title": "Phase III Study of Drug X in Type 2 Diabetes",
                 "conditions": ["Type 2 Diabetes", "Hyperglycemia"],
-                "sponsors": [
-                    {
-                        "name": "Pharma Corporation",
-                        "agency_class": "industry",
-                        "lead_or_collaborator": "lead"
-                    }
-                ],
+                "sponsors": ["Pharma Corporation"],
                 "eligibility_criteria": "Inclusion Criteria:\n- Age 18-65\n- Diagnosed with Type 2 Diabetes\n\nExclusion Criteria:\n- Pregnant or nursing",
                 "basic_criteria": [
                     {
@@ -109,17 +96,22 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
 
         logger.info(f"Updating IESource for trial: {form.trial_id}")
 
-        ie_query = select(IESource).where(
-            IESource.id == form.trial_id
+        # Query IESource with left join to IESourceTrialInfo
+        ie_query = (
+            select(IESource, IESourceTrialInfo)
+            .outerjoin(IESourceTrialInfo, IESource.id == IESourceTrialInfo.ie_source_id)
+            .where(IESource.id == form.trial_id)
         )
         ie_result = await db.execute(ie_query)
-        ie_source = ie_result.scalar_one_or_none()
+        row = ie_result.first()
         
-        if ie_source is None:
+        if row is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"IESource not found for trial {form.trial_id}"
             )
+
+        ie_source, trial_info = row
 
         # Update IESource fields
         if form.eligibility_criteria:
@@ -143,9 +135,52 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
             elif criterion.criteria_type == 'gender':
                 ie_source.gender = criterion.criteria_text.upper()
 
+        ie_source.updated_by = form.user_id
+
+        # Update or create IESourceTrialInfo if trial info provided
+        if form.trial_title or form.trial_display_name or form.conditions or form.sponsors:
+            if trial_info is None:
+                # Create new IESourceTrialInfo
+                trial_info = IESourceTrialInfo(
+                    ie_source_id=ie_source.id,
+                    trial_display_name=form.trial_display_name,
+                    trial_title=form.trial_title,
+                    conditions=form.conditions or [],
+                    trial_info=None,  # Could be populated later if needed
+                    sponsors=form.sponsors or [],
+                    created_by=form.user_id,
+                    updated_by=form.user_id,
+                )
+                db.add(trial_info)
+            else:
+                # Update existing IESourceTrialInfo
+                if form.trial_display_name:
+                    trial_info.trial_display_name = form.trial_display_name
+                if form.trial_title:
+                    trial_info.trial_title = form.trial_title
+                if form.conditions:
+                    trial_info.conditions = form.conditions
+                if form.sponsors:
+                    trial_info.sponsors = form.sponsors
+
+                trial_info.updated_by = form.user_id
+
         # Commit changes
         await db.commit()
         await db.refresh(ie_source)
+        if trial_info:
+            await db.refresh(trial_info)
+        
+        # Build trial info response
+        trial_info_response = None
+        if trial_info:
+            trial_info_response = {
+                "trial_display_name": trial_info.trial_display_name,
+                "trial_title": trial_info.trial_title,
+                "conditions": trial_info.conditions or [],
+                "trial_info": trial_info.trial_info,
+                "sponsors": trial_info.sponsors or [],
+            }
         
         # Build response
         response_data = {
@@ -160,12 +195,7 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
                 "tags": ie_source.tags,
                 "notes": ie_source.notes,
             },
-            "trial_info": {
-                "trial_title": form.trial_title,
-                "trial_display_name": form.trial_display_name,
-                "conditions": form.conditions,
-                "sponsors": [s.model_dump() for s in form.sponsors],
-            },
+            "trial_info": trial_info_response,
             "version_id": ie_source.version_id
         }
         
@@ -212,13 +242,7 @@ if __name__ == "__main__":
         version_name="Protocol v1.3 - Updated",
         trial_title="Phase III Study of Drug X in Type 2 Diabetes - Updated",
         conditions=["Type 2 Diabetes", "Hyperglycemia", "Obesity"],
-        sponsors=[
-            SponsorInfo(
-                name="Pharma Corporation",
-                agency_class="industry",
-                lead_or_collaborator="lead"
-            )
-        ],
+        sponsors=["Pharma Corporation"],
         eligibility_criteria="Updated eligibility criteria",
         basic_criteria=[
             BasicCriterion(criteria_id=1, criteria_type="minimum_age", criteria_text="21"),

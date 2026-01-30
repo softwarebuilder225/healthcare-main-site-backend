@@ -15,6 +15,7 @@ from common.sqlalchemy_models.sites.curation import SiteCurationMaster, SiteCura
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
+from common.sqlalchemy_models.smart_match.ie import IESource
 from common.sqlalchemy_models.smart_match.smart_match import SmartMatchStatus
 from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
@@ -579,9 +580,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         elif module == 'my_prescreenings_dashboard':
             if kitsa_admin:
                 tags_query = select(
-                    func.unnest(MyPreScreening.tags).label('tag')
+                    func.unnest(IESource.tags).label('tag')
                 ).where(
-                    MyPreScreening.tags.isnot(None)
+                    IESource.tags.isnot(None)
                 ).distinct()
             else:
                 tags_query = select(
