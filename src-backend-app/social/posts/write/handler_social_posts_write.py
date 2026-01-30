@@ -31,8 +31,6 @@ class MediaCreateRequest(BaseModel):
     """Metadata for a media file (file uploaded separately)"""
     file: Optional[UploadFile] = Field(None, description="The actual file to upload")
     media_type: str = Field(..., description="Type of media: image, video, pdf, document")
-    title: Optional[str] = Field(None, description="Media title")
-    description: Optional[str] = Field(None, description="Media description")
     alt_text: Optional[str] = Field(None, description="Alt text for accessibility")
     media_order: int = Field(0, description="Display order")
     
@@ -178,13 +176,9 @@ async def parse_post_create_request(request: Request) -> PostCreateRequest:
                 # Only include media items that have files
                 if file and hasattr(file, 'filename'):
                     # Get optional fields
-                    title_key = f"media[{media_index}][title]"
-                    description_key = f"media[{media_index}][description]"
                     alt_text_key = f"media[{media_index}][alt_text]"
                     media_order_key = f"media[{media_index}][media_order]"
                     
-                    title = form_data.get(title_key)
-                    description = form_data.get(description_key)
                     alt_text = form_data.get(alt_text_key)
                     
                     # Parse media_order (default to 0)
@@ -200,8 +194,6 @@ async def parse_post_create_request(request: Request) -> PostCreateRequest:
                     media_item = MediaCreateRequest(
                         file=file,
                         media_type=media_type,
-                        title=title,
-                        description=description,
                         alt_text=alt_text,
                         media_order=media_order
                     )
@@ -316,8 +308,6 @@ async def handler(request: PostCreateRequest, db: DBSession):
                         uploaded_media_files.append({
                             "media_type": media_item.media_type,
                             "filename": media_item.file.filename,
-                            "title": media_item.title or media_item.file.filename,
-                            "description": media_item.description,
                             "alt_text": media_item.alt_text,
                             "media_order": media_item.media_order,
                             **upload_result
@@ -364,8 +354,6 @@ async def handler(request: PostCreateRequest, db: DBSession):
                     media_original_url=media_item["media_original_url"],
                     media_thumbnail_url=media_item.get("media_thumbnail_url"),
                     media_medium_url=media_item.get("media_medium_url"),
-                    title=media_item.get("title"),
-                    description=media_item.get("description"),
                     alt_text=media_item.get("alt_text"),
                     media_order=media_item.get("media_order", 0),
                     file_size=media_item.get("file_size"),
