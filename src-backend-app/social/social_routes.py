@@ -228,13 +228,6 @@ async def create_post(
     - **visibility**: Visibility level (public, network, organization, private) - default: "public"
     - **tags**: Array of strings, e.g., ["tag1", "tag2"] (max 20, each max 50 chars) - optional
     - **parent_post_id**: ID of parent post for reposts - optional
-    - **media**: Array of media objects (files embedded) - optional
-      - **file**: The actual file to upload
-      - **media_type**: Type (image, video, pdf, document)
-      - **title**: Media title - optional
-      - **description**: Media description - optional
-      - **alt_text**: Alt text for accessibility - optional
-      - **media_order**: Display order (0-based) - optional
     
     **Multipart/Form-Data** (for media uploads):
     - **content**: Post text content (1-10,000 characters) - REQUIRED
@@ -244,8 +237,6 @@ async def create_post(
     - **parent_post_id**: ID of parent post - optional
     - **media[N][file]**: File to upload - optional
     - **media[N][media_type]**: Type (image, video, pdf, document) - required if file provided
-    - **media[N][title]**: Media title - optional
-    - **media[N][description]**: Media description - optional
     - **media[N][alt_text]**: Alt text - optional
     - **media[N][media_order]**: Display order (0-based) - optional
     
