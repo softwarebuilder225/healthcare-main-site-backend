@@ -227,8 +227,6 @@ async def handler(request: PostEditRequest, db: DBSession):
                         uploaded_media_files.append({
                             "media_type": media_item.media_type,
                             "filename": media_item.file.filename,
-                            "title": media_item.title or media_item.file.filename,
-                            "description": media_item.description,
                             "alt_text": media_item.alt_text,
                             "media_order": media_item.media_order,
                             **upload_result
@@ -252,8 +250,6 @@ async def handler(request: PostEditRequest, db: DBSession):
                     media_original_url=media_item["media_original_url"],
                     media_thumbnail_url=media_item.get("media_thumbnail_url"),
                     media_medium_url=media_item.get("media_medium_url"),
-                    title=media_item.get("title"),
-                    description=media_item.get("description"),
                     alt_text=media_item.get("alt_text"),
                     media_order=media_item.get("media_order", 0),
                     file_size=media_item.get("file_size"),
@@ -370,8 +366,6 @@ if __name__ == "__main__":
             MediaCreateRequest(
                 file=MockUploadFile("updated_facility.jpg", size=(800, 600), color='purple'),
                 media_type="image",
-                title="New Trial Photo",
-                description="Updated facility image",
                 alt_text="Clinical trial facility",
                 media_order=0
             )

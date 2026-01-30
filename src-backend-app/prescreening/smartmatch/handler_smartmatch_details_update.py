@@ -1,6 +1,7 @@
 # handler_smartmatch_details_update.py
 
 import logging
+from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,6 +17,7 @@ from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IEQu
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.utils.prescreen.smart_match import calculate_smart_match_score, get_criteria_weight_category
 from common.utils.prescreen.default_workflows import get_default_workflows
+from common.utils.utils_user_details import _get_user_details
 
 
 logger = logging.getLogger(__name__)
@@ -152,6 +154,8 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
                                 rec.verified = criteria_data['verified']
                             if 'notes' in criteria_data:
                                 rec.notes = criteria_data['notes']
+                        rec.updated_by = form.user_id
+                        rec.updated_at = datetime.now(timezone.utc)
                         break
                         
                     elif criteria_type in ["inclusion", "exclusion"]:
@@ -183,6 +187,9 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
                                         rec.feedback = criteria_update.feedback
                                 break
         
+                        rec.updated_by = form.user_id
+                        rec.updated_at = datetime.now(timezone.utc)
+
         # Check if we need to recalculate smart match score
         verified_updated = False
         details_dict = form.smart_match_details.model_dump(exclude_none=True)
@@ -328,9 +335,12 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
         first_detail = all_details[0][0]
         last_updated_timestamp = first_detail.updated_at.strftime("%Y-%m-%d %H:%M:%S") if first_detail.updated_at else None
         last_updated_user_id = first_detail.updated_by
+        user_details = await _get_user_details(db, [last_updated_user_id])
+        last_updated_user_name = user_details.get(last_updated_user_id, {}).get('name')
     else:
         last_updated_timestamp = None
         last_updated_user_id = None
+        last_updated_user_name = None
     
     # Set basic info
     if volunteer:
@@ -359,6 +369,7 @@ async def update_smart_match_details(form: UpdateSmartMatchDetailsForm, db: DBSe
     output['smart_match_workflow'] = smart_match_workflow
     output['last_updated_display_date'] = last_updated_timestamp
     output['last_updated_user_id'] = last_updated_user_id
+    output['last_updated_user_name'] = last_updated_user_name
     
     # Process all details
     for detail, criteria_weight, query_map_relation, query_id, query_heading, query_text in all_details:

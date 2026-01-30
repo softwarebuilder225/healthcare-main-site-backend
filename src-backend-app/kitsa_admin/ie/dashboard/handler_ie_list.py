@@ -7,11 +7,12 @@ from pydantic   import BaseModel, Field, field_validator
 from sqlalchemy import asc, func, cast, String, select
 
 from common.db.dependencies                 import DBSession
-from common.models.api_models               import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match   import IESource
-from common.sqlalchemy_models.smart_match   import MyPreScreening
-from common.sqlalchemy_models.user.org      import Organization
 from common.utils.pagination                import get_pagination_dict
+from common.models.api_models               import StandardResponse, ResponseStatus
+
+from common.sqlalchemy_models.user.org                  import Organization
+from common.sqlalchemy_models.smart_match.ie            import IESource, IESourceTrialInfo
+from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
 
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ class IEDashboardItem(BaseModel):
     tags: Optional[list]
     trial_display_name: Optional[str]
     org_ids: Optional[list[Dict[str, Any]]]
+    trial_info: Optional[Dict[str, Any]]
 
     @field_validator('org_ids', mode='before')
     def parse_org_ids(cls, v):
@@ -135,8 +137,12 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
             filtered_sources.c.source,
             filtered_sources.c.notes,
             filtered_sources.c.tags,
-            # Aggregate MyPreScreening fields to get trial_display_name
-            func.max(MyPreScreening.trial_identifier).label('trial_display_name'),
+            # Get trial info fields including trial_display_name
+            func.max(IESourceTrialInfo.trial_display_name).label('trial_display_name'),
+            func.max(IESourceTrialInfo.trial_title).label('trial_title'),
+            func.max(IESourceTrialInfo.conditions).label('conditions'),
+            func.max(IESourceTrialInfo.trial_info).label('trial_info_text'),
+            func.max(IESourceTrialInfo.sponsors).label('sponsors'),
             # Aggregate organization IDs
             func.array_agg(
                 func.distinct(
@@ -151,6 +157,9 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
             ).filter(Organization.id.is_not(None)).label('org_ids')
         ).select_from(
             filtered_sources
+        ).outerjoin(
+            IESourceTrialInfo,
+            filtered_sources.c.id == IESourceTrialInfo.ie_source_id
         ).outerjoin(
             MyPreScreening,
             filtered_sources.c.id == MyPreScreening.trial_id_ie_source
@@ -189,6 +198,16 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
         # Convert SQLAlchemy Row objects to dictionaries
         data = []
         for row in results:
+            # Build trial_info dict if we have data
+            trial_info_data = None
+            if row.trial_title or row.conditions or row.trial_info_text or row.sponsors:
+                trial_info_data = {
+                    "trial_title": row.trial_title,
+                    "conditions": row.conditions or [],
+                    "trial_info": row.trial_info_text,
+                    "sponsors": row.sponsors or [],
+                }
+            
             row_dict = IEDashboardItem(
                 id=row.id,
                 trial_id=row.trial_id,
@@ -202,7 +221,8 @@ async def handler(form: KitsaAdminIEDashboardForm, db: DBSession) -> Dict[str, A
                 notes=row.notes,
                 tags=row.tags if row.tags else [],
                 trial_display_name=row.trial_display_name,
-                org_ids=row.org_ids if row.org_ids and row.org_ids != [None] else []
+                org_ids=row.org_ids if row.org_ids and row.org_ids != [None] else [],
+                trial_info=trial_info_data
             )
             
             data.append(row_dict)

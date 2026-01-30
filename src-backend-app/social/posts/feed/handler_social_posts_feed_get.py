@@ -16,8 +16,10 @@ from common.sqlalchemy_models.social.social_media import Post, PostMedia, Follow
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.pagination import get_pagination_dict
+from common.utils.config_settings import get_settings
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 class FeedRequest(BaseModel):
@@ -34,6 +36,23 @@ class PostAuthorInfo(BaseModel):
     name: str
     username_or_slug: str
     profile_photo_url: Optional[str]
+
+
+class PostMediaInfo(BaseModel):
+    """Media information for a post"""
+    media_id: int
+    media_type: str
+    filename: Optional[str]
+    original_url: str
+    thumbnail_url: Optional[str]
+    medium_url: Optional[str]
+    alt_text: Optional[str]
+    media_order: int
+    file_size: Optional[int]
+    mime_type: Optional[str]
+    width: Optional[int]
+    height: Optional[int]
+    duration: Optional[int]  # For videos
 
 
 class FeedPostResponse(BaseModel):
@@ -53,6 +72,7 @@ class FeedPostResponse(BaseModel):
     edited_at: Optional[str]
     created_at: str
     media_count: int
+    media: List[PostMediaInfo]  # List of media attachments
     user_liked: bool  # Has the requesting user liked this post?
     is_following_author: bool  # Is the requesting user following the author?
 
@@ -164,11 +184,13 @@ async def handler(request: FeedRequest, db: DBSession):
         result = await db.execute(feed_query)
         posts = result.scalars().all()
         
-        # Step 3: Get media counts for each post
+        # Step 3: Get media for each post
         post_ids = [post.id for post in posts]
         media_counts = {}
+        media_by_post = {}
         
         if post_ids:
+            # Get media count
             media_count_query = select(
                 PostMedia.post_id,
                 func.count(PostMedia.id).label('count')
@@ -178,6 +200,20 @@ async def handler(request: FeedRequest, db: DBSession):
             
             media_result = await db.execute(media_count_query)
             media_counts = {row.post_id: row.count for row in media_result}
+            
+            # Get all media records for these posts
+            media_query = select(PostMedia).where(
+                PostMedia.post_id.in_(post_ids)
+            ).order_by(PostMedia.media_order.asc())
+            
+            media_records_result = await db.execute(media_query)
+            media_records = media_records_result.scalars().all()
+            
+            # Group media by post_id
+            for media in media_records:
+                if media.post_id not in media_by_post:
+                    media_by_post[media.post_id] = []
+                media_by_post[media.post_id].append(media)
         
         # Step 4: Get user's likes for these posts
         user_liked_post_ids = set()
@@ -241,6 +277,28 @@ async def handler(request: FeedRequest, db: DBSession):
             elif author.entity_id == user_id:  # User's own post
                 is_following = False  # Don't show "following" for own posts
             
+            # Build media info list for this post
+            media_list = []
+            post_media_records = media_by_post.get(post.id, [])
+            
+            for media in post_media_records:
+                media_info = PostMediaInfo(
+                    media_id=media.id,
+                    media_type=media.media_type,
+                    filename=media.filename,
+                    original_url=settings.s3_key_to_datastore_url(media.media_original_url),
+                    thumbnail_url=settings.s3_key_to_datastore_url(media.media_thumbnail_url) if media.media_thumbnail_url else None,
+                    medium_url=settings.s3_key_to_datastore_url(media.media_medium_url) if media.media_medium_url else None,
+                    alt_text=media.alt_text,
+                    media_order=media.media_order,
+                    file_size=media.file_size,
+                    mime_type=media.mime_type,
+                    width=media.width,
+                    height=media.height,
+                    duration=media.duration
+                )
+                media_list.append(media_info)
+            
             # Build post response
             feed_post = FeedPostResponse(
                 post_uq_id=post.post_uq_id,
@@ -258,6 +316,7 @@ async def handler(request: FeedRequest, db: DBSession):
                 edited_at=post.edited_at.isoformat() if post.edited_at else None,
                 created_at=post.created_at.isoformat() if post.created_at else None,
                 media_count=media_counts.get(post.id, 0),
+                media=media_list,
                 user_liked=(post.id in user_liked_post_ids),
                 is_following_author=is_following
             )

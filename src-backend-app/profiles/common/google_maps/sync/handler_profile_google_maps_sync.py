@@ -654,7 +654,7 @@ async def _delete_existing_photos(session, id: int, media_table, id_key: str, en
     logger.info(f"Deleted {len(photos_to_delete)} {entity_type} media records from database")
 
 
-def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_key: str, is_org: bool) -> Dict[str, str]:
+async def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_key: str, is_org: bool) -> Dict[str, str]:
     """Helper function to process and upload image variants to S3
     
     Args:
@@ -681,8 +681,7 @@ def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_k
     file_buffer.seek(0)
     temp_file = UploadFile(filename=f"google_maps_photo_{idx+1}.jpg", file=file_buffer)
     
-    # Use MediaUploader (note: this is synchronous wrapper)
-    import asyncio
+    # Use MediaUploader
     uploader = MediaUploader()
     upload_request = MediaUploadRequest(
         file=temp_file,
@@ -691,9 +690,8 @@ def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, upload_k
         media_category="gallery"
     )
     
-    # Run async upload in sync context
-    loop = asyncio.get_event_loop()
-    result = loop.run_until_complete(uploader.upload_single(upload_request))
+    # Await async upload
+    result = await uploader.upload_single(upload_request)
     
     logger.info(f"Uploaded photo {idx+1} with variants: {result.variant_urls}")
     return result.variant_urls
@@ -782,7 +780,7 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                 
                 # Process and upload images using helper function
                 try:
-                    uploaded_urls = _process_and_upload_image(file_data, path_id, idx, upload_key, is_org)
+                    uploaded_urls = await _process_and_upload_image(file_data, path_id, idx, upload_key, is_org)
                 except HTTPException as upload_error:
                     # Clean up any previously uploaded files for this batch (NOT existing photos)
                     logger.error(f"Upload failed for photo {idx+1}, cleaning up {len(uploaded_photos)} previously uploaded photos")

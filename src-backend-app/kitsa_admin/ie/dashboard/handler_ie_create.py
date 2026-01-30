@@ -8,7 +8,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource
+from common.sqlalchemy_models.smart_match.ie import IESource, IESourceTrialInfo
 
 
 logger = logging.getLogger(__name__)
@@ -29,13 +29,6 @@ class BasicCriterion(BaseModel):
         return v
 
 
-class SponsorInfo(BaseModel):
-    """Sponsor information"""
-    name: str = Field(..., description="Sponsor name")
-    agency_class: Optional[str] = Field(None, description="Agency class")
-    lead_or_collaborator: Optional[str] = Field(None, description="Lead or collaborator")
-
-
 class CreateIESourceForm(BaseModel):
     """Request parameters for creating or updating an IESource (Inclusion/Exclusion criteria source)"""
     user_id:    Optional[int] = Field(None, description="User ID making the request")
@@ -48,9 +41,10 @@ class CreateIESourceForm(BaseModel):
     # Trial information (for display/reference only, not stored in IESource)
     trial_display_name: Optional[str] = Field(None, description="Display name for the trial")
     trial_title: Optional[str] = Field(None, description="Trial title/brief title")
+
     conditions: List[str] = Field(default_factory=list, description="List of conditions")
-    sponsors: List[SponsorInfo] = Field(default_factory=list, description="List of sponsors")
-    
+    sponsors:   List[str] = Field(default_factory=list, description="List of sponsors")
+
     # Eligibility criteria - stored in IESource
     eligibility_criteria: str = Field(..., description="Full eligibility criteria text")
     basic_criteria: List[BasicCriterion] = Field(default_factory=list, description="Basic criteria (age, gender)")
@@ -70,11 +64,8 @@ class CreateIESourceForm(BaseModel):
                 "trial_title": "Phase III Study of Drug X in Type 2 Diabetes",
                 "conditions": ["Type 2 Diabetes", "Hyperglycemia"],
                 "sponsors": [
-                    {
-                        "name": "Pharma Corporation",
-                        "agency_class": "industry",
-                        "lead_or_collaborator": "lead"
-                    }
+                    "Pharma Corporation",
+                    "Research Institute"
                 ],
                 "eligibility_criteria": "Inclusion Criteria:\n- Age 18-65\n- Diagnosed with Type 2 Diabetes\n\nExclusion Criteria:\n- Pregnant or nursing",
                 "basic_criteria": [
@@ -135,7 +126,9 @@ async def create_ie_source(form: CreateIESourceForm, db: DBSession):
             criteria_final_yn=False,
             interim_yn=False,
             tags=form.tags,
-            notes=form.notes
+            notes=form.notes,
+            created_by=form.user_id,
+            updated_by=form.user_id,
         )
         db.add(ie_source)
         
@@ -154,9 +147,26 @@ async def create_ie_source(form: CreateIESourceForm, db: DBSession):
             elif criterion.criteria_type == 'gender':
                 ie_source.gender = criterion.criteria_text.upper()
         
+        # Flush to get the IE source ID before creating trial_info
+        await db.flush()
+        
+        # Create IESourceTrialInfo
+        trial_info = IESourceTrialInfo(
+            ie_source_id=ie_source.id,
+            trial_display_name=form.trial_display_name,
+            trial_title=form.trial_title,
+            conditions=form.conditions,
+            trial_info=None,  # Can be populated later if needed
+            sponsors=form.sponsors or [],
+            created_by=form.user_id,
+            updated_by=form.user_id,
+        )
+        db.add(trial_info)
+        
         # Commit changes
         await db.commit()
         await db.refresh(ie_source)
+        await db.refresh(trial_info)
         
         # Build response
         response_data = {
@@ -172,10 +182,10 @@ async def create_ie_source(form: CreateIESourceForm, db: DBSession):
                 "notes": ie_source.notes,
             },
             "trial_info": {
-                "trial_title": form.trial_title,
-                "trial_display_name": form.trial_display_name,
-                "conditions": form.conditions,
-                "sponsors": [s.model_dump() for s in form.sponsors],
+                "trial_title": trial_info.trial_title,
+                "trial_display_name": trial_info.trial_display_name,
+                "conditions": trial_info.conditions,
+                "sponsors": trial_info.sponsors,
             },
             "operation": "created",
             "version_id": ie_source.version_id
@@ -231,18 +241,7 @@ if __name__ == "__main__":
         trial_display_name="Drug X Diabetes Study",
         trial_title="Phase III Study of Drug X in Type 2 Diabetes",
         conditions=["Type 2 Diabetes", "Hyperglycemia"],
-        sponsors=[
-            SponsorInfo(
-                name="Pharma Corporation",
-                agency_class="industry",
-                lead_or_collaborator="lead"
-            ),
-            SponsorInfo(
-                name="Research Institute",
-                agency_class="other",
-                lead_or_collaborator="collaborator"
-            )
-        ],
+        sponsors=["Pharma Corporation", "Research Institute"],
         eligibility_criteria="Inclusion Criteria:\n- Age 18-65\n- Diagnosed with Type 2 Diabetes\n\nExclusion Criteria:\n- Pregnant or nursing",
         basic_criteria=[
             BasicCriterion(criteria_id=1, criteria_type="minimum_age", criteria_text="18"),
