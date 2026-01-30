@@ -31,7 +31,6 @@ def upgrade() -> None:
     
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match'                          , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_details'                  , 'smart_match')
-    create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_jobs'                     , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_relevant_info'            , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_facility'                 , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'kitsa_smart_match_llm_results'              , 'smart_match')
@@ -41,6 +40,13 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'my_pre_screening'                           , 'smart_match')
     create_indexes_for_unique_constraints(list_uq_idx, 'my_pre_screening_trial_info'                , 'smart_match')
 
+    create_index_if_not_exists(
+        'idx_smart_match_filtering', 'kitsa_smart_match',
+        columns=[
+            'org_id', 'trial_id', 'run_basic_smart_match', 'smart_match_basic_exclusion_met',
+            'smart_match_interim_exclusion_met', 'run_relevant_info'
+        ],
+        schema='smart_match')
 
 
 def downgrade() -> None:
