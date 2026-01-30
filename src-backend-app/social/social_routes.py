@@ -11,7 +11,11 @@ from common.security import with_rate_limit
 from social.follow.handler_social_follow_create import handler as handler_follow_create, FollowCreateRequest
 from social.follow.handler_social_follow_delete import handler as handler_unfollow, UnfollowRequest
 from social.follow.handler_social_follow_list   import handler as handler_follow_list, FollowListRequest
-from social.posts.write.handler_social_posts_write import handler as handler_post_create, PostCreateRequest
+from social.posts.write.handler_social_posts_write import (
+    handler as handler_post_create, 
+    PostCreateRequest,
+    parse_post_create_request
+)
 from social.posts.write.handler_social_posts_edit import handler as handler_post_edit, PostEditRequest
 from social.posts.write.handler_social_posts_delete import handler as handler_post_delete, PostDeleteRequest
 from social.posts.feed.handler_social_posts_feed_get import handler as handler_feed_get, FeedRequest
@@ -209,12 +213,14 @@ async def list_follow(
 @with_rate_limit(requests=30, window=60)  # 30 post creations per minute
 @social_router.post("/posts/create", summary="Create a new post")
 async def create_post(
-    request: PostCreateRequest,
+    http_request: Request,
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
     Create a new post with optional media attachments.
+    
+    Supports both JSON and multipart/form-data content types.
     
     **JSON Body** (PostCreateRequest):
     - **content**: Post text content (1-10,000 characters) - REQUIRED
@@ -222,13 +228,17 @@ async def create_post(
     - **visibility**: Visibility level (public, network, organization, private) - default: "public"
     - **tags**: Array of strings, e.g., ["tag1", "tag2"] (max 20, each max 50 chars) - optional
     - **parent_post_id**: ID of parent post for reposts - optional
-    - **media**: Array of media objects (files embedded) - optional
-      - **file**: The actual file to upload
-      - **media_type**: Type (image, video, pdf, document)
-      - **title**: Media title - optional
-      - **description**: Media description - optional
-      - **alt_text**: Alt text for accessibility - optional
-      - **media_order**: Display order (0-based) - optional
+    
+    **Multipart/Form-Data** (for media uploads):
+    - **content**: Post text content (1-10,000 characters) - REQUIRED
+    - **post_type**: Type of post - optional, default: "general"
+    - **visibility**: Visibility level - optional, default: "public"
+    - **tags**: JSON string array or comma-separated - optional
+    - **parent_post_id**: ID of parent post - optional
+    - **media[N][file]**: File to upload - optional
+    - **media[N][media_type]**: Type (image, video, pdf, document) - required if file provided
+    - **media[N][alt_text]**: Alt text - optional
+    - **media[N][media_order]**: Display order (0-based) - optional
     
     **Media Upload**:
     - Max 10 media files per post
@@ -248,6 +258,17 @@ async def create_post(
     
     **Cache invalidation**: Clears feed cache for the poster (user or org).
     """
+    # Check content type to determine parsing method
+    content_type = http_request.headers.get("content-type", "").lower()
+    
+    if "multipart/form-data" in content_type:
+        # Parse multipart form data using custom parser
+        request = await parse_post_create_request(http_request)
+    else:
+        # Parse JSON body (let FastAPI handle it normally)
+        body = await http_request.json()
+        request = PostCreateRequest(**body)
+    
     # Derive poster from user_context
     user_id = user_context["user_id"]
     active_org_id = user_context.get("active_org_id")
