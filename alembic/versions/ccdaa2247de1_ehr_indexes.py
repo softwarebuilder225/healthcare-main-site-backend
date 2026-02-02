@@ -60,6 +60,12 @@ def upgrade() -> None:
     # For filtering by status
     create_index_if_not_exists('idx_mv_conditions_status', 'my_volunteers_condition', ['org_id', 'volunteer_id', 'condition_status'], 'patschema')
 
+    # SmartMatch LLM Optimization Index
+    create_index_if_not_exists(
+        'idx_mv_conditions_for_smartmatch_llm_optimization', 'my_volunteers_condition',
+        columns=['org_id', 'volunteer_id', 'condition_name', 'condition_start_date'],
+        schema='patschema')
+
 
     # ============================================================================
     # SECTION 3: Medications Table Indexes
@@ -75,6 +81,20 @@ def upgrade() -> None:
     # For filtering by status
     create_index_if_not_exists('idx_mv_medications_status', 'my_volunteers_medication', ['org_id', 'volunteer_id', 'med_status'], 'patschema')
 
+    # SmartMatch LLM Optimization Index
+    create_index_if_not_exists(
+        'idx_mv_medications_for_smartmatch_llm_optimization',
+        'my_volunteers_medication',
+        columns=['org_id', 'volunteer_id', 'med_name', 'med_start_date'],
+        schema='patschema'
+    )
+    create_index_if_not_exists(
+        'idx_mv_medical_history_for_smartmatch_llm_optimization',
+        'my_volunteers_medical_history',
+        columns=['org_id', 'volunteer_id', 'mh_name', 'mh_start_date'],
+        schema='patschema'
+    )
+
 
     # ============================================================================
     # SECTION 4: Clinical Data Tables - Basic Indexes
@@ -83,15 +103,39 @@ def upgrade() -> None:
 
     # Diagnostic Reports
     create_index_if_not_exists('idx_mv_diagnostic_org_vol', 'my_volunteers_diagnostic_report', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_diagnostic_report_for_smartmatch_llm_optimization',
+        'my_volunteers_diagnostic_report',
+        columns=['org_id', 'volunteer_id', 'report_name', 'report_start_date'],
+        schema='patschema'
+    )
     
     # Vital Signs
     create_index_if_not_exists('idx_mv_vital_signs_org_vol', 'my_volunteers_observation_vs', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_vital_signs_for_smartmatch_llm_optimization',
+        'my_volunteers_observation_vs',
+        columns=['org_id', 'volunteer_id', 'vs_name', 'vs_start_date'],
+        schema='patschema'
+    )
     
     # Lab Results
     create_index_if_not_exists('idx_mv_lab_results_org_vol', 'my_volunteers_observation_lb', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_lab_results_for_smartmatch_llm_optimization',
+        'my_volunteers_observation_lb',
+        columns=['org_id', 'volunteer_id', 'lb_name', 'lb_start_date'],
+        schema='patschema'
+    )
     
     # Care Plans
     create_index_if_not_exists('idx_mv_care_plan_org_vol', 'my_volunteers_care_plan', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_care_plan_for_smartmatch_llm_optimization',
+        'my_volunteers_care_plan',
+        columns=['org_id', 'volunteer_id', 'created_date'],
+        schema='patschema'
+    )
     
     # Documents
     create_index_if_not_exists('idx_mv_documents_org_vol', 'my_volunteers_documents', ['org_id', 'volunteer_id'], 'patschema')
@@ -100,9 +144,21 @@ def upgrade() -> None:
     
     # Procedures
     create_index_if_not_exists('idx_mv_procedures_org_vol', 'my_volunteers_procedure', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_procedures_for_smartmatch_llm_optimization',
+        'my_volunteers_procedure',
+        columns=['org_id', 'volunteer_id', 'proc_name', 'proc_start_date'],
+        schema='patschema'
+    )
     
     # Allergies
     create_index_if_not_exists('idx_mv_allergies_org_vol', 'my_volunteers_allergy_intolerance', ['org_id', 'volunteer_id'], 'patschema')
+    create_index_if_not_exists(
+        'idx_mv_allergy_intolerance_for_smartmatch_llm_optimization',
+        'my_volunteers_allergy_intolerance',
+        columns=['org_id', 'volunteer_id', 'alrgint_name', 'alrgint_start_date'],
+        schema='patschema'
+    )
     
     # Patient Notes
     create_index_if_not_exists('idx_mv_notes_org_vol', 'my_volunteers_patient_notes', ['org_id', 'volunteer_id'], 'patschema')
@@ -151,6 +207,12 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_mv_notes_embeddings_org_vol', 'my_volunteers_patient_notes_embeddings', ['org_id', 'volunteer_id'], 'patschema')
     create_index_if_not_exists('idx_mv_notes_embeddings_internal_id', 'my_volunteers_patient_notes_embeddings', ['org_id', 'volunteer_id', 'internal_id'], 'patschema')
     create_index_if_not_exists('idx_mv_notes_embeddings_model', 'my_volunteers_patient_notes_embeddings', ['embedding_model_name'], 'patschema')
+
+    # Added to optimize the LLM process
+    create_index_if_not_exists(
+        'idx_mv_notes_embeddings_for_llm_optimization', 'my_volunteers_patient_notes_embeddings',
+        columns=['embedding_model_name', 'org_id', 'volunteer_id', 'internal_id', 'chunk_id'],
+        schema='patschema')
     
 
     # ============================================================================
