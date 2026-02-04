@@ -16,7 +16,11 @@ from social.posts.write.handler_social_posts_write import (
     PostCreateRequest,
     parse_post_create_request
 )
-from social.posts.write.handler_social_posts_edit import handler as handler_post_edit, PostEditRequest
+from social.posts.write.handler_social_posts_edit import (
+    handler as handler_post_edit, 
+    PostEditRequest,
+    parse_post_edit_request
+)
 from social.posts.write.handler_social_posts_delete import handler as handler_post_delete, PostDeleteRequest
 from social.posts.feed.handler_social_posts_feed_get import handler as handler_feed_get, FeedRequest
 from common.sqlalchemy_models.social.enums import EntityType
@@ -315,12 +319,14 @@ async def create_post(
 @with_rate_limit(requests=30, window=60)  # 30 post edits per minute
 @social_router.put("/posts/edit", summary="Edit an existing post")
 async def edit_post(
-    request: PostEditRequest,
+    http_request: Request,
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
     Edit an existing post with optional media management.
+    
+    Supports both JSON and multipart/form-data content types.
     
     **JSON Body** (PostEditRequest):
     - **post_uq_id**: Unique ID of the post to edit - REQUIRED
@@ -330,10 +336,18 @@ async def edit_post(
     - **add_media**: Array of media objects (files embedded) - optional
       - **file**: The actual file to upload
       - **media_type**: Type (image, video, pdf, document)
-      - **title**: Media title - optional
-      - **description**: Media description - optional
       - **alt_text**: Alt text for accessibility - optional
       - **media_order**: Display order (0-based) - optional
+    
+    **Multipart/Form-Data** (for media uploads):
+    - **post_uq_id**: Unique ID of the post to edit - REQUIRED
+    - **content**: Updated post text (1-10,000 characters) - optional
+    - **tags**: JSON string array or comma-separated - optional
+    - **delete_media_ids**: JSON string array or comma-separated - optional, e.g., "[1,2,3]" or "1,2,3"
+    - **add_media[N][file]**: File to upload - optional
+    - **add_media[N][media_type]**: Type (image, video, pdf, document) - required if file provided
+    - **add_media[N][alt_text]**: Alt text - optional
+    - **add_media[N][media_order]**: Display order (0-based) - optional
     
     **Media Management**:
     - Can add new media files (max 10 total per post)
@@ -357,6 +371,17 @@ async def edit_post(
     
     **Cache invalidation**: Clears feed cache and post detail cache.
     """
+    # Check content type to determine parsing method
+    content_type = http_request.headers.get("content-type", "").lower()
+    
+    if "multipart/form-data" in content_type:
+        # Parse multipart form data using custom parser
+        request = await parse_post_edit_request(http_request)
+    else:
+        # Parse JSON body (let FastAPI handle it normally)
+        body = await http_request.json()
+        request = PostEditRequest(**body)
+    
     # Derive editor from user_context
     user_id = user_context["user_id"]
     active_org_id = user_context.get("active_org_id")
@@ -394,7 +419,7 @@ async def edit_post(
 
 
 @with_rate_limit(requests=30, window=60)  # 30 post deletions per minute
-@social_router.delete("/posts/delete", summary="Delete a post")
+@social_router.post("/posts/delete", summary="Delete a post")
 async def delete_post(
     request: PostDeleteRequest,
     user_context: CurrentUserContext,
