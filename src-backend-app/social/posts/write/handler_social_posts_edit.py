@@ -3,8 +3,9 @@ Handler for editing existing posts with media management.
 Allows updating content, tags, and managing media (add/delete).
 """
 import logging
+import json
 from typing import Optional, List, Dict
-from fastapi import HTTPException, status, UploadFile
+from fastapi import HTTPException, status, UploadFile, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, and_
 from sqlalchemy.exc import SQLAlchemyError
@@ -54,6 +55,140 @@ class PostEditResponse(BaseModel):
     edited_at: Optional[str]
     created_at: str
     media_count: int
+
+
+async def parse_post_edit_request(request: Request) -> PostEditRequest:
+    """
+    Custom dependency to parse post edit request from multipart/form-data.
+    Handles the nested structure: add_media[0][file], add_media[0][media_type], etc.
+    Similar to parse_post_create_request pattern.
+    """
+    try:
+        # Parse multipart form data
+        form_data = await request.form()
+        
+        # Extract required field
+        post_uq_id = form_data.get("post_uq_id")
+        if not post_uq_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="post_uq_id is required"
+            )
+        
+        # Extract optional content
+        content = form_data.get("content")
+        
+        # Parse tags (can be JSON string or comma-separated)
+        tags = None
+        tags_str = form_data.get("tags")
+        if tags_str:
+            try:
+                # Try parsing as JSON first
+                tags = json.loads(tags_str)
+                if not isinstance(tags, list):
+                    tags = None
+            except (json.JSONDecodeError, TypeError):
+                # If not JSON, try comma-separated
+                if isinstance(tags_str, str):
+                    tags = [tag.strip() for tag in tags_str.split(",") if tag.strip()]
+        
+        # Parse delete_media_ids (can be JSON string or comma-separated)
+        delete_media_ids = None
+        delete_media_ids_str = form_data.get("delete_media_ids")
+        if delete_media_ids_str:
+            try:
+                # Try parsing as JSON first
+                delete_media_ids = json.loads(delete_media_ids_str)
+                if not isinstance(delete_media_ids, list):
+                    delete_media_ids = None
+                else:
+                    # Convert to integers
+                    delete_media_ids = [int(id) for id in delete_media_ids if str(id).isdigit()]
+            except (json.JSONDecodeError, TypeError):
+                # If not JSON, try comma-separated
+                if isinstance(delete_media_ids_str, str):
+                    delete_media_ids = []
+                    for id_str in delete_media_ids_str.split(","):
+                        try:
+                            delete_media_ids.append(int(id_str.strip()))
+                        except (ValueError, TypeError):
+                            continue
+        
+        # Parse add_media from form data
+        add_media_list = []
+        
+        # Find all media entries by looking for keys that start with "add_media["
+        media_keys = [key for key in form_data.keys() if key.startswith("add_media[")]
+        
+        if media_keys:
+            # Group by media index (extract number from add_media[N])
+            media_indices = set()
+            for key in media_keys:
+                # Extract index from "add_media[N][field]"
+                if "[" in key and "]" in key:
+                    try:
+                        index_str = key.split("[")[1].split("]")[0]
+                        media_index = int(index_str)
+                        media_indices.add(media_index)
+                    except (ValueError, IndexError):
+                        continue
+            
+            # Process each media index
+            for media_index in sorted(media_indices):
+                # Get file
+                file_key = f"add_media[{media_index}][file]"
+                file = form_data.get(file_key)
+                
+                # Get media_type (required)
+                media_type_key = f"add_media[{media_index}][media_type]"
+                media_type = form_data.get(media_type_key)
+                
+                if not media_type:
+                    continue  # Skip if no media_type
+                
+                # Only include media items that have files
+                if file and hasattr(file, 'filename'):
+                    # Get optional fields
+                    alt_text_key = f"add_media[{media_index}][alt_text]"
+                    media_order_key = f"add_media[{media_index}][media_order]"
+                    
+                    alt_text = form_data.get(alt_text_key)
+                    
+                    # Parse media_order (default to 0)
+                    media_order = 0
+                    media_order_str = form_data.get(media_order_key)
+                    if media_order_str:
+                        try:
+                            media_order = int(media_order_str)
+                        except (ValueError, TypeError):
+                            media_order = 0
+                    
+                    # Create MediaCreateRequest
+                    media_item = MediaCreateRequest(
+                        file=file,
+                        media_type=media_type,
+                        alt_text=alt_text,
+                        media_order=media_order
+                    )
+                    add_media_list.append(media_item)
+        
+        # Create PostEditRequest
+        return PostEditRequest(
+            post_uq_id=post_uq_id,
+            content=content,
+            tags=tags,
+            delete_media_ids=delete_media_ids if delete_media_ids else None,
+            add_media=add_media_list if add_media_list else None
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error parsing multipart form data: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid form data format: {str(e)}"
+        )
 
 
 async def handler(request: PostEditRequest, db: DBSession):
