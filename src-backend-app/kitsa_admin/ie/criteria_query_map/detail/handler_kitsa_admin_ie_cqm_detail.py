@@ -69,7 +69,8 @@ async def get_criteria_query_map_details(db: DBSession, ie_source: IESource, cri
         ).filter(*query_filters
         ).order_by(
             KitsaIESplit.criteria_type,
-            KitsaIESplit.criteria_id
+            KitsaIESplit.criteria_id,
+            IEQueryMapping.query_id,
         ))
     ie_query = ie_query.all()
     output = {
