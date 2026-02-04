@@ -16,9 +16,8 @@ class UnfollowRequest(BaseModel):
     following_type: EntityType = Field(..., description="Type of entity being unfollowed (USER or ORG)")
     following_id: int = Field(..., description="ID of the entity being unfollowed")
     
-    # Server-side fields (populated from user_context, not from request body)
-    follower_type: EntityType = Field(default=None, description="Type of entity that is unfollowing (derived from user_context)")
-    follower_id: int = Field(default=None, description="ID of the entity that is unfollowing (derived from user_context)")
+    # Server-side field (populated from user_context, not from request body)
+    follower_id: int = Field(default=None, description="ID of the user that is unfollowing (derived from user_context)")
     
     @field_validator('following_type')
     @classmethod
@@ -50,8 +49,7 @@ async def handler(request: UnfollowRequest, db: DBSession):
         # Delete the follow relationship if it exists
         delete_stmt = delete(Follow).where(
             and_(
-                Follow.follower_user_id == (request.follower_id if request.follower_type == EntityType.USER else None),
-                Follow.follower_org_id == (request.follower_id if request.follower_type == EntityType.ORG else None),
+                Follow.follower_user_id == request.follower_id,
                 Follow.following_user_id == (request.following_id if request.following_type == EntityType.USER else None),
                 Follow.following_org_id == (request.following_id if request.following_type == EntityType.ORG else None)
             )
@@ -61,9 +59,9 @@ async def handler(request: UnfollowRequest, db: DBSession):
         await db.commit()
         
         if result.rowcount > 0:
-            logger.info(f"Follow relationship removed: {request.follower_type.value}:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
+            logger.info(f"Follow relationship removed: user:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
         else:
-            logger.info(f"No follow relationship found to remove: {request.follower_type.value}:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
+            logger.info(f"No follow relationship found to remove: user:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -86,7 +84,6 @@ if __name__ == "__main__":
     
     # Test case: User unfollowing an organization
     request = UnfollowRequest(
-        follower_type=EntityType.USER,
         follower_id=1,
         following_type=EntityType.ORG,
         following_id=1

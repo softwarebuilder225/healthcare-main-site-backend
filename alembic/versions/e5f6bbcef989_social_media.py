@@ -104,8 +104,7 @@ def upgrade() -> None:
     create_table_safely('follows',
     [
         sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
-        sa.Column('follower_user_id', sa.BigInteger(), nullable=True),
-        sa.Column('follower_org_id', sa.BigInteger(), nullable=True),
+        sa.Column('follower_user_id', sa.BigInteger(), nullable=False),
         sa.Column('following_user_id', sa.BigInteger(), nullable=True),
         sa.Column('following_org_id', sa.BigInteger(), nullable=True),
         sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
@@ -116,10 +115,9 @@ def upgrade() -> None:
     [
         sa.PrimaryKeyConstraint('id'),
         sa.ForeignKeyConstraint(['follower_user_id'], ['users.users.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['follower_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['following_user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['following_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
-        sa.UniqueConstraint('follower_user_id', 'follower_org_id', 'following_user_id', 'following_org_id', name='uq_social_follows'),
+        sa.UniqueConstraint('follower_user_id', 'following_user_id', 'following_org_id', name='uq_social_follows'),
     ],
         schema='social'
     )
