@@ -992,6 +992,36 @@ def upgrade() -> None:
     # --------------------------------------------
     # Indexes for Social Media Schema
     # --------------------------------------------
+    #
+    # INDEX STRATEGY OVERVIEW:
+    # 
+    # 1. FEED GENERATION (Most Critical):
+    #    - User queries own follows: idx_social_follows_follower_user
+    #    - Fetch posts from followed entities: idx_social_posts_user_deleted_visibility_created, idx_social_posts_org_deleted_visibility_created
+    #    - Sort by recency: All indexes include created_at DESC
+    #
+    # 2. REAL-TIME PUSH NOTIFICATIONS:
+    #    - Find followers when post created: idx_social_follows_following_user, idx_social_follows_following_org
+    #    - WebSocket delivery to online users (no DB query)
+    #    - Cache invalidation for offline users (Redis operation)
+    #
+    # 3. ENGAGEMENT OPERATIONS:
+    #    - Check if user liked post: Covered by unique constraint (user_id, post_id)
+    #    - Get post's likes: idx_social_likes_post_id
+    #    - Get post's comments: idx_social_comments_post_deleted_created, partial index for active comments
+    #    - Get post's media: idx_social_post_media_post_order
+    #
+    # 4. PROFILE PAGES:
+    #    - User's post history: idx_social_posts_user_created
+    #    - Org's post history: idx_social_posts_org_created
+    #    - Followers/following lists: idx_social_follows_following_user, idx_social_follows_following_org
+    #    - Check follow status: idx_social_follows_follower_user_following_user, idx_social_follows_follower_user_following_org
+    #
+    # 5. PERFORMANCE OPTIMIZATIONS:
+    #    - Partial indexes for is_deleted = false (most common filter)
+    #    - Composite indexes with all WHERE clause columns + ORDER BY column
+    #    - GIN indexes for arrays (tags) and JSONB (metadata)
+    #
 
     # Posts table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'posts', 'social')
@@ -1018,6 +1048,22 @@ def upgrade() -> None:
         ON social.posts (created_at DESC) 
         WHERE is_deleted = false
     """)
+    
+    # OPTIMIZATION: Covering index for common feed query pattern
+    # Supports: SELECT * WHERE is_deleted = false AND visibility = 'public' ORDER BY created_at DESC
+    # This enables index-only scans without table lookups for metadata queries
+    create_index_if_not_exists('idx_social_posts_feed_covering', 'posts', 
+                              ['is_deleted', 'visibility', 'created_at'], 'social')
+    
+    # OPTIMIZATION: Composite index for user feed with all filters
+    # Supports: SELECT * WHERE user_id = ? AND is_deleted = false AND visibility = 'public' ORDER BY created_at DESC
+    create_index_if_not_exists('idx_social_posts_user_deleted_visibility_created', 'posts',
+                              ['user_id', 'is_deleted', 'visibility', 'created_at'], 'social')
+    
+    # OPTIMIZATION: Composite index for org feed with all filters  
+    # Supports: SELECT * WHERE organization_id = ? AND is_deleted = false AND visibility = 'public' ORDER BY created_at DESC
+    create_index_if_not_exists('idx_social_posts_org_deleted_visibility_created', 'posts',
+                              ['organization_id', 'is_deleted', 'visibility', 'created_at'], 'social')
     
     # Filter indexes for post discovery and search
     create_index_if_not_exists('idx_social_posts_post_type', 'posts', ['post_type'], 'social')
@@ -1068,24 +1114,27 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'follows', 'social')
     
     # CRITICAL: Feed generation - find all posts from followed entities
-    # User following users
+    # Get all follows by a user (for building their feed: SELECT * WHERE follower_user_id = ?)
     create_index_if_not_exists('idx_social_follows_follower_user', 'follows', ['follower_user_id'], 'social')
-    # User following orgs
-    create_index_if_not_exists('idx_social_follows_follower_user_following_org', 'follows', ['follower_user_id', 'following_org_id'], 'social')
-    # Org following users
-    create_index_if_not_exists('idx_social_follows_follower_org', 'follows', ['follower_org_id'], 'social')
     
-    # CRITICAL: Profile page - show followers/following lists
+    # CRITICAL: Push notifications - find all followers of an entity
+    # When user posts: find followers (SELECT follower_user_id WHERE following_user_id = ?)
     create_index_if_not_exists('idx_social_follows_following_user', 'follows', ['following_user_id'], 'social')
+    # When org posts: find followers (SELECT follower_user_id WHERE following_org_id = ?)
     create_index_if_not_exists('idx_social_follows_following_org', 'follows', ['following_org_id'], 'social')
     
-    # Composite indexes for "who follows who" checks (profile "Follow" button state)
+    # CRITICAL: Check if user already follows an entity (for "Follow" button state)
+    # User → User: SELECT * WHERE follower_user_id = ? AND following_user_id = ?
     create_index_if_not_exists('idx_social_follows_follower_user_following_user', 'follows', ['follower_user_id', 'following_user_id'], 'social')
-    create_index_if_not_exists('idx_social_follows_follower_org_following_user', 'follows', ['follower_org_id', 'following_user_id'], 'social')
-    create_index_if_not_exists('idx_social_follows_follower_org_following_org', 'follows', ['follower_org_id', 'following_org_id'], 'social')
+    # User → Org: SELECT * WHERE follower_user_id = ? AND following_org_id = ?
+    create_index_if_not_exists('idx_social_follows_follower_user_following_org', 'follows', ['follower_user_id', 'following_org_id'], 'social')
     
-    # Follower/following count aggregations
+    # Follower/following count aggregations and recent follows
     create_index_if_not_exists('idx_social_follows_created_at', 'follows', ['created_at'], 'social')
+    
+    # OPTIMIZATION: Composite index for getting user's following list with type
+    # Supports: SELECT * FROM follows WHERE follower_user_id = ? ORDER BY created_at DESC
+    create_index_if_not_exists('idx_social_follows_follower_user_created', 'follows', ['follower_user_id', 'created_at'], 'social')
 
     # Like table indexes
     create_indexes_for_unique_constraints(list_uq_idx, 'likes', 'social')

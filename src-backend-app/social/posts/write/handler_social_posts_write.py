@@ -1,7 +1,6 @@
 import logging
 import time
 import random
-import json
 from typing import Optional, List, Dict
 from fastapi import HTTPException, status, UploadFile, Request
 from pydantic import BaseModel, Field, field_validator
@@ -14,6 +13,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post, PostMedia
 from common.sqlalchemy_models.social.enums import PostType, VisibilityType
 from common.media.validators import validate_image_file, validate_video_file, validate_document_file
+from common.media.parsers import parse_tags_from_form, parse_int_from_form, parse_enum_from_form, parse_media_array_from_form
 from social.posts.write.upload_media import upload_post_media, cleanup_uploaded_media
 from social.posts.write.post_validation import validate_tags
 
@@ -89,15 +89,14 @@ class PostResponse(BaseModel):
 
 async def parse_post_create_request(request: Request) -> PostCreateRequest:
     """
-    Custom dependency to parse post creation request from multipart/form-data.
-    Handles the nested structure: media[0][file], media[0][media_type], etc.
-    Similar to parse_org_photo_upload_form pattern.
+    Parse post creation request from multipart/form-data.
+    Uses common parsing utilities for consistency.
     """
     try:
         # Parse multipart form data
         form_data = await request.form()
         
-        # Extract basic fields
+        # Extract required field
         content = form_data.get("content")
         if not content:
             raise HTTPException(
@@ -105,99 +104,27 @@ async def parse_post_create_request(request: Request) -> PostCreateRequest:
                 detail="content is required"
             )
         
-        # Parse optional fields
-        post_type_str = form_data.get("post_type", "general")
-        try:
-            post_type = PostType(post_type_str)
-        except ValueError:
-            post_type = PostType.GENERAL
+        # Parse enum fields with defaults
+        post_type = parse_enum_from_form(
+            form_data.get("post_type", "general"),
+            PostType,
+            PostType.GENERAL
+        )
         
-        visibility_str = form_data.get("visibility", "public")
-        try:
-            visibility = VisibilityType(visibility_str)
-        except ValueError:
-            visibility = VisibilityType.PUBLIC
+        visibility = parse_enum_from_form(
+            form_data.get("visibility", "public"),
+            VisibilityType,
+            VisibilityType.PUBLIC
+        )
         
-        # Parse tags (can be JSON string or comma-separated)
-        tags = None
-        tags_str = form_data.get("tags")
-        if tags_str:
-            try:
-                # Try parsing as JSON first
-                tags = json.loads(tags_str)
-                if not isinstance(tags, list):
-                    tags = None
-            except (json.JSONDecodeError, TypeError):
-                # If not JSON, try comma-separated
-                if isinstance(tags_str, str):
-                    tags = [tag.strip() for tag in tags_str.split(",") if tag.strip()]
+        # Parse tags using common utility
+        tags = parse_tags_from_form(form_data.get("tags"))
         
-        # Parse parent_post_id
-        parent_post_id = None
-        parent_post_id_str = form_data.get("parent_post_id")
-        if parent_post_id_str:
-            try:
-                parent_post_id = int(parent_post_id_str)
-            except (ValueError, TypeError):
-                parent_post_id = None
+        # Parse parent_post_id using common utility
+        parent_post_id = parse_int_from_form(form_data.get("parent_post_id"))
         
-        # Parse media from form data
-        media_list = []
-        
-        # Find all media entries by looking for keys that start with "media["
-        media_keys = [key for key in form_data.keys() if key.startswith("media[")]
-        
-        if media_keys:
-            # Group by media index (extract number from media[N])
-            media_indices = set()
-            for key in media_keys:
-                # Extract index from "media[N][field]"
-                if "[" in key and "]" in key:
-                    try:
-                        index_str = key.split("[")[1].split("]")[0]
-                        media_index = int(index_str)
-                        media_indices.add(media_index)
-                    except (ValueError, IndexError):
-                        continue
-            
-            # Process each media index
-            for media_index in sorted(media_indices):
-                # Get file
-                file_key = f"media[{media_index}][file]"
-                file = form_data.get(file_key)
-                
-                # Get media_type (required)
-                media_type_key = f"media[{media_index}][media_type]"
-                media_type = form_data.get(media_type_key)
-                
-                if not media_type:
-                    continue  # Skip if no media_type
-                
-                # Only include media items that have files
-                if file and hasattr(file, 'filename'):
-                    # Get optional fields
-                    alt_text_key = f"media[{media_index}][alt_text]"
-                    media_order_key = f"media[{media_index}][media_order]"
-                    
-                    alt_text = form_data.get(alt_text_key)
-                    
-                    # Parse media_order (default to 0)
-                    media_order = 0
-                    media_order_str = form_data.get(media_order_key)
-                    if media_order_str:
-                        try:
-                            media_order = int(media_order_str)
-                        except (ValueError, TypeError):
-                            media_order = 0
-                    
-                    # Create MediaCreateRequest
-                    media_item = MediaCreateRequest(
-                        file=file,
-                        media_type=media_type,
-                        alt_text=alt_text,
-                        media_order=media_order
-                    )
-                    media_list.append(media_item)
+        # Parse media array using common utility
+        media_list = parse_media_array_from_form(form_data, "media", MediaCreateRequest)
         
         # Create PostCreateRequest
         return PostCreateRequest(
@@ -206,7 +133,7 @@ async def parse_post_create_request(request: Request) -> PostCreateRequest:
             visibility=visibility,
             tags=tags,
             parent_post_id=parent_post_id,
-            media=media_list if media_list else None
+            media=media_list
         )
         
     except HTTPException:

@@ -1,9 +1,10 @@
 """
-WebSocket Routes
+Unified WebSocket Routes for Real-time Features
 
-Central WebSocket endpoint for all real-time features.
+This module provides a single WebSocket endpoint for all real-time functionality.
 """
 import json
+import asyncio
 import logging
 from typing import Optional
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
@@ -25,77 +26,50 @@ async def websocket_endpoint(
     kitsa_access_token: Optional[str] = Cookie(None)
 ):
     """
-    Global WebSocket endpoint for all real-time features.
+    Unified WebSocket endpoint for all real-time features.
     
-    AUTHENTICATION:
-    - Uses cookie-based JWT authentication (kitsa_access_token)
-    - No URL parameters needed - all auth via cookies
+    Connection ID format: ws-{org_id}-{user_id}-{uuid} or ws-{user_id}-{uuid}
+    - Supports multiple tabs per user
+    - Messages broadcast to all user's tabs
     
-    LIFECYCLE:
-    1. Connect → Handshake sent
-    2. Receive client messages
-    3. Route to appropriate handler based on action
-    4. Stream responses back to client
-    5. Disconnect → Cleanup
+    Actions Supported:
+    - manage_ie_split: AI-powered IE criteria splitting
+    - manage_ie_map: AI-powered IE criteria mapping
+    - social_feed_get: Get personalized feed (with caching)
+    - social_feed_subscribe: Subscribe to real-time post updates
     
-    MESSAGE FORMAT (Client → Server):
-    {
-        "action": "manage_ie_split",  // Which handler to route to
-        "trial_id": 123,
-        "source_criteria": "...",
-        ...
-    }
-    
-    MESSAGE FORMAT (Server → Client):
-    {
-        "type": "status|thinking_delta|output|error|done",
-        "action": "manage_ie_split",
-        "message": "...",
-        "trial_id": 123,
-        ...
-    }
+    Client sends: {"action": "social_feed_get", "page": 0, "limit": 20}
+    Server streams: {"type": "feed_data", "action": "social_feed_get", "data": [...]}
     """
     connection_id = None
+    current_user = None
     
     try:
-        # Validate authentication first
+        # Connect and get deterministic connection_id
+        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
+        
+        # Validate token
         if not kitsa_access_token:
-            # Can't connect without auth
-            await websocket.accept()
-            await websocket.send_json({
-                "type": "error",
-                "message": "Authentication required. Please log in."
-            })
-            await websocket.close(code=1008, reason="Authentication required")
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Authentication required')
+            )
+            websocket_manager.disconnect(connection_id)
             return
         
-        # Decode token to get user info
         current_user = decode_token(kitsa_access_token)
         if not current_user or not current_user.get('sub'):
-            await websocket.accept()
-            await websocket.send_json({
-                "type": "error",
-                "message": "Invalid or expired authentication token"
-            })
-            await websocket.close(code=1008, reason="Invalid token")
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Invalid token')
+            )
+            websocket_manager.disconnect(connection_id)
             return
         
-        # Extract user_id and org_id from token
-        user_id = int(current_user['sub'])
-        org_id = current_user.get('active_org_id')
-        if org_id:
-            org_id = int(org_id)
+        user_id = int(current_user['sub'])  # Convert to int for DB comparison
+        org_id = int(current_user.get('active_org_id')) if current_user.get('active_org_id') else None
         
-        # Connect and send handshake (connect() extracts user_id/org_id from token internally)
-        connection_id = await websocket_manager.connect(
-            websocket,
-            kitsa_access_token
-        )
-        
-        logger.info(
-            f"WebSocket connected: connection_id={connection_id}, "
-            f"user_id={user_id}, org_id={org_id}"
-        )
+        logger.info(f"WebSocket connected: connection_id={connection_id}, user_id={user_id}, org_id={org_id}")
         
         # Listen for messages
         while True:
@@ -113,68 +87,39 @@ async def websocket_endpoint(
                 )
                 continue
             
-            # Parse JSON
             try:
                 client_message = json.loads(data)
             except json.JSONDecodeError as e:
                 await websocket_manager.send_message(
                     connection_id,
-                    Message(
-                        type='error',
-                        message=f'Invalid JSON: {str(e)}'
-                    )
+                    Message(type='error', message=f'Invalid JSON: {str(e)}')
                 )
+                logger.warning(f"Invalid JSON from connection {connection_id}: {e}")
                 continue
             
-            # Validate action field
             action = client_message.get('action')
-            if not isinstance(action, str):
-                await websocket_manager.send_message(
-                    connection_id,
-                    Message(
-                        type='error',
-                        message=f"Invalid action field: {action}"
-                    )
+            
+            # Route to appropriate handler based on action (similar to REST API routing)
+            if action == 'manage_ie_split':
+                asyncio.create_task(
+                    handle_manage_ie_split(client_message, connection_id, user_id, org_id)
                 )
-                continue
-            
-            # Route to appropriate handler based on action
-            try:
-                if action == 'manage_ie_split':
-                    from _websocket.kitsa_admin_manage_ie.handler_ie_split_websocket import handler
-                    await handler(
-                        client_message=client_message,
-                        connection_id=connection_id,
-                        user_id=user_id,
-                        org_id=org_id
-                    )
-                
-                elif action == 'manage_ie_map':
-                    from _websocket.kitsa_admin_manage_ie.handler_ie_map_websocket import handler
-                    await handler(
-                        client_message=client_message,
-                        connection_id=connection_id,
-                        user_id=user_id,
-                        org_id=org_id
-                    )
-                
-                else:
-                    await websocket_manager.send_message(
-                        connection_id,
-                        Message(
-                            type='error',
-                            message=f"Unknown action: {action}. Available actions: manage_ie_split, manage_ie_map"
-                        )
-                    )
-            
-            except Exception as e:
-                logger.error(f"Error handling action '{action}': {str(e)}", exc_info=True)
+            elif action == 'manage_ie_map':
+                asyncio.create_task(
+                    handle_manage_ie_map(client_message, connection_id, user_id, org_id)
+                )
+            elif action == 'social_feed_get':
+                asyncio.create_task(
+                    handle_social_feed_get(client_message, connection_id, user_id, org_id)
+                )
+            elif action == 'social_feed_subscribe':
+                asyncio.create_task(
+                    handle_social_feed_subscribe(client_message, connection_id, user_id, org_id)
+                )
+            else:
                 await websocket_manager.send_message(
                     connection_id,
-                    Message(
-                        type='error',
-                        message=f"Error processing request: {str(e)}"
-                    )
+                    Message(type='error', message=f'Unknown action: {action}')
                 )
     
     except WebSocketDisconnect:
@@ -183,10 +128,180 @@ async def websocket_endpoint(
             websocket_manager.disconnect(connection_id)
     
     except Exception as e:
-        logger.error(f"Unexpected WebSocket error: {str(e)}", exc_info=True)
+        logger.error(f"WebSocket error for connection_id={connection_id}: {e}", exc_info=True)
         if connection_id:
             websocket_manager.disconnect(connection_id)
-        try:
-            await websocket.close(code=1011, reason="Internal server error")
-        except:
-            pass
+            try:
+                await websocket.close()
+            except:
+                pass
+
+
+# ============================================================================
+# ACTION HANDLERS (Structured like REST API handlers)
+# ============================================================================
+
+async def handle_manage_ie_split(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle manage_ie_split action.
+    
+    Expected action:
+    {
+        "action": "manage_ie_split",
+        "trial_id": 123,
+        "source_criteria": "...",
+        ...
+    }
+    
+    Streams: status, thinking_delta, output, done messages
+    """
+    try:
+        from _websocket.kitsa_admin_manage_ie.handler_ie_split_websocket import handler
+        await handler(
+            client_message=message,
+            connection_id=connection_id,
+            user_id=user_id,
+            org_id=org_id
+        )
+        
+    except Exception as e:
+        logger.error(f"Error handling manage_ie_split: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Failed to process IE split: {str(e)}')
+        )
+
+
+async def handle_manage_ie_map(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle manage_ie_map action.
+    
+    Expected action:
+    {
+        "action": "manage_ie_map",
+        "trial_id": 123,
+        ...
+    }
+    
+    Streams: status, thinking_delta, output, done messages
+    """
+    try:
+        from _websocket.kitsa_admin_manage_ie.handler_ie_map_websocket import handler
+        await handler(
+            client_message=message,
+            connection_id=connection_id,
+            user_id=user_id,
+            org_id=org_id
+        )
+        
+    except Exception as e:
+        logger.error(f"Error handling manage_ie_map: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Failed to process IE map: {str(e)}')
+        )
+
+
+async def handle_social_feed_get(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle social_feed_get action.
+    
+    Expected action:
+    {
+        "action": "social_feed_get",
+        "page": 0,
+        "limit": 20,
+        "request_id": "uuid"  // optional
+    }
+    
+    Response: feed_data with posts array and pagination
+    """
+    try:
+        from _websocket.social.handler_feed_get import handler, FeedGetForm
+        from pydantic import ValidationError
+        
+        # Parse and validate client message into Pydantic form
+        form = FeedGetForm(**message)
+        
+        # Call handler with validated form
+        await handler(form, connection_id, user_id, org_id)
+        
+    except ValidationError as e:
+        # Pydantic validation failed
+        logger.warning(f"Validation error for social_feed_get: {e}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', action='social_feed_get', message=f'Invalid request: {str(e)}')
+        )
+        
+    except Exception as e:
+        # Handler execution failed
+        logger.error(f"Error handling social_feed_get: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', action='social_feed_get', message=f'Failed to get feed: {str(e)}')
+        )
+
+
+async def handle_social_feed_subscribe(
+    message: dict,
+    connection_id: str,
+    user_id: int,
+    org_id: Optional[int]
+):
+    """
+    Handle social_feed_subscribe action.
+    
+    Expected action:
+    {
+        "action": "social_feed_subscribe",
+        "request_id": "uuid"  // optional
+    }
+    
+    Response:
+    {
+        "type": "feed_subscribed",
+        "action": "social_feed_subscribe",
+        "status": "subscribed"
+    }
+    """
+    try:
+        from _websocket.social.handler_feed_subscribe import handler, FeedSubscribeForm
+        from pydantic import ValidationError
+        
+        # Parse and validate client message into Pydantic form
+        form = FeedSubscribeForm(**message)
+        
+        # Call handler with validated form
+        await handler(form, connection_id, user_id, org_id)
+        
+    except ValidationError as e:
+        # Pydantic validation failed
+        logger.warning(f"Validation error for social_feed_subscribe: {e}")
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', action='social_feed_subscribe', message=f'Invalid request: {str(e)}')
+        )
+        
+    except Exception as e:
+        # Handler execution failed
+        logger.error(f"Error handling social_feed_subscribe: {e}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', action='social_feed_subscribe', message=f'Failed to subscribe: {str(e)}')
+        )
