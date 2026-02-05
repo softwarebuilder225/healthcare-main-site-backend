@@ -17,9 +17,8 @@ class FollowCreateRequest(BaseModel):
     following_type: EntityType = Field(..., description="Type of entity being followed (USER or ORG)")
     following_id: int = Field(..., description="ID of the entity being followed")
     
-    # Server-side fields (populated from user_context, not from request body)
-    follower_type: EntityType = Field(default=None, description="Type of entity that is following (derived from user_context)")
-    follower_id: int = Field(default=None, description="ID of the entity that is following (derived from user_context)")
+    # Server-side field (populated from user_context, not from request body)
+    follower_id: int = Field(default=None, description="ID of the user that is following (derived from user_context)")
     
     @field_validator('following_type')
     @classmethod
@@ -43,6 +42,7 @@ async def handler(request: FollowCreateRequest, db: DBSession):
     Create a follow relationship between two entities.
     
     Logic:
+    - Only users can follow (not organizations)
     - Check not following self (no DB needed)
     - Check not already following (lightweight query)
     - Validate both entities exist (optimized query)
@@ -51,7 +51,7 @@ async def handler(request: FollowCreateRequest, db: DBSession):
     """
     try:
         # Check 1 - if user is trying to follow themselves
-        if (request.follower_type == request.following_type and 
+        if (request.following_type == EntityType.USER and 
             request.follower_id == request.following_id):
             return StandardResponse(
                 status=ResponseStatus.ERROR,
@@ -62,8 +62,7 @@ async def handler(request: FollowCreateRequest, db: DBSession):
         # Check 2 - if already following
         existing_follow_query = select(Follow).where(
             and_(
-                Follow.follower_user_id == (request.follower_id if request.follower_type == EntityType.USER else None),
-                Follow.follower_org_id == (request.follower_id if request.follower_type == EntityType.ORG else None),
+                Follow.follower_user_id == request.follower_id,
                 Follow.following_user_id == (request.following_id if request.following_type == EntityType.USER else None),
                 Follow.following_org_id == (request.following_id if request.following_type == EntityType.ORG else None)
             )
@@ -79,84 +78,40 @@ async def handler(request: FollowCreateRequest, db: DBSession):
             )
         
         # Validate entities exist
-        # Optimization: If both are same type, check existence in single query
-        if request.follower_type == request.following_type:
-            if request.follower_type == EntityType.USER:
-                existing_user_ids = await _check_users_exist(db, [request.follower_id, request.following_id])
-                
-                if request.follower_id not in existing_user_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Follower user with ID {request.follower_id} not found",
-                        data=None
-                    )
-                if request.following_id not in existing_user_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Following user with ID {request.following_id} not found",
-                        data=None
-                    )
-            
-            else:  # Both ORGANIZATION
-                existing_org_ids = await _check_orgs_exist(db, [request.follower_id, request.following_id])
-                
-                if request.follower_id not in existing_org_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Follower organization with ID {request.follower_id} not found",
-                        data=None
-                    )
-                if request.following_id not in existing_org_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Following organization with ID {request.following_id} not found",
-                        data=None
-                    )
+        # Follower is always a user (already validated above)
+        existing_user_ids = await _check_users_exist(db, [request.follower_id])
         
-        else:
-            # Different types - check existence separately
-            if request.follower_type == EntityType.USER:
-                existing_user_ids = await _check_users_exist(db, [request.follower_id])
-                
-                if request.follower_id not in existing_user_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Follower user with ID {request.follower_id} not found",
-                        data=None
-                    )
-            else:  # ORGANIZATION
-                existing_org_ids = await _check_orgs_exist(db, [request.follower_id])
-                
-                if request.follower_id not in existing_org_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Follower organization with ID {request.follower_id} not found",
-                        data=None
-                    )
+        if request.follower_id not in existing_user_ids:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message=f"Follower user with ID {request.follower_id} not found",
+                data=None
+            )
+        
+        # Check following entity exists
+        if request.following_type == EntityType.USER:
+            # Following another user
+            following_user_ids = await _check_users_exist(db, [request.following_id])
             
-            if request.following_type == EntityType.USER:
-                existing_user_ids = await _check_users_exist(db, [request.following_id])
-                
-                if request.following_id not in existing_user_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Following user with ID {request.following_id} not found",
-                        data=None
-                    )
-            else:  # ORGANIZATION
-                existing_org_ids = await _check_orgs_exist(db, [request.following_id])
-                
-                if request.following_id not in existing_org_ids:
-                    return StandardResponse(
-                        status=ResponseStatus.ERROR,
-                        message=f"Following organization with ID {request.following_id} not found",
-                        data=None
-                    )
+            if request.following_id not in following_user_ids:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Following user with ID {request.following_id} not found",
+                    data=None
+                )
+        else:  # Following an organization
+            existing_org_ids = await _check_orgs_exist(db, [request.following_id])
+            
+            if request.following_id not in existing_org_ids:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Following organization with ID {request.following_id} not found",
+                    data=None
+                )
         
         # Create follow record
         new_follow = Follow(
-            follower_user_id=request.follower_id if request.follower_type == EntityType.USER else None,
-            follower_org_id=request.follower_id if request.follower_type == EntityType.ORG else None,
+            follower_user_id=request.follower_id,  # Always a user
             following_user_id=request.following_id if request.following_type == EntityType.USER else None,
             following_org_id=request.following_id if request.following_type == EntityType.ORG else None
         )
@@ -164,7 +119,7 @@ async def handler(request: FollowCreateRequest, db: DBSession):
         db.add(new_follow)
         await db.commit()
         
-        logger.info(f"Follow relationship created: {request.follower_type.value}:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
+        logger.info(f"Follow relationship created: user:{request.follower_id} -> {request.following_type.value}:{request.following_id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -187,7 +142,6 @@ if __name__ == "__main__":
     
     # Test case: User following an organization
     request = FollowCreateRequest(
-        follower_type=EntityType.USER,
         follower_id=1,
         following_type=EntityType.ORG,
         following_id=1

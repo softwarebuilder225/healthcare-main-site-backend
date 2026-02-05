@@ -43,32 +43,21 @@ async def create_follow(
     db: DBSession
 ):
     """
-    Create a follow relationship. Follower is automatically determined from the logged-in user's context.
+    Create a follow relationship. The follower is automatically set to the logged-in user.
     
     - **following_type**: Type of entity being followed (USER or ORG)
     - **following_id**: ID of the entity being followed
     
-    The follower is determined automatically:
-    - If user has active_org_id set → Organization is following (follower_type=ORG, follower_id=active_org_id)
-    - Otherwise → User is following (follower_type=USER, follower_id=user_id)
+    Only users can follow. The follower is always the logged-in user.
     
     Returns success confirmation when relationship is created.
     Prevents self-following and duplicate follows.
     
     Cache invalidation: Clears both the follower's "following" list and the following entity's "followers" list.
     """
-    # Derive follower from user_context
+    # Follower is always the logged-in user
     user_id = user_context["user_id"]
-    active_org_id = user_context.get("active_org_id")
-    
-    if active_org_id:
-        # Organization is following
-        request.follower_type = EntityType.ORG
-        request.follower_id = active_org_id
-    else:
-        # User is following
-        request.follower_type = EntityType.USER
-        request.follower_id = user_id
+    request.follower_id = user_id
     
     result = await handler_follow_create(request, db)
     
@@ -112,31 +101,20 @@ async def remove_follow(
     db: DBSession
 ):
     """
-    Remove a follow relationship. Follower is automatically determined from the logged-in user's context.
+    Remove a follow relationship. The follower is automatically set to the logged-in user.
     
     - **following_type**: Type of entity being unfollowed (USER or ORG)
     - **following_id**: ID of the entity being unfollowed
     
-    The follower is determined automatically:
-    - If user has active_org_id set → Organization is unfollowing (follower_type=ORG, follower_id=active_org_id)
-    - Otherwise → User is unfollowing (follower_type=USER, follower_id=user_id)
+    Only users can unfollow. The follower is always the logged-in user.
     
     Idempotent operation - returns success even if relationship doesn't exist.
     
     Cache invalidation: Clears both the follower's "following" list and the following entity's "followers" list.
     """
-    # Derive follower from user_context
+    # Follower is always the logged-in user
     user_id = user_context["user_id"]
-    active_org_id = user_context.get("active_org_id")
-    
-    if active_org_id:
-        # Organization is unfollowing
-        request.follower_type = EntityType.ORG
-        request.follower_id = active_org_id
-    else:
-        # User is unfollowing
-        request.follower_type = EntityType.USER
-        request.follower_id = user_id
+    request.follower_id = user_id
     
     result = await handler_unfollow(request, db)
     
@@ -288,30 +266,32 @@ async def create_post(
     
     result = await handler_post_create(request, db)
     
-    # Custom cache invalidation: Need to invalidate feeds for the poster and their followers
-    from common.cache.route_cache import invalidate_cache_for_entities
-    from common.cache.redis_config import get_redis_client
-    
+    # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
-        redis = await get_redis_client()
+        # Import push notification utility
+        from _websocket.social.utils_push_to_followers import notify_followers_post_created
+        import asyncio
         
-        # Invalidate poster's feed cache (the entity that posted)
-        poster_entity_type = "org" if active_org_id else "user"
-        poster_entity_id = active_org_id if active_org_id else user_id
+        # Extract post data from result for push notification
+        post_data = result.data if hasattr(result, 'data') and result.data else {}
         
-        # Invalidate poster's own feed and post list caches
-        # Note: We don't invalidate followers' feeds here (too expensive for large follower counts)
-        # Followers will see new posts when their feed cache expires (2-3 min TTL)
-        await invalidate_cache_for_entities(
-            keys=["social/feed", "social/posts/list"],
-            invalidation_params={
-                "entity_type": poster_entity_type,
-                "entity_id": poster_entity_id
-            },
-            redis=redis
+        # Push to followers in background (non-blocking)
+        asyncio.create_task(
+            notify_followers_post_created(
+                db=db,
+                user_id=user_id,
+                org_id=active_org_id,
+                post_data=post_data
+            )
+        )
+        
+        logger.info(
+            f"Post created and push notification scheduled: "
+            f"post_uq_id={post_data.get('post_uq_id')}, user_id={user_id}, org_id={active_org_id}"
         )
     except Exception as e:
-        logger.warning(f"Cache invalidation failed: {e}")
+        # Don't fail the request if push fails
+        logger.warning(f"Failed to schedule push notification: {e}")
     
     return result
 
@@ -392,28 +372,32 @@ async def edit_post(
     
     result = await handler_post_edit(request, db)
     
-    # Custom cache invalidation
-    from common.cache.route_cache import invalidate_cache_for_entities
-    from common.cache.redis_config import get_redis_client
-    
+    # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
-        redis = await get_redis_client()
+        # Import push notification utility
+        from _websocket.social.utils_push_to_followers import notify_followers_post_edited
+        import asyncio
         
-        # Invalidate poster's feed, post list, and the specific post detail cache
-        poster_entity_type = "org" if active_org_id else "user"
-        poster_entity_id = active_org_id if active_org_id else user_id
+        # Extract post data from result for push notification
+        post_data = result.data if hasattr(result, 'data') and result.data else {}
         
-        await invalidate_cache_for_entities(
-            keys=["social/feed", "social/posts/list", "social/posts/detail"],
-            invalidation_params={
-                "entity_type": poster_entity_type,
-                "entity_id": poster_entity_id,
-                "post_uq_id": request.post_uq_id
-            },
-            redis=redis
+        # Push to followers in background (non-blocking)
+        asyncio.create_task(
+            notify_followers_post_edited(
+                db=db,
+                user_id=user_id,
+                org_id=active_org_id,
+                post_data=post_data
+            )
+        )
+        
+        logger.info(
+            f"Post edited and push notification scheduled: "
+            f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
         )
     except Exception as e:
-        logger.warning(f"Cache invalidation failed: {e}")
+        # Don't fail the request if push fails
+        logger.warning(f"Failed to schedule push notification: {e}")
     
     return result
 
@@ -478,23 +462,29 @@ async def delete_post(
     
     result = await handler_post_delete(request, db)
     
-    # Custom cache invalidation
-    from common.cache.route_cache import invalidate_cache_for_entities
-    from common.cache.redis_config import get_redis_client
-    
+    # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
-        redis = await get_redis_client()
+        # Import push notification utility
+        from _websocket.social.utils_push_to_followers import notify_followers_post_deleted
+        import asyncio
         
-        # Invalidate all feed caches and post detail cache
-        await invalidate_cache_for_entities(
-            keys=["social/feed", "social/posts/list", "social/posts/detail"],
-            invalidation_params={
-                "post_uq_id": request.post_uq_id
-            },
-            redis=redis
+        # Push to followers in background (non-blocking)
+        asyncio.create_task(
+            notify_followers_post_deleted(
+                db=db,
+                user_id=user_id,
+                org_id=active_org_id,
+                post_uq_id=request.post_uq_id
+            )
+        )
+        
+        logger.info(
+            f"Post deleted and push notification scheduled: "
+            f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
         )
     except Exception as e:
-        logger.warning(f"Cache invalidation failed: {e}")
+        # Don't fail the request if push fails
+        logger.warning(f"Failed to schedule push notification: {e}")
     
     return result
 
