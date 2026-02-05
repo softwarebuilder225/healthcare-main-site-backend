@@ -234,6 +234,5 @@ async def update_org_app_access(
         )
 
     access_data.user_id = user_id
-    access_data.target_org_id = active_org_id
     return await update_app_access_handler(access_data, db)
 
