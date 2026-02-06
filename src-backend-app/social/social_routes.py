@@ -4,7 +4,8 @@ from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
-from common.cache.route_cache import with_cache, with_cache_invalidation
+from common.cache.route_cache import with_cache, with_cache_invalidation, invalidate_cache_for_entities
+from common.cache.redis_config import get_redis_client
 from common.security import with_rate_limit
 
 # Import handlers
@@ -62,9 +63,6 @@ async def create_follow(
     result = await handler_follow_create(request, db)
     
     # Custom cache invalidation: Need to invalidate list cache for both entities
-    from common.cache.route_cache import invalidate_cache_for_entities
-    from common.cache.redis_config import get_redis_client
-    
     try:
         redis = await get_redis_client()
         
@@ -119,9 +117,6 @@ async def remove_follow(
     result = await handler_unfollow(request, db)
     
     # Custom cache invalidation: Need to invalidate list cache for both entities
-    from common.cache.route_cache import invalidate_cache_for_entities
-    from common.cache.redis_config import get_redis_client
-    
     try:
         redis = await get_redis_client()
         
@@ -266,6 +261,21 @@ async def create_post(
     
     result = await handler_post_create(request, db)
     
+    # Invalidate feed cache for the poster (so their new post appears in their feed immediately)
+    try:
+        redis = await get_redis_client()
+        if redis:
+            # Invalidate all feed cache entries for this user (all pages/limits)
+            # Pattern: social/feed:user_id={user_id}:hash=*
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": user_id},
+                redis=redis
+            )
+            logger.info(f"Invalidated feed cache for user_id={user_id} after post creation")
+    except Exception as e:
+        logger.warning(f"Feed cache invalidation failed after post creation: {e}")
+    
     # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
         # Import push notification utility
@@ -372,6 +382,21 @@ async def edit_post(
     
     result = await handler_post_edit(request, db)
     
+    # Invalidate feed cache for the poster (so their edited post appears updated in their feed immediately)
+    try:
+        redis = await get_redis_client()
+        if redis:
+            # Invalidate all feed cache entries for this user (all pages/limits)
+            # Pattern: social/feed:user_id={user_id}:hash=*
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": user_id},
+                redis=redis
+            )
+            logger.info(f"Invalidated feed cache for user_id={user_id} after post edit")
+    except Exception as e:
+        logger.warning(f"Feed cache invalidation failed after post edit: {e}")
+    
     # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
         # Import push notification utility
@@ -461,6 +486,21 @@ async def delete_post(
     request.organization_id = active_org_id
     
     result = await handler_post_delete(request, db)
+    
+    # Invalidate feed cache for the poster (so deleted post is removed from their feed immediately)
+    try:
+        redis = await get_redis_client()
+        if redis:
+            # Invalidate all feed cache entries for this user (all pages/limits)
+            # Pattern: social/feed:user_id={user_id}:hash=*
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": user_id},
+                redis=redis
+            )
+            logger.info(f"Invalidated feed cache for user_id={user_id} after post deletion")
+    except Exception as e:
+        logger.warning(f"Feed cache invalidation failed after post deletion: {e}")
     
     # Hybrid approach: Push to online users, invalidate cache for offline users
     try:
