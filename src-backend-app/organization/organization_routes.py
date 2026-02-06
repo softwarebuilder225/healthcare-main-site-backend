@@ -211,7 +211,6 @@ async def admin_update_user(
 # -----------------------------------------
 # Organization App Access
 # -----------------------------------------
-@with_rate_limit(requests=20, window=60)  # 20 updates per minute
 @org_router.post("/app_access/update")
 async def update_org_app_access(
     user_context: OrgAdminContext,  # Requires org admin permissions
@@ -224,15 +223,7 @@ async def update_org_app_access(
     - Creates new OrgAppAccess rows for app IDs not already accessible.
     - Does not delete existing org app accesses.
     """
-    user_id = user_context["user_id"]
-    active_org_id = user_context["active_org_id"]
 
-    if active_org_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No active organization found. Please set an active organization first.",
-        )
+    access_data.user_id = user_context["user_id"]
 
-    access_data.user_id = user_id
     return await update_app_access_handler(access_data, db)
-

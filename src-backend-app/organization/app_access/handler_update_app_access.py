@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Dict, List, Optional, Set
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from datetime import datetime
 
@@ -38,24 +38,40 @@ class UpdateOrgAppAccessForm(BaseModel):
 	"""
 
 	user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
-	target_org_id: int = Field(..., description="Organization ID to update access for - Added by system")
-	target_apps: List[AppAccessConfig] = Field(default_factory=list, description="Apps to add to this org")
+
+	# New multi-org field
+	target_org_ids: List[int] = Field(
+		...,
+		min_length=1,
+		description="Organization IDs to update access for (multi-org).",
+	)
+
+	# New single-app field (common use-case)
+	target_app: AppAccessConfig = Field(
+		...,
+		description="Single app to add to the target org(s).",
+	)
+
+	@model_validator(mode="after")
+	def _validate_request(self) -> "UpdateOrgAppAccessForm":
+		# basic validation; Pydantic already ensures ints
+		if any(org_id <= 0 for org_id in self.target_org_ids):
+			raise ValueError("All target_org_ids must be positive integers")
+		return self
 
 	model_config = {
 		"json_schema_extra": {
 			"example": {
-				"target_org_id": 15,
-				"target_apps": [
-					{
-						"app_id": 1,
-						"is_active": True,
-						"access_level": "basic",
-						"tags": ["general"],
-						"notes": "Enable for our org",
-						"additional_config": {},
-						"usage_metrics": {},
-					}
-				],
+				"target_org_ids": [15, 18, 21],
+				"target_app": {
+					"app_id": 1,
+					"is_active": True,
+					"access_level": "basic",
+					"tags": ["general"],
+					"notes": "Enable for recipient orgs",
+					"additional_config": {},
+					"usage_metrics": {},
+				},
 			}
 		}
 	}
@@ -68,67 +84,75 @@ class UpdateOrgAppAccessResponse(BaseModel):
 	invalid_app_ids: List[int] = Field(default_factory=list, description="Requested app IDs that do not exist")
 
 
+class UpdateOrgAppAccessBatchResponse(BaseModel):
+	requested_org_ids: List[int] = Field(..., description="Organization IDs requested")
+	processed_org_ids: List[int] = Field(default_factory=list, description="Organization IDs processed")
+	not_found_org_ids: List[int] = Field(default_factory=list, description="Organization IDs not found")
+	org_results: List[UpdateOrgAppAccessResponse] = Field(default_factory=list, description="Per-org results")
+
+
 async def handler(form: UpdateOrgAppAccessForm, db: DBSession) -> StandardResponse:
 	"""
     Merge incoming apps into an organization's existing app access.
 	"""
 
 	try:
-		org_id = form.target_org_id
-		requested_apps = form.target_apps or []
-		requested_app_ids = {a.app_id for a in requested_apps}
+		# Normalize org IDs
+		org_ids = list(dict.fromkeys(form.target_org_ids))
 
-		# Basic org existence check
-		org_result = await db.execute(select(Organization.id).where(Organization.id == org_id))
-		if org_result.scalar_one_or_none() is None:
+		# Single requested app
+		app_id = form.target_app.app_id
+		app_config = form.target_app
+
+		# Basic org existence check (batch)
+		org_result = await db.execute(select(Organization.id).where(Organization.id.in_(org_ids)))
+		existing_org_ids = set(org_result.scalars().all())
+		not_found_org_ids = sorted(list(set(org_ids) - existing_org_ids))
+		processed_org_ids = [org_id for org_id in org_ids if org_id in existing_org_ids]
+
+		# Validate app ID (single)
+		app_row_result = await db.execute(select(AppList).where(AppList.id == app_id))
+		app_row = app_row_result.scalars().first()
+		if app_row is None:
+			batch = UpdateOrgAppAccessBatchResponse(
+				requested_org_ids=org_ids,
+				processed_org_ids=processed_org_ids,
+				not_found_org_ids=not_found_org_ids,
+				org_results=[
+					UpdateOrgAppAccessResponse(
+						org_id=org_id,
+						created_apps=[],
+						existing_app_ids=[],
+						invalid_app_ids=[app_id],
+					)
+					for org_id in processed_org_ids
+				],
+			)
 			return StandardResponse(
-				status=ResponseStatus.ERROR,
-				message=f"Organization with ID {org_id} not found",
-				data=None,
+				status=ResponseStatus.WARNING,
+				message="Invalid app_id provided; no changes made",
+				data=batch.model_dump(),
 			)
 
-		if not requested_app_ids:
-			response = UpdateOrgAppAccessResponse(
-				org_id=org_id,
-				created_apps=[],
-				existing_app_ids=[],
-				invalid_app_ids=[],
-			)
-			return StandardResponse(
-				status=ResponseStatus.SUCCESS,
-				message="No apps provided; no changes made",
-				data=response.model_dump(),
-			)
-
-		# Validate app IDs
-		apps_result = await db.execute(select(AppList).where(AppList.id.in_(requested_app_ids)))
-		existing_apps = apps_result.scalars().all()
-		apps_id_map = {app.id: app for app in existing_apps}
-		valid_app_ids = set(apps_id_map.keys())
-		invalid_app_ids = sorted(list(requested_app_ids - valid_app_ids))
-
-		# Fetch existing accesses for the org for these app IDs only
+		# Fetch existing accesses for all orgs/app IDs in one query
 		access_result = await db.execute(
 			select(OrgAppAccess).where(
-				OrgAppAccess.org_id == org_id,
-				OrgAppAccess.app_id.in_(valid_app_ids),
+				OrgAppAccess.org_id.in_(processed_org_ids),
+				OrgAppAccess.app_id == app_id,
 			)
 		)
 		existing_accesses = access_result.scalars().all()
-		existing_access_app_ids = {a.app_id for a in existing_accesses}
+		existing_org_ids_with_access = {a.org_id for a in existing_accesses}
 
-		# Create accesses for missing app IDs
-		created_apps: List[Dict[str, Any]] = []
-		created_app_ids: Set[int] = set()
-		for app_config in requested_apps:
-			if app_config.app_id not in valid_app_ids:
-				continue
-			if app_config.app_id in existing_access_app_ids:
-				continue
+		new_access_app_ids_by_org: Dict[int, Set[int]] = {org_id: set() for org_id in processed_org_ids}
+		new_access_apps_by_org: Dict[int, List[Dict[str, Any]]] = {org_id: [] for org_id in processed_org_ids}
 
+		for org_id in processed_org_ids:
+			if org_id in existing_org_ids_with_access:
+				continue
 			new_access = OrgAppAccess(
 				org_id=org_id,
-				app_id=app_config.app_id,
+				app_id=app_id,
 				is_active=app_config.is_active,
 				access_level=app_config.access_level,
 				subscription_start=app_config.subscription_start,
@@ -139,30 +163,46 @@ async def handler(form: UpdateOrgAppAccessForm, db: DBSession) -> StandardRespon
 				usage_metrics=app_config.usage_metrics,
 			)
 			db.add(new_access)
-			created_app_ids.add(app_config.app_id)
-			created_apps.append(
+			new_access_app_ids_by_org[org_id].add(app_id)
+			new_access_apps_by_org[org_id].append(
 				{
-					"app_id": app_config.app_id,
-					"app_name": apps_id_map[app_config.app_id].name,
+					"app_id": app_id,
+					"app_name": app_row.name,
 				}
 			)
 
-		if created_apps:
+		any_new_access = any(len(v) > 0 for v in new_access_app_ids_by_org.values())
+		if any_new_access:
 			await db.commit()
 
-		existing_app_ids = sorted(list((requested_app_ids & valid_app_ids) - created_app_ids))
+		# Build per-org results
+		org_results: List[UpdateOrgAppAccessResponse] = []
+		for org_id in processed_org_ids:
+			existing_app_ids = [app_id] if org_id in existing_org_ids_with_access else []
+			org_results.append(
+				UpdateOrgAppAccessResponse(
+					org_id=org_id,
+					created_apps=new_access_apps_by_org[org_id],
+					existing_app_ids=existing_app_ids,
+					invalid_app_ids=[],
+				)
+			)
 
-		response = UpdateOrgAppAccessResponse(
-			org_id=org_id,
-			created_apps=created_apps,
-			existing_app_ids=existing_app_ids,
-			invalid_app_ids=invalid_app_ids,
+		batch = UpdateOrgAppAccessBatchResponse(
+			requested_org_ids=org_ids,
+			processed_org_ids=processed_org_ids,
+			not_found_org_ids=not_found_org_ids,
+			org_results=org_results,
 		)
 
+		status = ResponseStatus.SUCCESS
+		if not_found_org_ids:
+			status = ResponseStatus.WARNING
+
 		return StandardResponse(
-			status=ResponseStatus.SUCCESS,
+			status=status,
 			message="Organization app access updated",
-			data=response.model_dump(),
+			data=batch.model_dump(),
 		)
 
 	except Exception as e:
@@ -185,12 +225,10 @@ if __name__ == "__main__":
 
 	request = UpdateOrgAppAccessForm(
 		user_id=1,
-		target_org_id=160,
-		target_apps=[
-			AppAccessConfig(
-				app_id=12,
-			),
-		],
+		target_org_ids=[160, 161],
+		target_app=AppAccessConfig(
+			app_id=12,
+		),
 	)
 
 	print("Testing org additive app access update...")
