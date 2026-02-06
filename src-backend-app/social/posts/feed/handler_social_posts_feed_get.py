@@ -123,6 +123,10 @@ async def handler(request: FeedRequest, db: DBSession):
             if follow.following_org_id:
                 followed_orgs.append(follow.following_org_id)
         
+        # Remove user_id from followed_users to prevent duplicates with own_posts
+        # (in case user follows themselves, which shouldn't happen but handle it)
+        followed_users = [uid for uid in followed_users if uid != user_id]
+        
         # Step 2: Build optimized query with followed content + trending mix
         # Each subquery uses optimal composite indexes
         queries = []
@@ -141,11 +145,13 @@ async def handler(request: FeedRequest, db: DBSession):
         queries.append(own_posts)
         
         # Subquery 2: Posts from followed users (personal posts only)
+        # Excludes user's own posts to prevent duplicates
         # Uses: idx_social_posts_user_deleted_visibility_created
         if followed_users:
             followed_users_posts = select(Post).where(
                 and_(
                     Post.user_id.in_(followed_users),
+                    Post.user_id != user_id,  # Explicitly exclude own posts
                     Post.organization_id.is_(None),
                     Post.is_deleted == False,
                     Post.visibility == 'public'
@@ -154,11 +160,13 @@ async def handler(request: FeedRequest, db: DBSession):
             queries.append(followed_users_posts)
         
         # Subquery 3: Posts from followed organizations
+        # Excludes posts created by the user to prevent duplicates with own_posts
         # Uses: idx_social_posts_org_deleted_visibility_created
         if followed_orgs:
             followed_orgs_posts = select(Post).where(
                 and_(
                     Post.organization_id.in_(followed_orgs),
+                    Post.user_id != user_id,  # Exclude posts created by user (even if for followed org)
                     Post.is_deleted == False,
                     Post.visibility == 'public'
                 )
