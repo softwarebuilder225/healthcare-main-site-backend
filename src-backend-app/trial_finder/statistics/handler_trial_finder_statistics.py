@@ -6,7 +6,7 @@ import asyncio
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.modules.trial_finder import TrialFinderDashboard
+from common.sqlalchemy_models.apps.trial_finder import TrialFinderDashboard
 from common.sqlalchemy_models.ctgov_clone import Sponsors, Conditions, Facilities
 
 logger = logging.getLogger(__name__)

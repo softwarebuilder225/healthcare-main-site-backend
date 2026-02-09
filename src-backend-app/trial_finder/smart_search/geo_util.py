@@ -1,6 +1,6 @@
 from typing import List, Dict, Optional, Tuple
 from sqlalchemy import func, or_, and_, select
-from common.sqlalchemy_models.modules.trial_finder import TrialFinderDashboard
+from common.sqlalchemy_models.apps.trial_finder import TrialFinderDashboard
 from common.sqlalchemy_models.ctgov_clone import Facilities
 import logging
 
