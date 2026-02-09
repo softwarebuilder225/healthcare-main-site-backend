@@ -10,7 +10,7 @@ from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.utils.prescreen.smart_match     import get_criteria_weight_mapping
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
-from common.sqlalchemy_models.smart_match   import KitsaIESplit, IEQueryMapping, IESource
+from common.sqlalchemy_models.my_trials.prescreening   import KitsaIESplit, IEQueryMapping, IESource
 
 
 logger = logging.getLogger(__name__)

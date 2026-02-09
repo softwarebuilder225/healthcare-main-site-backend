@@ -8,7 +8,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource, IESourceTrialInfo
+from common.sqlalchemy_models.my_trials.prescreening.ie import IESource, IESourceTrialInfo
 
 
 logger = logging.getLogger(__name__)

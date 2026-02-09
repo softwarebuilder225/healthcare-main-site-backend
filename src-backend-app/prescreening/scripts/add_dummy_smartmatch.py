@@ -25,11 +25,11 @@ from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from common.db.direct_async_db_connect import direct_async_db_connect, get_db_session
-from common.sqlalchemy_models.smart_match.pre_screening import (
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import (
     MyPreScreening, PreScreeningTrialInfo, PreScreeningStatus
 )
-from common.sqlalchemy_models.smart_match.ie import IESource
-from common.sqlalchemy_models.smart_match.smart_match import (
+from common.sqlalchemy_models.my_trials.prescreening.ie import IESource
+from common.sqlalchemy_models.my_trials.prescreening.smart_match import (
     SmartMatch, SmartMatchDetails,
     SmartMatchFacility, SmartMatchTrialVolunteerDetails
 )

@@ -9,7 +9,7 @@ from sqlalchemy import desc, and_, or_, select
 
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.smart_match.ie           import KitsaIESplit, IEQueryMapping, IESource
+from common.sqlalchemy_models.my_trials.prescreening.ie           import KitsaIESplit, IEQueryMapping, IESource
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 
 

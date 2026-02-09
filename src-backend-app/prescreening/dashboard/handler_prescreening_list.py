@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.smart_match.pre_screening import (
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
     PreScreeningStatus

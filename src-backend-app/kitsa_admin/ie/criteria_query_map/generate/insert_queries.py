@@ -1,7 +1,7 @@
 import traceback, re
 from sqlalchemy                                      import select
 from sqlalchemy.dialects.postgresql                  import insert
-from common.sqlalchemy_models.smart_match.ie         import KitsaIESplit, IEQueryMapping, IESource
+from common.sqlalchemy_models.my_trials.prescreening.ie         import KitsaIESplit, IEQueryMapping, IESource
 
 
 
