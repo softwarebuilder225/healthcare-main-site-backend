@@ -56,6 +56,7 @@ def upgrade() -> None:
     # feasibility_forms_sent
     create_indexes_for_unique_constraints(list_uq_idx, 'feasibility_forms_sent', 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_forms_sent_form_uq_id', 'feasibility_forms_sent', ['form_uq_id'], 'site_selection')
+    create_index_if_not_exists('idx_site_selection_feasibility_forms_sent_site_selection_id', 'feasibility_forms_sent', ['site_selection_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_forms_sent_sender_org_id', 'feasibility_forms_sent', ['sender_org_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_forms_sent_response_org_id', 'feasibility_forms_sent', ['response_org_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_forms_sent_status', 'feasibility_forms_sent', ['status'], 'site_selection')
@@ -73,6 +74,7 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'feasibility_form_responses', 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_form_responses_form_uq_id', 'feasibility_form_responses', ['form_uq_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_form_responses_question_id', 'feasibility_form_responses', ['question_id'], 'site_selection')
+    create_index_if_not_exists('idx_site_selection_feasibility_form_responses_site_selection_id', 'feasibility_form_responses', ['site_selection_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_form_responses_sender_org_id', 'feasibility_form_responses', ['sender_org_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_form_responses_response_org_id', 'feasibility_form_responses', ['response_org_id'], 'site_selection')
     create_index_if_not_exists('idx_site_selection_feasibility_form_responses_responded_by', 'feasibility_form_responses', ['responded_by'], 'site_selection')

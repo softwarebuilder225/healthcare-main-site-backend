@@ -287,7 +287,9 @@ class DatabaseSyncChecker:
                     array_agg(kcu.column_name::text ORDER BY kcu.ordinal_position)::text[] as columns,
                     MAX(ccu.table_schema) as foreign_table_schema,
                     MAX(ccu.table_name) as foreign_table_name,
-                    array_agg(ccu.column_name::text ORDER BY kcu.ordinal_position)::text[] as foreign_columns
+                    array_agg(ccu.column_name::text ORDER BY kcu.ordinal_position)::text[] as foreign_columns,
+                    MAX(rc.delete_rule) as delete_rule,
+                    MAX(rc.update_rule) as update_rule
                 FROM information_schema.table_constraints tc
                 LEFT JOIN information_schema.key_column_usage kcu 
                     ON tc.constraint_name = kcu.constraint_name 
@@ -296,6 +298,9 @@ class DatabaseSyncChecker:
                 LEFT JOIN information_schema.constraint_column_usage ccu
                     ON tc.constraint_name = ccu.constraint_name
                     AND tc.table_schema = ccu.constraint_schema
+                LEFT JOIN information_schema.referential_constraints rc
+                    ON tc.constraint_name = rc.constraint_name
+                    AND tc.table_schema = rc.constraint_schema
                 WHERE tc.table_schema NOT IN ({excluded_schema_list})
                   AND tc.table_name != 'alembic_version'
                   AND tc.constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY', 'UNIQUE')
@@ -323,7 +328,9 @@ class DatabaseSyncChecker:
                         'constrained_columns': columns,
                         'referred_schema': row[5],
                         'referred_table': row[6],
-                        'referred_columns': list(row[7]) if row[7] else []
+                        'referred_columns': list(row[7]) if row[7] else [],
+                        'ondelete': row[8],  # ON DELETE rule
+                        'onupdate': row[9]   # ON UPDATE rule
                     }
                     self.db_tables_info[full_table_name]['foreign_keys'].append(fk_info)
                 elif constraint_type == 'UNIQUE':
@@ -923,17 +930,55 @@ class DatabaseSyncChecker:
                 model_columns = [col.name for col in model_fk.columns]
                 # Safely get referenced table - may fail if table doesn't exist in metadata
                 try:
-                    model_ref_table = list(model_fk.elements)[0].column.table.name
+                    ref_column = list(model_fk.elements)[0].column
+                    model_ref_table = ref_column.table.name
+                    model_ref_schema = ref_column.table.schema or 'public'
                     model_ref_columns = [elem.column.name for elem in model_fk.elements]
+                    
+                    # Normalize ON DELETE and ON UPDATE rules for comparison
+                    # Check both the constraint-level and element-level (column ForeignKey) ondelete/onupdate
+                    model_ondelete = self._normalize_fk_rule(model_fk.ondelete)
+                    model_onupdate = self._normalize_fk_rule(model_fk.onupdate)
+                    
+                    # If constraint-level doesn't have explicit rules, check the ForeignKey elements
+                    # (Column-level ForeignKey definitions store ondelete on the element)
+                    if model_ondelete == 'NO ACTION' and model_fk.elements:
+                        for fk_element in model_fk.elements:
+                            if hasattr(fk_element, 'ondelete') and fk_element.ondelete:
+                                model_ondelete = self._normalize_fk_rule(fk_element.ondelete)
+                                break
+                    
+                    if model_onupdate == 'NO ACTION' and model_fk.elements:
+                        for fk_element in model_fk.elements:
+                            if hasattr(fk_element, 'onupdate') and fk_element.onupdate:
+                                model_onupdate = self._normalize_fk_rule(fk_element.onupdate)
+                                break
                 except Exception as e:
                     # FK references a table not in our metadata (e.g., ctgov.studies)
                     logger.warning(f"Could not resolve FK {model_fk.name} in {full_table_name}: {e}")
                     continue
                 
                 for i, db_fk in enumerate(db_fks):
+                    # Normalize database FK rules
+                    db_ondelete = self._normalize_fk_rule(db_fk.get('ondelete'))
+                    db_onupdate = self._normalize_fk_rule(db_fk.get('onupdate'))
+                    
+                    # Check if FK matches (columns, schema, table, referenced columns)
                     if (set(model_columns) == set(db_fk['constrained_columns']) and
+                        model_ref_schema == db_fk['referred_schema'] and
                         model_ref_table == db_fk['referred_table'] and
                         set(model_ref_columns) == set(db_fk['referred_columns'])):
+                        
+                        # Check ON DELETE/UPDATE rules
+                        if model_ondelete != db_ondelete or model_onupdate != db_onupdate:
+                            issue = SyncIssue(
+                                SyncIssueType.FOREIGN_KEY_MISMATCH,
+                                f"{full_table_name}.{model_fk.name or 'unnamed_fk'}",
+                                f"Foreign key cascade rules mismatch - Model: ON DELETE {model_ondelete}, ON UPDATE {model_onupdate}; Database: ON DELETE {db_ondelete}, ON UPDATE {db_onupdate}",
+                                severity="medium"
+                            )
+                            self.issues.append(issue)
+                        
                         matched_model_fks.add(id(model_fk))
                         matched_db_fks.add(i)
                         break
@@ -944,29 +989,73 @@ class DatabaseSyncChecker:
         # Report unmatched model FKs
         for model_fk in model_fks:
             if id(model_fk) not in matched_model_fks:
-                model_columns = [col.name for col in model_fk.columns]
-                model_ref_table = list(model_fk.elements)[0].column.table.name
-                model_ref_columns = [elem.column.name for elem in model_fk.elements]
-                
-                issue = SyncIssue(
-                    SyncIssueType.FOREIGN_KEY_MISMATCH,
-                    f"{full_table_name}.{model_fk.name or 'unnamed_fk'}",
-                    f"Foreign key exists in model but not in database - Columns: {model_columns} -> {model_ref_table}({model_ref_columns})",
-                    severity="high"
-                )
-                self.issues.append(issue)
+                try:
+                    model_columns = [col.name for col in model_fk.columns]
+                    ref_column = list(model_fk.elements)[0].column
+                    model_ref_table = ref_column.table.name
+                    model_ref_schema = ref_column.table.schema or 'public'
+                    model_ref_columns = [elem.column.name for elem in model_fk.elements]
+                    
+                    # Get ondelete/onupdate from constraint or element level
+                    model_ondelete = self._normalize_fk_rule(model_fk.ondelete)
+                    model_onupdate = self._normalize_fk_rule(model_fk.onupdate)
+                    
+                    # Check element-level (Column ForeignKey) if constraint-level is NO ACTION
+                    if model_ondelete == 'NO ACTION' and model_fk.elements:
+                        for fk_element in model_fk.elements:
+                            if hasattr(fk_element, 'ondelete') and fk_element.ondelete:
+                                model_ondelete = self._normalize_fk_rule(fk_element.ondelete)
+                                break
+                    
+                    if model_onupdate == 'NO ACTION' and model_fk.elements:
+                        for fk_element in model_fk.elements:
+                            if hasattr(fk_element, 'onupdate') and fk_element.onupdate:
+                                model_onupdate = self._normalize_fk_rule(fk_element.onupdate)
+                                break
+                    
+                    issue = SyncIssue(
+                        SyncIssueType.FOREIGN_KEY_MISMATCH,
+                        f"{full_table_name}.{model_fk.name or 'unnamed_fk'}",
+                        f"Foreign key exists in model but not in database - Columns: {model_columns} -> {model_ref_schema}.{model_ref_table}({model_ref_columns}), ON DELETE {model_ondelete}, ON UPDATE {model_onupdate}",
+                        severity="high"
+                    )
+                    self.issues.append(issue)
+                except Exception as e:
+                    logger.warning(f"Could not format FK mismatch for {model_fk.name}: {e}")
         
         # Report unmatched database FKs
         for i, db_fk in enumerate(db_fks):
             if i not in matched_db_fks:
+                db_ondelete = self._normalize_fk_rule(db_fk.get('ondelete'))
+                db_onupdate = self._normalize_fk_rule(db_fk.get('onupdate'))
                 issue = SyncIssue(
                     SyncIssueType.FOREIGN_KEY_MISMATCH,
                     f"{full_table_name}.{db_fk['name']}",
-                    f"Foreign key exists in database but not in model - Columns: {db_fk['constrained_columns']} -> {db_fk['referred_table']}({db_fk['referred_columns']})",
+                    f"Foreign key exists in database but not in model - Columns: {db_fk['constrained_columns']} -> {db_fk['referred_schema']}.{db_fk['referred_table']}({db_fk['referred_columns']}), ON DELETE {db_ondelete}, ON UPDATE {db_onupdate}",
                     severity="medium"
                 )
                 self.issues.append(issue)
 
+    def _normalize_fk_rule(self, rule: Optional[str]) -> str:
+        """Normalize foreign key cascade rules for comparison"""
+        if rule is None:
+            return 'NO ACTION'
+        
+        # Convert to uppercase and normalize
+        rule = rule.upper().strip()
+        
+        # Map various representations to standard form
+        rule_map = {
+            'NO ACTION': 'NO ACTION',
+            'RESTRICT': 'RESTRICT',
+            'CASCADE': 'CASCADE',
+            'SET NULL': 'SET NULL',
+            'SET DEFAULT': 'SET DEFAULT',
+            '': 'NO ACTION'
+        }
+        
+        return rule_map.get(rule, rule)
+    
     def _check_alembic_status(self):
         """Check Alembic migration history against database"""
         try:
@@ -1103,7 +1192,7 @@ def main():
 
 if __name__ == "__main__":
     import os
-    os.environ['STAGE'] = 'prd'  # Set the stage for database connection
+    os.environ['STAGE'] = 'dev'  # Set the stage for database connection
     
     # Run the sync checker
     main()

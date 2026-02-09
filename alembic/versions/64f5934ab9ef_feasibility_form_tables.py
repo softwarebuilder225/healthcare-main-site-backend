@@ -139,6 +139,7 @@ def upgrade() -> None:
         [
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('form_uq_id', sa.String(16), nullable=False),
+            sa.Column('site_selection_id', sa.BigInteger(), nullable=True),
             sa.Column('sender_org_id', sa.BigInteger(), nullable=False),
             sa.Column('response_org_id', sa.BigInteger(), nullable=False),
 
@@ -162,6 +163,7 @@ def upgrade() -> None:
             sa.PrimaryKeyConstraint('id'),
             sa.UniqueConstraint('form_uq_id', 'sender_org_id', 'response_org_id', name='uq_feasibility_form_org'),
             sa.ForeignKeyConstraint(['form_uq_id'], ['site_selection.feasibility_form_org.form_uq_id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['sender_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['response_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
         ],
@@ -174,6 +176,7 @@ def upgrade() -> None:
             sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
             sa.Column('form_uq_id', sa.String(16), nullable=False),
             sa.Column('question_id', sa.String(100), nullable=False),
+            sa.Column('site_selection_id', sa.BigInteger(), nullable=True),
 
             # Organization tracking
             sa.Column('sender_org_id', sa.BigInteger(), nullable=False),
@@ -197,6 +200,7 @@ def upgrade() -> None:
             sa.UniqueConstraint('form_uq_id', 'sender_org_id', 'response_org_id', 'question_id', name='uq_feasibility_form_response'),
             sa.ForeignKeyConstraint(['form_uq_id'], ['site_selection.feasibility_form_org.form_uq_id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['question_id'], ['site_selection.feasibility_form_question_bank.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['site_selection_id'], ['site_selection.my_site_selection.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['sender_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['response_org_id'], ['users.organizations.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(['responded_by'], ['users.users.id'], ondelete='SET NULL'),
