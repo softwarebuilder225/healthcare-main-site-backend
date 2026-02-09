@@ -14,6 +14,9 @@ from organization.users.handler_update_user         import handler as update_use
 from organization.users.handler_get_org_users       import handler as get_users_handler, GetOrgUsersForm
 from organization.users.handler_manage_org_users    import handler_add_user as add_user_handler, AddUserToOrgForm, handler_update_user_role as update_role_handler, UpdateUserRoleForm, handler_remove_user as remove_user_handler, RemoveUserFromOrgForm
 
+# Import APP ACCESS handlers
+from organization.app_access.handler_update_app_access import handler as update_app_access_handler, UpdateOrgAppAccessForm
+
 # Create router
 org_router = APIRouter()
 
@@ -204,3 +207,23 @@ async def admin_update_user(
     user_data.org_id = active_org_id
     return await update_user_handler(user_data, db)
 
+
+# -----------------------------------------
+# Organization App Access
+# -----------------------------------------
+@org_router.post("/app_access/update")
+async def update_org_app_access(
+    user_context: OrgAdminContext,  # Requires org admin permissions
+    access_data: UpdateOrgAppAccessForm,
+    db: DBSession,
+):
+    """Add apps to the current active organization's accessible app list.
+
+    This is an additive/merge endpoint:
+    - Creates new OrgAppAccess rows for app IDs not already accessible.
+    - Does not delete existing org app accesses.
+    """
+
+    access_data.user_id = user_context["user_id"]
+
+    return await update_app_access_handler(access_data, db)
