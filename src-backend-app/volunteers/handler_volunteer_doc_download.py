@@ -41,7 +41,7 @@ async def get_document_signed_url(form: GetDocumentUrlForm, db: DBSession) -> di
         settings = get_settings()
 
         ssm = boto3.client('ssm', region_name=settings.ENV_REGION)
-        bucket_name = ssm.get_parameter(Name=f'/{settings.PROJECT_NAME}/{settings.STAGE}/s3/portal/datastore/bucket_name').get('Parameter',{}).get('Value')
+        bucket_name = ssm.get_parameter(Name=f'/{settings.PROJECT_NAME}/{settings.STAGE}/s3/ehr_data/bucket_name').get('Parameter',{}).get('Value')
 
         if not bucket_name:
             raise HTTPException(
