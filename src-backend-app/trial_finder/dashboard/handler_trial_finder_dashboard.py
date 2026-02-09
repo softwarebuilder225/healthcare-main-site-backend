@@ -6,7 +6,7 @@ from sqlalchemy import func, or_, select, and_
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.modules.trial_finder import TrialFinderDashboard
+from common.sqlalchemy_models.apps.trial_finder import TrialFinderDashboard
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)

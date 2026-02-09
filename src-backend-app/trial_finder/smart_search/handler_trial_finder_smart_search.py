@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select, and_, text, Date
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.modules.trial_finder import TrialFinderDashboard
+from common.sqlalchemy_models.apps.trial_finder import TrialFinderDashboard
 from common.sqlalchemy_models.ctgov_clone import Sponsors, Conditions, Facilities
 
 # Import NLQ entity extraction for caching - using the central mechanism
