@@ -6,7 +6,7 @@ from fastapi                                    import HTTPException, status
 
 from common.db.dependencies                     import DBSession
 from common.models.api_models                   import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match       import IESource, IEInterimLocalCode, IEInterimGlobalCode,MyPreScreening
+from common.sqlalchemy_models.my_trials.prescreening       import IESource, IEInterimLocalCode, IEInterimGlobalCode,MyPreScreening
 from common.utils.util_user_permissions         import check_kitsa_admin_superadmin
 
 

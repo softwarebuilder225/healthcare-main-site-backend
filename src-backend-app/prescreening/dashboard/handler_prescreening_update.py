@@ -9,7 +9,7 @@ from typing import Optional, List
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningTrialInfo, PreScreeningStatus
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreScreening, PreScreeningTrialInfo, PreScreeningStatus
 
 
 logger = logging.getLogger(__name__)

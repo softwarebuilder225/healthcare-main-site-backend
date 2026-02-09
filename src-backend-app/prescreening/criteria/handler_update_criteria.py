@@ -8,7 +8,7 @@ from sqlalchemy                     import and_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies                 import DBSession  
-from common.sqlalchemy_models.smart_match   import KitsaIESplit,MyPreScreening, IESource,SmartMatchDetails, SmartMatch,PreScreeningEligibilitiesWeight
+from common.sqlalchemy_models.my_trials.prescreening   import KitsaIESplit,MyPreScreening, IESource,SmartMatchDetails, SmartMatch,PreScreeningEligibilitiesWeight
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.utils.prescreen.smart_match     import calculate_smart_match_score, get_criteria_weight_mapping
 

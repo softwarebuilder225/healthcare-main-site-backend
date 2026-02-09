@@ -11,9 +11,9 @@ from typing import Optional, List, Dict, Any
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening, PreScreeningEligibilitiesWeight
-from common.sqlalchemy_models.smart_match.smart_match import SmartMatch, SmartMatchDetails
-from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreScreening, PreScreeningEligibilitiesWeight
+from common.sqlalchemy_models.my_trials.prescreening.smart_match import SmartMatch, SmartMatchDetails
+from common.sqlalchemy_models.my_trials.prescreening.ie import IESource, KitsaIESplit, IEQueryMapping
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.utils.prescreen.smart_match import calculate_smart_match_score, get_criteria_weight_category
 from common.utils.prescreen.default_workflows import get_default_workflows

@@ -14,8 +14,8 @@ from typing import List, Optional
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match.ie import IESource, KitsaIESplit, IESourceTrialInfo
-from common.sqlalchemy_models.smart_match.pre_screening import (
+from common.sqlalchemy_models.my_trials.prescreening.ie import IESource, KitsaIESplit, IESourceTrialInfo
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import (
     MyPreScreening,
     PreScreeningTrialInfo,
     PreScreeningStatus,

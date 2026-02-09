@@ -11,8 +11,8 @@ from common.utils.pagination                import get_pagination_dict
 from common.models.api_models               import StandardResponse, ResponseStatus
 
 from common.sqlalchemy_models.user.org                  import Organization
-from common.sqlalchemy_models.smart_match.ie            import IESource, IESourceTrialInfo
-from common.sqlalchemy_models.smart_match.pre_screening import MyPreScreening
+from common.sqlalchemy_models.my_trials.prescreening.ie            import IESource, IESourceTrialInfo
+from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreScreening
 
 
 logger = logging.getLogger(__name__)

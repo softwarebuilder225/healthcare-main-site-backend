@@ -6,7 +6,7 @@ from sqlalchemy import and_, select
 from common.db.dependencies                 import DBSession  
 from common.utils.prescreen.smart_match     import get_criteria_weight_category
 from common.models.api_models               import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match   import KitsaIESplit, IEQueryMapping, IESource, PreScreeningEligibilitiesWeight, MyPreScreening
+from common.sqlalchemy_models.my_trials.prescreening   import KitsaIESplit, IEQueryMapping, IESource, PreScreeningEligibilitiesWeight, MyPreScreening
 
 
 logger = logging.getLogger(__name__)

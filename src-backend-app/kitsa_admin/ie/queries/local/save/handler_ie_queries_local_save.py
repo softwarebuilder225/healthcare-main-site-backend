@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from common.db.dependencies                      import DBSession
 from common.models.api_models                    import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.smart_match        import IESource, IEInterimLocalCode,MyPreScreening
+from common.sqlalchemy_models.my_trials.prescreening        import IESource, IEInterimLocalCode,MyPreScreening
 from common.utils.util_user_permissions          import check_kitsa_admin_superadmin
 
 logger = logging.getLogger(__name__)

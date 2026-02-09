@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.pagination import get_pagination_dict
-from common.sqlalchemy_models.smart_match import SmartMatch, SmartMatchTrialVolunteerDetails
+from common.sqlalchemy_models.my_trials.prescreening import SmartMatch, SmartMatchTrialVolunteerDetails
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 
 

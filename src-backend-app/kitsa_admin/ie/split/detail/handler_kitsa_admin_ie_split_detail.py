@@ -7,7 +7,7 @@ from common.models.api_models               import StandardResponse, ResponseSta
 from common.utils.prescreen.smart_match     import get_criteria_weight_category
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
 
-from common.sqlalchemy_models.smart_match.ie            import IESource, KitsaIESplit
+from common.sqlalchemy_models.my_trials.prescreening.ie            import IESource, KitsaIESplit
 
 
 logger = logging.getLogger(__name__)

@@ -9,7 +9,7 @@ from sqlalchemy     import delete, desc, select
 from common.utils.config_settings                      import get_settings
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.smart_match.ie           import IESource, KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.my_trials.prescreening.ie           import IESource, KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
 from common.utils.prescreen.smart_match                import get_criteria_weight_mapping, get_criteria_weight_category
