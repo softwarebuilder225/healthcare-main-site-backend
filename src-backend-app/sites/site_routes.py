@@ -32,10 +32,10 @@ async def get_site_list_mvt(
     study_phase             : Optional[str] = Query(None),
     state                   : Optional[str] = Query(None),
     city                    : Optional[str] = Query(None),
-    country                 : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
@@ -53,6 +53,7 @@ async def get_site_list_mvt(
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
     - **site_tags**: Optional site tags filter (comma-separated)
+    - **country**: Optional countries filter (comma-separated)
     - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
     """
@@ -80,6 +81,8 @@ async def get_site_list_mvt(
         filters["nct_id"] = nct_id
     if site_tags:
         filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if country:
+        filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
         filters["org_id"] = org_id
     if limit and limit != 10000:
@@ -107,10 +110,10 @@ async def get_site_list_geojson(
     study_phase             : Optional[str] = Query(None),
     state                   : Optional[str] = Query(None),
     city                    : Optional[str] = Query(None),
-    country                 : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
@@ -128,6 +131,7 @@ async def get_site_list_geojson(
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
     - **site_tags**: Optional site tags filter (comma-separated)
+    - **country**: Optional countries filter (comma-separated)
     - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
     """
@@ -155,6 +159,8 @@ async def get_site_list_geojson(
         filters["nct_id"] = nct_id
     if site_tags:
         filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if country:
+        filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
         filters["org_id"] = org_id
     if limit and limit != 10000:
@@ -180,7 +186,7 @@ async def get_site_list_table(
     state                   : Optional[str] = Query(None, description="State/province to filter by"),
     city                    : Optional[str] = Query(None, description="City to filter by"),
     zip                     : Optional[str] = Query(None, description="ZIP/postal code to filter by"),
-    country                 : Optional[str] = Query(None, description="Country to filter by"),
+    country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
@@ -201,7 +207,7 @@ async def get_site_list_table(
     - **conditions**: List of specific medical conditions
     - **sponsors**: List of trial sponsors
     - **recruit_status**: Recruitment status of the trial
-    - **state/city/zip/country**: Location filters
+    - **state/city/zip/country**: Location filters (country accepts a list of values)
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
     - **site_tags**: Filter by site tags (matches if site has any of these tags)
@@ -227,7 +233,7 @@ async def get_site_list_table(
     if zip:
         filters["zip"] = zip
     if country:
-        filters["country"] = country
+        filters["country"] = [c.strip() for c in country.split(',')]
     if facility_name:
         filters["facility_name"] = facility_name
     if nct_id:
