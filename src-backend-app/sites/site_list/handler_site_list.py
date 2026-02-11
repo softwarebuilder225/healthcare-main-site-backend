@@ -38,7 +38,7 @@ class SiteListForm(BaseModel):
                     "state": "CA",
                     "city": "San Francisco",
                     "zip": "94103",
-                    "country": "USA",
+                    "country": ["USA", "Canada"],
                     "facility_name": "Mayo Clinic",
                     "nct_id": "NCT04567890",
                     "site_tags": ["teaching_hospital", "level_1_trauma"],
