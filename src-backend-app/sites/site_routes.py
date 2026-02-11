@@ -32,6 +32,7 @@ async def get_site_list_mvt(
     study_phase             : Optional[str] = Query(None),
     state                   : Optional[str] = Query(None),
     city                    : Optional[str] = Query(None),
+    country                 : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
@@ -71,6 +72,8 @@ async def get_site_list_mvt(
         filters["state"] = state
     if city:
         filters["city"] = city
+    if country:
+        filters["country"] = country
     if facility_name:
         filters["facility_name"] = facility_name
     if nct_id:
@@ -104,6 +107,7 @@ async def get_site_list_geojson(
     study_phase             : Optional[str] = Query(None),
     state                   : Optional[str] = Query(None),
     city                    : Optional[str] = Query(None),
+    country                 : Optional[str] = Query(None),
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
@@ -143,6 +147,8 @@ async def get_site_list_geojson(
         filters["state"] = state
     if city:
         filters["city"] = city
+    if country:
+        filters["country"] = country
     if facility_name:
         filters["facility_name"] = facility_name
     if nct_id:
