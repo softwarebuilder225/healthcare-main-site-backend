@@ -652,24 +652,8 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             ethnicities_result = await db.execute(ethnicities_query)
             ethnicities = [row[0] for row in ethnicities_result.all() if row[0]]
 
-            tags_query = select(
-                func.unnest(SmartMatchTrialVolunteerDetails.tags).label('tag')
-            ).where(
-                SmartMatchTrialVolunteerDetails.tags.isnot(None),
-                SmartMatchTrialVolunteerDetails.org_id == form.active_org_id,
-            ).distinct()
-
-            if form.trial_id is not None:
-                tags_query = tags_query.where(
-                    SmartMatchTrialVolunteerDetails.trial_id == form.trial_id
-                )
-
-            tags_result = await db.execute(tags_query)
-            tags = [row[0] for row in tags_result.all() if row[0]]
-
             output = {
                 'smart_match_workflow': smartmatch_workflow['smart_match'],
-                'tags': sorted(tags),
                 'races': sorted(races),
                 'ethnicities': sorted(ethnicities),
                 'status': [{
