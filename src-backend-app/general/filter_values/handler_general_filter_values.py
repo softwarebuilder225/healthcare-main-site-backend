@@ -16,7 +16,7 @@ from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.operations.map_layers import LayerGroupList
 from common.sqlalchemy_models.ehr.patschema import MyVolunteers
 from common.sqlalchemy_models.my_trials.prescreening.ie import IESource
-from common.sqlalchemy_models.my_trials.prescreening.smart_match import SmartMatchStatus
+from common.sqlalchemy_models.my_trials.prescreening.smart_match import SmartMatchStatus, SmartMatchTrialVolunteerDetails
 from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
 from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatus, ClaimSiteRequest, RegisterSiteRequest
@@ -48,6 +48,7 @@ class GeneralFilterValuesForm(BaseModel):
     active_org_type     : Optional[str] = Field(None, description="Active organization type")
     kitsa_admin         : bool = Field(False, description="If True, return all organizations (requires Kitsa membership)")
     text_filter         : Optional[str] = Field(None, description="Text filter for searching (minimum 3 characters)")
+    trial_id            : Optional[int] = Field(None, description="Selected Trial(MyPreScreening) ID")
 
     model_config = {
         "json_schema_extra": {
@@ -606,9 +607,75 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
         elif module == 'my_prescreening_volunteers':
             smartmatch_workflow, *_ = get_default_workflows()
 
+            races_query = select(
+                distinct(
+                    func.jsonb_extract_path_text(
+                        MyVolunteers.display_demographic_details,
+                        'display_race'
+                    )
+                ).label('race')
+            ).where(
+                MyVolunteers.org_id == form.active_org_id,
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_race'
+                ).isnot(None),
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_race'
+                ) != ''
+            )
+            
+            races_result = await db.execute(races_query)
+            races = [row[0] for row in races_result.all() if row[0]]
+            
+            # Query to get unique ethnicities from display_demographic_details JSONB field
+            ethnicities_query = select(
+                distinct(
+                    func.jsonb_extract_path_text(
+                        MyVolunteers.display_demographic_details,
+                        'display_ethnicity'
+                    )
+                ).label('ethnicity')
+            ).where(
+                MyVolunteers.org_id == form.active_org_id,
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_ethnicity'
+                ).isnot(None),
+                func.jsonb_extract_path_text(
+                    MyVolunteers.display_demographic_details,
+                    'display_ethnicity'
+                ) != ''
+            )
+            
+            ethnicities_result = await db.execute(ethnicities_query)
+            ethnicities = [row[0] for row in ethnicities_result.all() if row[0]]
+
+            tags_query = select(
+                func.unnest(SmartMatchTrialVolunteerDetails.tags).label('tag')
+            ).where(
+                SmartMatchTrialVolunteerDetails.tags.isnot(None),
+                SmartMatchTrialVolunteerDetails.org_id == form.active_org_id,
+            ).distinct()
+
+            if form.trial_id is not None:
+                tags_query = tags_query.where(
+                    SmartMatchTrialVolunteerDetails.trial_id == form.trial_id
+                )
+
+            tags_result = await db.execute(tags_query)
+            tags = [row[0] for row in tags_result.all() if row[0]]
+
             output = {
                 'smart_match_workflow': smartmatch_workflow['smart_match'],
-                'status': [
+                'tags': sorted(tags),
+                'races': sorted(races),
+                'ethnicities': sorted(ethnicities),
+                'status': [{
+                    'value': 'null', 'label': 'None',
+                }] +
+                [
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in SmartMatchStatus
                 ]
