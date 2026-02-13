@@ -5,6 +5,7 @@ from typing import Dict, Any, List, Optional
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 from common.security import with_rate_limit
+from common.cache.route_cache import with_cache, with_cache_invalidation
 
 from prescreening.dashboard.handler_prescreening_list     import handler as list_prescreening_handler, GetPrescreeningsForm
 from prescreening.dashboard.handler_prescreening_details  import handler as get_prescreening_details_handler, GetPreScreeningDetailsForm
@@ -30,6 +31,7 @@ prescreening_router = APIRouter()
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute for authenticated users
 @prescreening_router.get('/list', summary='List and filter prescreenings with pagination')
+@with_cache(key="prescreening/list", invalidation_keys=[])
 async def list_prescreenings(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -113,6 +115,7 @@ async def list_prescreenings(
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/details', summary='Get complete prescreening details')
+@with_cache(key="prescreening/details", invalidation_keys=["prescreening_id"])
 async def get_prescreening_details(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -189,6 +192,7 @@ async def get_prescreening_details(
 
 @with_rate_limit(requests=120, window=60)  # 120 updates per minute
 @prescreening_router.patch('/{prescreening_id}/update', summary='Update prescreening status, notes, or tags')
+@with_cache_invalidation(keys=["prescreening/list", "prescreening/details"], invalidation_keys=["prescreening_id"])
 async def update_prescreening(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -343,12 +347,12 @@ async def request_smartmatch(
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/smartmatch/list', summary='Get matched volunteers for a prescreening')
+@with_cache(key="prescreening/smartmatch/list", invalidation_keys=["prescreening_id"])
 async def get_prescreening_volunteers(
     db: DBSession,
     user_context: CurrentUserContext,
     request: Request,
     prescreening_id: int = Path(..., description="PK"),
-    job_id: Optional[int] = Query(None, description="Specific job ID (defaults to last completed job)"),
     minimum_smart_match_score: Optional[int] = Query(None, ge=-100, le=100, description="Minimum smart match score"),
     maximum_smart_match_score: Optional[int] = Query(None, ge=-100, le=100, description="Maximum smart match score"),
     minimum_age: Optional[int] = Query(None, ge=0, description="Minimum age filter"),
@@ -493,6 +497,7 @@ async def get_prescreening_volunteers(
 
 @with_rate_limit(requests=120, window=60)  # 120 updates per minute
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/update', summary='Update volunteer trial details (notes and tags)')
+@with_cache_invalidation(keys=["prescreening/smartmatch/list"], invalidation_keys=["prescreening_id"])
 async def update_volunteer_trial_details(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -551,6 +556,7 @@ async def update_volunteer_trial_details(
 
 @with_rate_limit(requests=120, window=60)  # 120 stage updates per minute
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/stage/update', summary='Update smart match stage for a volunteer')
+@with_cache_invalidation(keys=["prescreening/smartmatch/list"], invalidation_keys=["prescreening_id"])
 async def update_smartmatch_stage(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -639,8 +645,10 @@ async def update_smartmatch_stage(
     return await update_smartmatch_stage_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)
 @prescreening_router.get('/{prescreening_id}/volunteers/{volunteer_id}/details', summary='Get smart match details')
-async def smartmatch_details(
+@with_cache(key="prescreening/smartmatch/details", invalidation_keys=["prescreening_id", "volunteer_id"])
+async def get_smartmatch_details(
     db: DBSession,
     user_context: CurrentUserContext,
     prescreening_id: int = Path(..., description="PreScreening ID (PK)"),
@@ -657,8 +665,10 @@ async def smartmatch_details(
     return await update_smartmatch_details_handler(form_data, db)
 
 
+@with_rate_limit(requests=120, window=60)
 @prescreening_router.patch('/{prescreening_id}/volunteers/{volunteer_id}/details', summary='Update and get smart match details')
-async def smartmatch_details(
+@with_cache_invalidation(keys=["prescreening/smartmatch/list", "prescreening/smartmatch/details"], invalidation_keys=["prescreening_id", "volunteer_id"])
+async def update_smartmatch_details(
     db: DBSession,
     user_context: CurrentUserContext,
     form: UpdateSmartMatchDetailsForm,
@@ -673,7 +683,9 @@ async def smartmatch_details(
     return await update_smartmatch_details_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)
 @prescreening_router.get('/{prescreening_id}/criteria/list', summary='List IE criteria for prescreening')
+@with_cache(key="prescreening/criteria/list", invalidation_keys=["prescreening_id"])
 async def get_criteria_ie_list(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -688,7 +700,9 @@ async def get_criteria_ie_list(
     return await criteria_ie_list_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)
 @prescreening_router.patch('/{prescreening_id}/criteria/update', summary='Update IE criteria for prescreening')
+@with_cache_invalidation(keys=["prescreening/criteria/list"], invalidation_keys=["prescreening_id"])
 async def update_criteria_ie(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -704,6 +718,7 @@ async def update_criteria_ie(
 
 @with_rate_limit(requests=120, window=60)  # 120 requests per minute
 @prescreening_router.get('/{prescreening_id}/queries/list', summary='List Local queries for prescreening')
+@with_cache(key="prescreening/queries/list", invalidation_keys=["prescreening_id"])
 async def get_criteria_local_queries_list(
     db: DBSession,
     user_context: CurrentUserContext,
@@ -718,8 +733,10 @@ async def get_criteria_local_queries_list(
     return await get_local_queries_handler(form, db)
 
 
+@with_rate_limit(requests=120, window=60)
 @prescreening_router.patch('/{prescreening_id}/query/update', summary='Update IE criteria for prescreening')
-async def update_criteria_ie(
+@with_cache_invalidation(keys=["prescreening/query/update"], invalidation_keys=["prescreening_id"])
+async def update_criteria_local_query(
     db: DBSession,
     user_context: CurrentUserContext,
     form: SaveLocalQueryUpdateForm,

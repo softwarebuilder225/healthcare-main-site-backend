@@ -5,6 +5,7 @@ from typing import Annotated, Dict, Any, Optional, List
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import OptionalUserContext
 from common.security            import with_rate_limit
+from common.cache.route_cache   import with_cache
 
 from general.contact_us.handler_general_contact_us import handler as handler_general_contact_us, ContactUsForm
 from general.filter_values.handler_general_filter_values import handler as handler_general_filter_values, GeneralFilterValuesForm
@@ -41,6 +42,7 @@ async def contact_us(request: ContactUsForm):
 # Filter Values Route
 @with_rate_limit(requests=60, window=60)  # 30 requests per minute for filter data
 @general_router.get("/filter_values", summary="Get filter values for various modules")
+@with_cache(key="website/general/filter_values", invalidation_keys=["module"])
 async def get_filter_values(
     user_context: OptionalUserContext,  # Optional authentication
     db: DBSession,
@@ -48,6 +50,7 @@ async def get_filter_values(
     selected_org_ids    : Optional[List[str]] = Query(None, description="Selected organization IDs"),
     kitsa_admin         : bool = Query(False, description="Whether user is coming from kitsa_admin page (can see all orgs)"),
     text_filter         : Optional[str] = Query(None, description="Text filter for searching (required for site_locations module)"),
+    trial_id            : Optional[int] = Query(None, description="Trial ID for context-specific filters (optional)"),
 ):
     """
     Get filter values for different modules based on organization and module type
@@ -81,7 +84,8 @@ async def get_filter_values(
         module              = module,
         selected_org_ids    = selected_org_ids,
         kitsa_admin         = kitsa_admin,
-        text_filter         = text_filter
+        text_filter         = text_filter,
+        trial_id            = trial_id
     )
     
     return await handler_general_filter_values(form, db)
