@@ -218,9 +218,9 @@ async def get_prescreening_volunteers(form: GetPreScreeningVolunteersForm, db: D
         status_conditions = []
         for status_value in form.sm_status:
             if status_value is None or status_value.lower() == 'null':
-                status_conditions.append(SmartMatch.current_stage_status_id.is_(None))
+                status_conditions.append(SmartMatch.status.is_(None))
             else:
-                status_conditions.append(SmartMatch.current_stage_status_id == status_value)
+                status_conditions.append(SmartMatch.status == status_value)
         query = query.where(or_(*status_conditions))
     
     # Last seen filter
