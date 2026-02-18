@@ -7,8 +7,9 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus, PaginationRequest
 from common.utils.pagination import get_pagination_dict
 from common.utils.config_settings import get_settings
-
 from common.utils.site_filter_processor import SiteFilterProcessor
+
+from sites.site_list.saved_sites_utils import get_user_saved_sites_by_ids
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -76,6 +77,7 @@ class SiteResponse(BaseModel):
     all_sponsors            : Optional[List[str]] = None
     all_conditions          : Optional[List[str]] = None
 
+
 async def handler(form: SiteListForm, db: DBSession):
     try:
         settings = get_settings()
@@ -104,17 +106,24 @@ async def handler(form: SiteListForm, db: DBSession):
         sort_by = form.pagination.sort_by
         sort_dir = form.pagination.sort_dir
         
-        # Query sites with processed filters, bounds, and pagination
+        # Query sites WITHOUT user_id (for caching - is_saved will be False for all)
+        # This allows the cache to be shared across users
         sites = await filter_processor.query_sites(
             processed_filters=processed_filters,
             bounds=bounds,
-            user_id=form.user_id,
+            user_id=None,  # Always None for caching
             page=page,
             limit=limit,
             sort_by=sort_by,
             sort_dir=sort_dir,
             include_org_association=form.include_org_association
         )
+        
+        # Get saved sites for this user (post-cache operation)
+        saved_site_ids = set()
+        if form.user_id and sites:
+            site_ids = [site.id for site in sites]
+            saved_site_ids = await get_user_saved_sites_by_ids(db, form.user_id, site_ids)
         
         # Transform results to response format
         site_responses = []
@@ -139,7 +148,7 @@ async def handler(form: SiteListForm, db: DBSession):
                 "unique_sponsors_count"     : site.unique_sponsors_count,
                 "unique_conditions_count"   : site.unique_conditions_count,
                 "total_trials_count"        : site.total_trials_count,
-                "is_saved"                  : site.is_saved,
+                "is_saved"                  : site.id in saved_site_ids,  # Apply user-specific saved status
                 "all_sponsors"              : site.all_sponsors,
                 "all_conditions"            : site.all_conditions,
             }

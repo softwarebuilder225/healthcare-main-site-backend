@@ -22,8 +22,9 @@ from common.cache.redis_config import get_redis_client
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
-from common.sqlalchemy_models.user.saved_sites import UserSavedSite
 from common.utils.site_filter_processor import SiteFilterProcessor
+
+from sites.site_list.saved_sites_utils import get_user_saved_sites_in_bounds
 
 import concurrent.futures
 
@@ -200,44 +201,6 @@ def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]
     key_data = f"tile:{format}:{z}:{x}:{y}:{filters_str}"
     return key_data
 
-# Modified _get_user_saved_sites_in_bounds function using PostGIS functions
-async def _get_user_saved_sites_in_bounds(db: DBSession, user_id: int, bounds: Tuple[float, float, float, float]) -> set:
-    """Get all site IDs saved by this user within the specified bounds using spatial index"""
-    if not user_id:
-        return set()
-    
-    min_lon, min_lat, max_lon, max_lat = bounds
-    
-    try:
-        # Create a bounding box for the query using PostGIS functions with explicit ST_Contains
-        bbox_query = (
-            select(UserSavedSite.site_id)
-            .distinct()
-            .join(
-                KitsaSiteNameLocation,
-                UserSavedSite.site_id == KitsaSiteNameLocation.site_id
-            )
-            .where(
-                UserSavedSite.user_id == user_id,
-                # Use ST_Contains explicitly instead of .contains() Python method
-                func.ST_Contains(
-                    func.ST_MakeEnvelope(min_lon, min_lat, max_lon, max_lat, 4326),
-                    func.ST_SetSRID(
-                        func.ST_MakePoint(
-                            KitsaSiteNameLocation.longitude, 
-                            KitsaSiteNameLocation.latitude
-                        ), 
-                        4326
-                    )
-                )
-            )
-        )
-        
-        result = await db.execute(bbox_query)
-        return {row[0] for row in result.all()}
-    except Exception as e:
-        logger.error(f"Error fetching saved sites: {str(e)}", exc_info=True)
-        return set()
 
 async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> bytes:
     """Apply saved site status to a tile using external saved_sites data"""
@@ -413,7 +376,7 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
         tile_bounds = mercantile.bounds(x, y, z)
         
         # Get saved sites for this user within the tile bounds
-        saved_sites = await _get_user_saved_sites_in_bounds(db, user_id, tile_bounds)
+        saved_sites = await get_user_saved_sites_in_bounds(db, user_id, tile_bounds)
         
         if saved_sites:
             # Apply saved status based on format
