@@ -2,12 +2,14 @@ import logging
 from pydantic import BaseModel, Field
 from fastapi import HTTPException, status
 from sqlalchemy.future import select
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies                     import DBSession
 from common.models.api_models                   import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
 from common.sqlalchemy_models.sites.site        import KitsaSite
+from sites.site_list.saved_sites_utils          import invalidate_user_saved_sites_cache, MAX_SAVED_SITES
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -54,6 +56,19 @@ async def handler(save_data: SaveSiteForm, db: DBSession):
             await db.delete(existing_saved_site)
             message = "Site removed from saved list"
         else:
+            # Check if user has reached the maximum saved sites limit
+            count_query = select(func.count(UserSavedSite.site_id)).where(
+                UserSavedSite.user_id == user_id
+            )
+            count_result = await db.execute(count_query)
+            current_count = count_result.scalar()
+            
+            if current_count >= MAX_SAVED_SITES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"You have reached the maximum limit of {MAX_SAVED_SITES} saved sites. Please remove some sites before adding new ones."
+                )
+            
             # Site is not saved, so add it
             saved_site_data = {
                 "user_id": user_id,
@@ -65,6 +80,10 @@ async def handler(save_data: SaveSiteForm, db: DBSession):
         
         # Commit the changes
         await db.commit()
+        
+        # Invalidate the saved sites cache for this user
+        await invalidate_user_saved_sites_cache(user_id)
+        logger.info(f"Invalidated saved sites cache for user {user_id} after {'unsaving' if existing_saved_site else 'saving'} site {site_id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
