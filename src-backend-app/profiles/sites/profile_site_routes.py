@@ -20,6 +20,7 @@ from profiles.sites.info.handler_profile_sites_update_profile_id                
 from profiles.sites.photos.handler_profile_site_get_photos                              import handler as handler_list_site_photos, SitePhotosListRequest
 from profiles.sites.photos.handler_profile_site_photo_delete                          import handler as handler_delete_site_photo, delete_all_site_photos_handler, SitePhotoDeleteRequest, SitePhotosDeleteAllRequest
 from profiles.sites.photos.handler_profile_site_photo_upload                          import handler as handler_upload_site_photo, parse_site_photo_upload_form, SitePhotoUploadForm
+from profiles.sites.photos.handler_profile_site_photo_set_primary                     import handler as handler_set_site_photo_primary, SitePhotoSetPrimaryRequest
 
 from profiles.sites.qa.handler_profile_site_get_qa                                  import handler as handler_get_site_qa, SiteDataDisplayRequest
 from profiles.sites.qa.handler_profile_sites_get_qa_def                               import handler as handler_get_qa_definitions, QuestionDefinitionsRequest
@@ -399,6 +400,35 @@ async def delete_site_photo(
         photo_id=photo_id
     )
     return await handler_delete_site_photo(delete_request, db)
+
+
+@with_rate_limit(requests=50, window=60)  # 50 primary updates per minute
+@profile_sites_router.put("/{profile_id}/photos/{photo_id}/primary", summary="Set site photo as primary")
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
+async def set_site_photo_primary(
+    user_context: OrgAdminContext,
+    profile_id: str,
+    photo_id: int,
+    db: DBSession
+):
+    """
+    Set a specific site photo as the primary photo.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    
+    **Parameters:**
+    - **profile_id**: Site profile_id (URL slug)
+    - **photo_id**: ID of the photo to set as primary (1-10)
+    
+    **Returns:**
+    Confirmation with photo details including URLs
+    """
+    set_primary_request = SitePhotoSetPrimaryRequest(
+        profile_id=profile_id,
+        photo_id=photo_id
+    )
+    return await handler_set_site_photo_primary(set_primary_request, db)
 
 
 @with_rate_limit(requests=50, window=60)  # 50 bulk deletions per minute
