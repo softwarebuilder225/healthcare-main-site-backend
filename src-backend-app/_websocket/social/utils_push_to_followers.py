@@ -90,11 +90,13 @@ async def push_post_update_to_followers(
     post_uq_id: Optional[str] = None
 ) -> Dict[str, int]:
     """
-    Push post update to followers via WebSocket and invalidate cache for offline users.
+    Push post update to followers via WebSocket (Redis Pub/Sub) and invalidate cache.
     
-    HYBRID APPROACH:
-    - Online followers: Get real-time push notification via WebSocket
-    - Offline followers: Cache invalidated (will see update on next load)
+    DISTRIBUTED ARCHITECTURE:
+    - Uses Redis Pub/Sub to broadcast to all containers
+    - Each container delivers to its local WebSocket connections
+    - All users get real-time updates if online
+    - Cache is invalidated for all users (online and offline)
     
     Args:
         db: Database session
@@ -105,11 +107,10 @@ async def push_post_update_to_followers(
         post_uq_id: Post unique ID (for cache invalidation)
     
     Returns:
-        Dict with stats: {"pushed": N, "cache_invalidated": M, "total_followers": X}
+        Dict with stats: {"published": N, "total_followers": X}
     """
     stats = {
-        "pushed": 0,
-        "cache_invalidated": 0,
+        "published": 0,
         "total_followers": 0
     }
     
@@ -128,74 +129,40 @@ async def push_post_update_to_followers(
             "data": post_data
         }
         
-        # 3. Try pushing to each user - split into online vs offline
-        offline_user_ids = []
-        
+        # 3. Publish to Redis for EACH user
+        # Redis Pub/Sub will broadcast to all containers
+        # Each container will send to any matching local connections
         for follower_id in all_affected_user_ids:
-            # Check if user has active WebSocket connection
-            # Try multiple org contexts since user might be connected in any org or without org
-            # Format: "org_id-user_id" or "None-user_id"
-            
-            pushed = False
-            
-            # Try sending to user in their current poster's org context
-            if org_id is not None:
-                user_key = f"{org_id}-{follower_id}"
-                if user_key in websocket_manager.user_connections:
-                    try:
-                        await websocket_manager.send_to_user(
-                            org_id=org_id,
-                            user_id=follower_id,
-                            message=message_data
-                        )
-                        stats["pushed"] += 1
-                        pushed = True
-                        logger.debug(f"Pushed {update_type} to user {follower_id} (org context)")
-                    except Exception as e:
-                        logger.warning(f"Failed to push to user {follower_id} in org context: {e}")
-            
-            # Also try sending to user without org context (for personal accounts)
-            if not pushed:
-                user_key_no_org = f"None-{follower_id}"
-                if user_key_no_org in websocket_manager.user_connections:
-                    try:
-                        await websocket_manager.send_to_user(
-                            org_id=None,
-                            user_id=follower_id,
-                            message=message_data
-                        )
-                        stats["pushed"] += 1
-                        pushed = True
-                        logger.debug(f"Pushed {update_type} to user {follower_id} (non-org context)")
-                    except Exception as e:
-                        logger.warning(f"Failed to push to user {follower_id} in non-org context: {e}")
-            
-            # If not pushed via WebSocket, add to offline list for cache invalidation
-            if not pushed:
-                offline_user_ids.append(follower_id)
-        
-        # 4. Invalidate cache for offline users (batch operation)
-        if offline_user_ids:
             try:
-                redis = await get_redis_client()
-                
-                # Pass all offline user IDs at once - function handles list expansion
-                await invalidate_cache_for_entities(
-                    keys=["social/feed"],
-                    invalidation_params={"user_id": offline_user_ids},  # List passed directly
-                    redis=redis
+                # Publish message via Redis Pub/Sub (works across all containers)
+                await websocket_manager.send_to_user(
+                    org_id=org_id,
+                    user_id=follower_id,
+                    message=message_data
                 )
-                
-                stats["cache_invalidated"] = len(offline_user_ids)
-                
-                logger.info(
-                    f"Invalidated cache for {len(offline_user_ids)} offline users"
-                )
-            
+                stats["published"] += 1
             except Exception as e:
-                logger.error(f"Cache invalidation failed: {e}", exc_info=True)
+                logger.warning(f"Failed to publish to user {follower_id}: {e}")
         
-        # 5. Also invalidate poster's own cache (always)
+        # 4. Invalidate cache for all affected users (ensures consistency)
+        try:
+            redis = await get_redis_client()
+            
+            # Invalidate cache for all affected users at once
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": all_affected_user_ids},
+                redis=redis
+            )
+            
+            logger.info(
+                f"Invalidated cache for {len(all_affected_user_ids)} users"
+            )
+        
+        except Exception as e:
+            logger.error(f"Cache invalidation failed: {e}", exc_info=True)
+        
+        # 5. Also invalidate poster's own cache
         try:
             redis = await get_redis_client()
             await invalidate_cache_for_entities(
@@ -207,9 +174,8 @@ async def push_post_update_to_followers(
             logger.warning(f"Failed to invalidate poster's cache: {e}")
         
         logger.info(
-            f"Post update pushed: type={update_type}, "
-            f"pushed={stats['pushed']}, "
-            f"cache_invalidated={stats['cache_invalidated']}, "
+            f"Post update published: type={update_type}, "
+            f"published={stats['published']}, "
             f"total_followers={stats['total_followers']}"
         )
         

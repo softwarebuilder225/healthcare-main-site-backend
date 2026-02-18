@@ -255,13 +255,16 @@ class fastapi_stack(Stack):
             )
         )
 
+        # Set desired count based on environment
+        desired_count = 1 if stage in ['stg'] else 2
+        
         fastapi_service = _ecs.FargateService(
             self,
             f"{project_name}-fastapi-service-{type}-{stage}",
             cluster                 =   fastapi_ecs_cluster,
             task_definition         =   fastapi_fargate_task,
             security_groups         =   [nextjs_fargate_fastapi_fargate_security_group, fastapi_fargate_valkey_security_group],
-            desired_count           =   2,
+            desired_count           =   desired_count,
             service_name            =   f"{project_name}-fastapi-{type}-{stage}",
             vpc_subnets             =   _ec2.SubnetSelection(subnet_type=_ec2.SubnetType.PRIVATE_ISOLATED),
             assign_public_ip        =   False,
@@ -309,9 +312,12 @@ class fastapi_stack(Stack):
         )
 
         # Auto-scaling for FastAPI service
+        # Set min capacity based on environment
+        min_capacity = 1 if stage in ['stg'] else 2
+        
         scaling = fastapi_service.auto_scale_task_count(
             max_capacity    =   10,
-            min_capacity    =   2
+            min_capacity    =   min_capacity
         )
         
         scaling.scale_on_cpu_utilization(

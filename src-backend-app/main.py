@@ -21,7 +21,7 @@ from prescreening.prescreening_routes   import prescreening_router
 from _websocket.websocket_routes        import websocket_router
 from social.social_routes               import social_router
 
-from common.db.lifecycle                import lifespan as db_lifespan
+from common.db.multi_db_lifecycle       import multi_db_lifespan
 from common.models.api_models           import StandardResponse, ErrorResponse
 from common.llm.config                  import initialize_llm_config
 from common.utils.utils_sentry          import initialize_fastapi_backend_sentry
@@ -70,9 +70,9 @@ async def lifespan(app: FastAPI):
         logger.error(f"Error initializing LLM configuration: {e}")
         # Don't raise - allow app to start even if LLM config fails
     
-    # Use the existing database lifespan manager
-    # This properly handles DB init and cleanup without duplication
-    async with db_lifespan(app):
+    # Use multi-database lifespan manager
+    # This initializes website database (can add more if needed)
+    async with multi_db_lifespan(app, db_types=["website"]):
         # Store Redis availability in the app state
         try:
             from common.cache.redis_config import get_redis_client
@@ -83,6 +83,16 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             app.state.redis_available = False
             logger.warning(f"Redis is not available - some features may be degraded: {str(e)}")
+        
+        # Startup: Initialize WebSocket Redis Pub/Sub listener
+        try:
+            from common.utils.utils_websocket import websocket_manager
+            logger.info("Starting WebSocket Redis Pub/Sub listener...")
+            await websocket_manager.start_pubsub_listener()
+            logger.info("WebSocket Redis Pub/Sub listener started successfully")
+        except Exception as e:
+            logger.error(f"Error starting WebSocket Pub/Sub listener: {e}")
+            # Don't raise - allow app to start even if pub/sub fails
             
         logger.info("Application startup complete")
         yield  # This yields control to FastAPI
