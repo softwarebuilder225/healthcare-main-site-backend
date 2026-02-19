@@ -195,10 +195,13 @@ async def get_site_list_table(
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
     sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
     sort_dir                : Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
-    west                    : Optional[float] = Query(None, description="Western longitude boundary"),
-    south                   : Optional[float] = Query(None, description="Southern latitude boundary"),
-    east                    : Optional[float] = Query(None, description="Eastern longitude boundary"),
-    north                   : Optional[float] = Query(None, description="Northern latitude boundary")
+
+    # Bounds parameters commented out - List view will not use map bounds (only for map view)
+    # Keeping them commented for potential future use
+    # west                    : Optional[float] = Query(None, description="Western longitude boundary"),
+    # south                   : Optional[float] = Query(None, description="Southern latitude boundary"),
+    # east                    : Optional[float] = Query(None, description="Eastern longitude boundary"),
+    # north                   : Optional[float] = Query(None, description="Northern latitude boundary")
 ):
     """
     Get a paginated list of sites with filtering options.
@@ -214,7 +217,7 @@ async def get_site_list_table(
     - **org_id**: Filter by organization ID (shows sites associated with this organization)
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls
-    - **west/south/east/north**: Map bounds for geographic filtering
+    - **west/south/east/north**: Map bounds for geographic filtering ( Not used any more)
     """
     # Build filters from query parameters
     filters = {}
@@ -243,25 +246,25 @@ async def get_site_list_table(
     if org_id:
         filters["org_id"] = org_id
     
-    # Create bounds if all coordinates are provided
-    bounds = None
-    if all(coord is not None for coord in [west, south, east, north]):
-        bounds = (west, south, east, north)
+    # Bounds parameters are commented out in function signature..If re-enabled in future, uncomment this logic:
+    # bounds = None
+    # if all(coord is not None for coord in [west, south, east, north]):
+    #     bounds = (west, south, east, north)
     
     # Extract user ID from context (may be None for unauthenticated users)
     user_id = user_context["user_id"] if user_context else None
     
-    # Create the request form
+    # Create the request form (bounds not used for list view)
     form = SiteListForm(
         user_id=user_id,
         filters=filters if filters else None,
+        # bounds=bounds,
         pagination={
             "page": page,
             "limit": limit,
             "sort_by": sort_by,
             "sort_dir": sort_dir
-        },
-        bounds=bounds
+        }
     )
     
     # Call the handler

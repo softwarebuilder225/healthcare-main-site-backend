@@ -203,7 +203,7 @@ if __name__ == "__main__":
             # "state": "Illinois",
             # "nct_id": "NCT02762981",
             # "facility_name": "01",
-            "site_tags": ["test tags"],
+            # "site_tags": ["test tags"],
             # "org_id": 1
         },
         pagination={
