@@ -158,6 +158,13 @@ def validate_answer_value(question: OrgDataQuestionRegistry, answer_value: Any) 
                 return {"value": str(answer_value)}
             except:
                 return None
+        # Guard against PostgreSQL B-tree index row size limit (~2704 bytes).
+        # Byte length is checked (not character count) since UTF-8 chars can be 1-4 bytes.
+        byte_length = len(answer_value.encode("utf-8"))
+        if byte_length > 2600:
+            logger.error(f"String answer for '{question.id}' exceeds 2600 byte limit. Byte length: {byte_length}")
+            raise ValueError(f"Answer for '{question.id}' is too long ({byte_length} bytes). Maximum allowed is 2600 bytes.")
+        
         return {"value": answer_value}
     
     # Default: wrap value (for json and other types)
@@ -244,7 +251,14 @@ async def handler(qa_data: UpdateOrgQAForm, db: DBSession):
             question = questions[question_name]
             
             # Validate and format the answer
-            formatted_value = validate_answer_value(question, answer_value)
+            try:
+                formatted_value = validate_answer_value(question, answer_value)
+            except ValueError as ve:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=str(ve),
+                    data={"question": question_name}
+                )
             
             if formatted_value is None:
                 validation_warnings.append(f"Skipped invalid value for {question_name}")
