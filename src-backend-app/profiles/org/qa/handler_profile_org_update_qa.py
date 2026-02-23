@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.utils.config_settings import get_settings
 from common.sqlalchemy_models.user.org import Organization
 from common.sqlalchemy_models.user.org_data import OrgDataAnswerRegistry, OrgDataQuestionRegistry
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
@@ -158,6 +159,14 @@ def validate_answer_value(question: OrgDataQuestionRegistry, answer_value: Any) 
                 return {"value": str(answer_value)}
             except:
                 return None
+        # Guard against PostgreSQL B-tree index row size limit (~2704 bytes).
+        # Byte length is checked (not character count) since UTF-8 chars can be 1-4 bytes.
+        max_bytes = get_settings().PG_JSONB_INDEXED_VALUE_MAX_BYTES
+        byte_length = len(answer_value.encode("utf-8"))
+        if byte_length > max_bytes:
+            logger.error(f"String answer for '{question.id}' exceeds {max_bytes} byte limit. Byte length: {byte_length}")
+            raise ValueError(f"Answer for '{question.id}' is too long ({byte_length} bytes). Maximum allowed is {max_bytes} bytes.")
+        
         return {"value": answer_value}
     
     # Default: wrap value (for json and other types)
@@ -244,7 +253,14 @@ async def handler(qa_data: UpdateOrgQAForm, db: DBSession):
             question = questions[question_name]
             
             # Validate and format the answer
-            formatted_value = validate_answer_value(question, answer_value)
+            try:
+                formatted_value = validate_answer_value(question, answer_value)
+            except ValueError as ve:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=str(ve),
+                    data={"question": question_name}
+                )
             
             if formatted_value is None:
                 validation_warnings.append(f"Skipped invalid value for {question_name}")
