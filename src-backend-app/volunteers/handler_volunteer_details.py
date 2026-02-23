@@ -82,6 +82,7 @@ def create_clinical_notes_query(org_id: int, volunteer_id: int):
             MyVolunteersNotes.internal_id,
             MyVolunteersNotes.clinical_notes_date,
             MyVolunteersNotes.clinical_notes_text,
+            MyVolunteersNotes.source_id,
         )
         .where(
             and_(
@@ -100,6 +101,7 @@ def create_clinical_notes_query(org_id: int, volunteer_id: int):
                     'clinical_notes_display_id', ordered_notes.c.internal_id,
                     'clinical_notes_date', ordered_notes.c.clinical_notes_date,
                     'clinical_notes_text', ordered_notes.c.clinical_notes_text,
+                    'source_id', ordered_notes.c.source_id,
                 )
             ).label('clinical_notes_results')
         )
@@ -366,6 +368,7 @@ def create_documents_subquery(org_id: int, volunteer_id: int):
             MyVolunteersDocuments.ocr_done,
             MyVolunteersDocuments.doc_status,
             MyVolunteersDocuments.s3_key,
+            MyVolunteersDocuments.source_id,
         )
         .where(
             and_(
@@ -390,6 +393,7 @@ def create_documents_subquery(org_id: int, volunteer_id: int):
                     'ocr_done', ordered_docs.c.ocr_done,
                     'doc_status', ordered_docs.c.doc_status,
                     's3_key', ordered_docs.c.s3_key,
+                    'source_id', ordered_docs.c.source_id,
                 )
             ).label('doc_results')
         )
@@ -496,8 +500,15 @@ def post_process_results(results: Dict[str, Any]) -> Dict[str, Any]:
         item['report_end_date'] = format_date(item.get('report_end_date'))
 
     # Format dates in documents
+    documents_map = {}
     for item in results.get('doc_results', []):
         item['doc_date'] = format_date(item.get('doc_date'))
+        documents_map[item['source_id']] = item  # Map documents by source_id for easy lookup
+
+    for item in results.get('clinical_notes', []):
+        source_id = item.get('source_id')
+        if source_id and source_id in documents_map:
+            item['document'] = documents_map[source_id]  # Attach document details to clinical note
 
     # Format dates in lab results
     for item in results.get('lab_results', []):
@@ -695,8 +706,8 @@ if __name__ == "__main__":
 
     request = GetVolunteerDetailsForm(
         user_id=47,
-        org_id=1,
-        volunteer_id=76426,
+        org_id=105,
+        volunteer_id=25785,
     )
     
     result = test_handler(handler, request, stage='dev')
