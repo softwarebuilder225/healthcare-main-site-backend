@@ -41,6 +41,7 @@ async def list_volunteers(
     medications_not: bool = Query(False, description="Negate medications filter"),
     last_seen_days: Optional[int] = Query(None, ge=0, description="Filter by volunteers seen within last N days"),
     volunteer_name: Optional[str] = Query(None, description="Volunteer name search (partial match)"),
+    volunteer_id: Optional[str] = Query(None, description="Volunteer source_id search (partial match)"),
     page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit: int = Query(25, gt=0, le=100, description="Max number of results per page"),
 ):
@@ -106,6 +107,7 @@ async def list_volunteers(
         medications_not=medications_not,
         last_seen_days=last_seen_days,
         volunteer_name=volunteer_name,
+        volunteer_id=volunteer_id,
         page=page,
         limit=limit,
     )
