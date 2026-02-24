@@ -42,6 +42,7 @@ class GetVolunteersForm(BaseModel):
     medications_not : bool                  = Field(False, description="Negate medications filter")
     last_seen_days  : Optional[int]         = Field(None, description="Filter by last seen within N days")
     volunteer_name  : Optional[str]         = Field(None, description="Volunteer name search")
+    volunteer_id    : Optional[str]         = Field(None, description="Volunteer Source ID search")
 
     page            : int                   = Field(0, ge=0, description="Page number (0-based indexing)")
     limit           : int                   = Field(25, gt=0, le=100, description="Results per page")
@@ -162,6 +163,9 @@ def build_base_filters(form: GetVolunteersForm):
                 )
             ).ilike(f'%{form.volunteer_name.lower()}%')
         )
+
+    if form.volunteer_id:
+        filters.append(MyVolunteers.source_id.ilike(f'%{form.volunteer_id}%'))
 
     # Apply last seen days filter
     if form.last_seen_days is not None and form.last_seen_days > 0:
