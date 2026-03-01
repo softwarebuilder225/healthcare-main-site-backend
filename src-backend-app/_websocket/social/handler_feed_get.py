@@ -28,7 +28,7 @@ import logging
 from typing import Optional
 from pydantic import BaseModel, Field
 
-from common.utils.utils_websocket import get_websocket_db_session, websocket_manager, Message
+from common.utils.utils_websocket import websocket_manager, Message
 from social.posts.feed.handler_social_posts_feed_get import handler as handler_feed_get, FeedRequest
 
 logger = logging.getLogger(__name__)
@@ -47,12 +47,20 @@ class FeedGetForm(BaseModel):
 
 async def handler(
     form: FeedGetForm,
+    db_m,
     connection_id: str,
     user_id: int,
     org_id: Optional[int]
 ) -> None:
     """
     WebSocket handler for getting user feed
+    
+    Args:
+        form: Validated feed request form
+        db_m: Website database session
+        connection_id: WebSocket connection ID
+        user_id: Current user ID
+        org_id: Current organization ID
     
     FLOW:
     1. Call existing feed handler (reuses REST logic and caching)
@@ -65,44 +73,43 @@ async def handler(
     - Shared cache between REST and WebSocket
     """
     try:
-        async with get_websocket_db_session(connection_id, send_error_on_exception=False) as db_session:
-            # Create request for existing handler
-            feed_request = FeedRequest(
-                user_id=user_id,
-                page=form.page,
-                limit=form.limit
-            )
-            
-            # Call existing handler (uses caching)
-            result = await handler_feed_get(feed_request, db_session)
-            
-            # Extract data from StandardResponse
-            feed_data = []
-            pagination = {}
-            
-            if hasattr(result, 'data'):
-                feed_data = result.data if result.data else []
-            if hasattr(result, 'pagination'):
-                pagination = result.pagination
-            
-            # Send response via WebSocket
-            response_data = {
-                "type": "feed_data",
-                "action": "social_feed_get",
-                "data": feed_data,
-                "pagination": pagination
-            }
-            
-            # Add request_id if provided
-            if form.request_id:
-                response_data["request_id"] = form.request_id
-            
-            await websocket_manager.send_message(connection_id, Message(**response_data))
-            
-            logger.info(
-                f"Sent feed data to user {user_id}: "
-                f"{len(feed_data)} posts, page {form.page}"
-            )
+        # Create request for existing handler
+        feed_request = FeedRequest(
+            user_id=user_id,
+            page=form.page,
+            limit=form.limit
+        )
+        
+        # Call existing handler (uses caching)
+        result = await handler_feed_get(feed_request, db_m)
+        
+        # Extract data from StandardResponse
+        feed_data = []
+        pagination = {}
+        
+        if hasattr(result, 'data'):
+            feed_data = result.data if result.data else []
+        if hasattr(result, 'pagination'):
+            pagination = result.pagination
+        
+        # Send response via WebSocket
+        response_data = {
+            "type": "feed_data",
+            "action": "social_feed_get",
+            "data": feed_data,
+            "pagination": pagination
+        }
+        
+        # Add request_id if provided
+        if form.request_id:
+            response_data["request_id"] = form.request_id
+        
+        await websocket_manager.send_message(connection_id, Message(**response_data))
+        
+        logger.info(
+            f"Sent feed data to user {user_id}: "
+            f"{len(feed_data)} posts, page {form.page}"
+        )
     
     except Exception as e:
         logger.error(f"Error getting feed: {str(e)}", exc_info=True)

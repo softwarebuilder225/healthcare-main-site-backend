@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
 
 from common.utils.utils_websocket import websocket_manager, Message
 from common.auth.jwt_utils import decode_token
+from common.db.multi_db_session import get_multi_db_session
 
 logger = logging.getLogger(__name__)
 
@@ -162,12 +163,16 @@ async def handle_manage_ie_split(
     """
     try:
         from _websocket.kitsa_admin_manage_ie.handler_ie_split_websocket import handler
-        await handler(
-            client_message=message,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id
-        )
+        
+        # Get database session and pass to handler (explicit control)
+        async with get_multi_db_session("website") as db_m:
+            await handler(
+                client_message=message,
+                db_m=db_m,
+                connection_id=connection_id,
+                user_id=user_id,
+                org_id=org_id
+            )
         
     except Exception as e:
         logger.error(f"Error handling manage_ie_split: {e}", exc_info=True)
@@ -197,12 +202,16 @@ async def handle_manage_ie_map(
     """
     try:
         from _websocket.kitsa_admin_manage_ie.handler_ie_map_websocket import handler
-        await handler(
-            client_message=message,
-            connection_id=connection_id,
-            user_id=user_id,
-            org_id=org_id
-        )
+        
+        # Get database session and pass to handler (explicit control)
+        async with get_multi_db_session("website") as db_m:
+            await handler(
+                client_message=message,
+                db_m=db_m,
+                connection_id=connection_id,
+                user_id=user_id,
+                org_id=org_id
+            )
         
     except Exception as e:
         logger.error(f"Error handling manage_ie_map: {e}", exc_info=True)
@@ -238,12 +247,14 @@ async def handle_social_feed_get(
         # Parse and validate client message into Pydantic form
         form = FeedGetForm(**message)
         
-        # Call handler with validated form
-        await handler(form, connection_id, user_id, org_id)
+        # Get database session (feed handler needs it for queries)
+        async with get_multi_db_session("website") as db_m:
+            # Call handler with validated form and database session
+            await handler(form, db_m, connection_id, user_id, org_id)
         
     except ValidationError as e:
         # Pydantic validation failed
-        logger.warning(f"Validation error for social_feed_get: {e}")
+        logger.warning(f"Validation error  for social_feed_get: {e}")
         await websocket_manager.send_message(
             connection_id,
             Message(type='error', action='social_feed_get', message=f'Invalid request: {str(e)}')

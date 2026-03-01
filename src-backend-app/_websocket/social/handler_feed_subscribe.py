@@ -47,12 +47,22 @@ class FeedSubscribeForm(BaseModel):
 
 async def handler(
     form: FeedSubscribeForm,
+    db_m,
     connection_id: str,
     user_id: int,
     org_id: Optional[int]
 ) -> None:
     """
     WebSocket handler for subscribing to feed updates
+    
+    Note: No database needed - subscription is implicit when user connects.
+    
+    Args:
+        form: Validated subscription request form
+        db_m: Website database session (available if needed in future)
+        connection_id: WebSocket connection ID
+        user_id: Current user ID
+        org_id: Current organization ID
     
     NOTE: Subscription is implicit when user connects to WebSocket.
     This endpoint just confirms subscription and can be used to:
