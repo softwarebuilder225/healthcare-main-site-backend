@@ -212,22 +212,47 @@ async def handler(form: IECQMGenerateRequestForm, db: DBSession) -> Dict[str, An
 async def handler_send_map_ws_message(
     form: IECQMGenerateRequestForm, 
     connection_id: str,
+    db_m: DBSession
 ):
     """
     WebSocket handler for query map generation.
     
-    Uses handle_websocket_db_request utility for clean, consistent DB session management.
-    This prevents transaction conflicts, connection pool exhaustion, and stale connections.
-    """
-    from common.utils.utils_websocket import handle_websocket_db_request
+    Uses passed db_m session for explicit control over database transactions.
+    The WebSocket route creates and manages the database session lifecycle.
     
-    # All-in-one helper handles: status messages, DB session, error handling
-    await handle_websocket_db_request(
-        connection_id=connection_id,
-        operation=generate_query_map,
-        form=form,
-        success_message_type='data'
-    )
+    Args:
+        form: Validated request form with query map generation parameters
+        connection_id: WebSocket connection ID for sending status updates
+        db_m: Website database session (passed from WebSocket route)
+    """
+    try:
+        # Send initial processing status
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='status', message='Processing query mapping...')
+        )
+        
+        # Execute query mapping using passed db_m session
+        result = await generate_query_map(form, db_m)
+        
+        # Send success response with data
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='data', message=json.dumps(result))
+        )
+        
+        # Send completion signal
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='done', message='Query mapping completed successfully')
+        )
+        
+    except Exception as e:
+        logger.error(f"Error in query mapping: {str(e)}", exc_info=True)
+        await websocket_manager.send_message(
+            connection_id,
+            Message(type='error', message=f'Error: {str(e)}')
+        )
 
 
 if __name__ == "__main__":
