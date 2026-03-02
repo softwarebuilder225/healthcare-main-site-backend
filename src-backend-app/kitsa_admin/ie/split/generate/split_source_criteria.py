@@ -7,7 +7,7 @@ from common.utils.utils_litellm              import LiteLLMClient
 from kitsa_admin.ie.split.generate.prompt_split_source_criteria            import get_prompt
 
 
-MODEL_NAME    = "claude-3-7-sonnet-20250219"
+MODEL_NAME    = "bedrock/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 
 def extract_json_string(response_text):
