@@ -1,7 +1,7 @@
 import logging
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field, EmailStr
-from typing import Optional, Dict, Any
+from typing import Optional, Dict
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import and_, update
@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.models.contact_info_models import ContactEntry, contact_info_dict_to_serializable
 from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteContact, OrganizationSiteAssociation
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
@@ -21,8 +22,8 @@ class UpdateSiteContactForm(BaseModel):
     website_url             : Optional[str] = Field(None, max_length=512, description="Website URL")
     phone                   : Optional[str] = Field(None, max_length=50, description="Phone number")
     email                   : Optional[EmailStr] = Field(None, description="Email address")
-    primary_contact_info    : Optional[Dict[str, Any]] = Field(None, description="Primary contact information (JSON)")
-    secondary_contact_info  : Optional[Dict[str, Any]] = Field(None, description="Secondary contact information (JSON)")
+    primary_contact_info    : Optional[Dict[str, ContactEntry]] = Field(None, description="Primary contact information: {\"0\": {\"name\", \"role\", \"email\", \"phone\"}, ...}")
+    secondary_contact_info  : Optional[Dict[str, ContactEntry]] = Field(None, description="Secondary contact information: {\"0\": {\"name\", \"role\", \"email\", \"phone\"}, ...}")
     
     # System fields - will be set by the route handler
     user_id                 : Optional[int] = Field(None, description="User ID making the request - Added by system")
@@ -37,16 +38,20 @@ class UpdateSiteContactForm(BaseModel):
                 "phone": "+1-555-123-4567",
                 "email": "contact@example-hospital.com",
                 "primary_contact_info": {
-                    "name": "Dr. John Smith",
-                    "title": "Principal Investigator",
-                    "phone": "+1-555-123-4567",
-                    "email": "j.smith@example-hospital.com"
+                    "0": {
+                        "name": "Dr. John Smith",
+                        "role": "Principal Investigator",
+                        "email": "j.smith@example-hospital.com",
+                        "phone": "15551234567"
+                    }
                 },
                 "secondary_contact_info": {
-                    "name": "Jane Doe",
-                    "title": "Research Coordinator",
-                    "phone": "+1-555-123-4568",
-                    "email": "j.doe@example-hospital.com"
+                    "0": {
+                        "name": "Jane Doe",
+                        "role": "Research Coordinator",
+                        "email": "j.doe@example-hospital.com",
+                        "phone": "15551234568"
+                    }
                 }
             }
         }
@@ -115,8 +120,8 @@ async def handler(contact_data: UpdateSiteContactForm, db: DBSession):
         update_data['website_url'] = contact_data.website_url
         update_data['phone'] = contact_data.phone
         update_data['email'] = contact_data.email
-        update_data['primary_contact_info'] = contact_data.primary_contact_info or {}
-        update_data['secondary_contact_info'] = contact_data.secondary_contact_info or {}
+        update_data['primary_contact_info'] = contact_info_dict_to_serializable(contact_data.primary_contact_info)
+        update_data['secondary_contact_info'] = contact_info_dict_to_serializable(contact_data.secondary_contact_info)
 
         # 4. Use PostgreSQL UPSERT (INSERT ... ON CONFLICT ... DO UPDATE)
         # This handles both creating new contact records and updating existing ones
