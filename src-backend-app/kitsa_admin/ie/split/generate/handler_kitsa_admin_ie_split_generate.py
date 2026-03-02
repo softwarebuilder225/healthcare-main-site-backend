@@ -56,8 +56,7 @@ async def generate_split(form: IESplitGenerateRequestForm, db: DBSession) -> Dic
 
 
     if source_criteria:
-        ANTHROPIC_API_KEY = get_ssm_parameter_value(f"/kitsa/{stage}/anthropic/api_key")
-        split_criteria = split_source_criteria("ANTHROPIC_API_KEY", ANTHROPIC_API_KEY, source_criteria)
+        split_criteria = split_source_criteria(source_criteria)
 
         if not split_criteria:
             raise Exception(f"Error in response from LLM for trial id: {trial_id}")

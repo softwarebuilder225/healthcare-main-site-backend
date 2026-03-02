@@ -11,8 +11,6 @@ from common.models.api_models                          import StandardResponse, 
 from common.db.dependencies                            import DBSession
 from common.sqlalchemy_models.my_trials.prescreening.ie           import IESource, KitsaIESplit, IEQueryMapping
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
-from common.utils.util_general                         import get_ssm_parameter_value
-from common.db.session                                 import get_async_db
 
 from kitsa_admin.ie.criteria_query_map.generate.insert_queries   import insert_queries
 from kitsa_admin.ie.criteria_query_map.generate.generate_queries import generate_queries
@@ -130,10 +128,7 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
     # Generate Queries and Query Mappings
     # -----------------------------------------------
     if final_criteria_ids:
-        API_KEY = get_ssm_parameter_value(f"/kitsa/{stage}/anthropic/api_key")
         queries = generate_queries(
-            "ANTHROPIC_API_KEY",
-            API_KEY, 
             final_criteria_ids, 
             batch_size=batch_size, 
             max_workers=max_workers
@@ -258,8 +253,8 @@ async def handler_send_map_ws_message(
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = IECQMGenerateRequestForm(
-            user_id=33,
-            trial_id=123,
+            user_id=47,
+            trial_id=3,
             criteria_id_list={
                 "inclusion": [9],
                 "exclusion": [19]
