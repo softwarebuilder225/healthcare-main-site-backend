@@ -1,13 +1,10 @@
 import re
 import json
-from typing import Dict, Optional, List
+from typing import Dict, Optional
 
 from common.utils.utils_litellm              import LiteLLMClient
 
 from kitsa_admin.ie.split.generate.prompt_split_source_criteria            import get_prompt
-
-
-MODEL_NAME    = "claude-3-7-sonnet-20250219"
 
 
 def extract_json_string(response_text):
@@ -27,12 +24,11 @@ def extract_json_string(response_text):
         return None, "Error: No JSON found in the response"
 
 
-def split_source_criteria(variable_name: str, api_key: str,
-                          criteria_text: str) -> Optional[Dict]:
+def split_source_criteria(criteria_text: str) -> Optional[Dict]:
     try:
 
         prompt              = get_prompt(criteria_text)
-        llm                 = LiteLLMClient(variable_name, MODEL_NAME, api_key, temperature=0, max_tokens=8000)
+        llm                 = LiteLLMClient(temperature=0, max_tokens=8000)
         claude_response     = llm.generate_response(prompt)
         json_string, error  = extract_json_string(claude_response)
 
