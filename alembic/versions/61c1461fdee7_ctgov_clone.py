@@ -265,6 +265,20 @@ def upgrade() -> None:
         schema='ctgov'
     )
     
+    create_table_safely('detailed_descriptions',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('description', sa.Text(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('nct_id', name='uq_detailed_descriptions_nct_id'),
+    ],
+        schema='ctgov'
+    )
+    
     create_table_safely('browse_conditions',
     [
         sa.Column('id', sa.Integer(), nullable=False),
@@ -452,6 +466,9 @@ def upgrade() -> None:
     # Brief summaries indexes
     create_index_if_not_exists('index_brief_summaries_on_nct_id', 'brief_summaries', ['nct_id'], 'ctgov')
     
+    # Detailed descriptions indexes
+    create_index_if_not_exists('index_detailed_descriptions_on_nct_id', 'detailed_descriptions', ['nct_id'], 'ctgov')
+    
     # Browse conditions indexes
     create_index_if_not_exists('index_browse_conditions_on_downcase_mesh_term', 'browse_conditions', ['downcase_mesh_term'], 'ctgov')
     create_index_if_not_exists('index_browse_conditions_on_mesh_term', 'browse_conditions', ['mesh_term'], 'ctgov')
@@ -517,6 +534,7 @@ def downgrade() -> None:
     op.drop_table('central_contacts', schema='ctgov')
     op.drop_table('sponsors', schema='ctgov')
     op.drop_table('browse_conditions', schema='ctgov')
+    op.drop_table('detailed_descriptions', schema='ctgov')
     op.drop_table('brief_summaries', schema='ctgov')
     op.drop_table('design_outcomes', schema='ctgov')
     op.drop_table('eligibilities', schema='ctgov')
