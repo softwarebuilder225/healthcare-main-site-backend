@@ -294,7 +294,10 @@ async def handler(request: FeedRequest, db: DBSession):
                     entity_id=org.id,
                     name=org.name,
                     username_or_slug=org.profile_id,
-                    profile_photo_url=org.logo_url
+                    profile_photo_url=(
+                        settings.s3_key_to_datastore_url(org.profile_photo_thumbnail_url)
+                        if org.profile_photo_thumbnail_url else None
+                    )
                 )
             elif post.user_id and post.user_id in users_by_id:
                 # Personal post by user
@@ -304,7 +307,10 @@ async def handler(request: FeedRequest, db: DBSession):
                     entity_id=user_obj.id,
                     name=user_obj.name or "Unknown User",
                     username_or_slug=user_obj.email,
-                    profile_photo_url=user_obj.profile_photo_original_url
+                    profile_photo_url=(
+                        settings.s3_key_to_datastore_url(user_obj.profile_photo_thumbnail_url)
+                        if user_obj.profile_photo_thumbnail_url else None
+                    )
                 )
             else:
                 # Author deleted or missing, skip post
