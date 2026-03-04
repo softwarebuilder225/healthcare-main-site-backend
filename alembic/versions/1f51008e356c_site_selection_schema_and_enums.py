@@ -1,7 +1,7 @@
 """site selection schema and enums
 
 Revision ID: 1f51008e356c
-Revises: ba237afd8349
+Revises: ccdaa2247de1
 Create Date: 2025-09-26 11:42:19.211843
 
 """
@@ -16,7 +16,7 @@ from common.utils.utils_alembic import create_enum_if_not_exists
 
 # revision identifiers, used by Alembic.
 revision: str = '1f51008e356c'
-down_revision: Union[str, None] = 'ba237afd8349'
+down_revision: Union[str, None] = 'ccdaa2247de1'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

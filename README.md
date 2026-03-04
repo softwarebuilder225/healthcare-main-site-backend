@@ -127,11 +127,6 @@ d8458d969a7a - Patschema
 cc806bb48ae4 - FHIR
 ccdaa2247de1 - EHR Indexes
 
-5fc276d158d4 - My Trials Schema and Enums
-c87f0971578d - My Trials
-ba33c96256bc - My Trials Agents
-ba237afd8349 - My Trials Indexes
-
 1f51008e356c - Site Selection Schema and Enums
 7b53fcfc6262 - Site Selection
 cff7dc7c265f - Site Selection Indexes
