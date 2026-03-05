@@ -74,8 +74,6 @@ async def get_site_list_mvt(
         filters["state"] = state
     if city:
         filters["city"] = city
-    if country:
-        filters["country"] = country
     if facility_name:
         filters["facility_name"] = facility_name
     if nct_id:
@@ -155,8 +153,6 @@ async def get_site_list_geojson(
         filters["state"] = state
     if city:
         filters["city"] = city
-    if country:
-        filters["country"] = country
     if facility_name:
         filters["facility_name"] = facility_name
     if nct_id:
