@@ -564,6 +564,14 @@ def upgrade() -> None:
     create_index_if_not_exists('idx_facilities_nct_id_covering', 'facilities',
                               ['nct_id', 'id', 'status'], 'ctgov')
 
+    # CRITICAL: Functional index for recruitment status filter (UPPER(status) = 'RECRUITING')
+    # The SiteFilterProcessor uses func.upper(Facilities.status) == recruit_status.upper()
+    # Without this, every recruitment-status filter falls back to a sequential scan on facilities.
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_ctgov_facilities_status_upper
+        ON ctgov.facilities (UPPER(status))
+    """)
+
     # --------------------------------------------
     # Indexes for Trial Finder Dashboard (Materialized View)
     # --------------------------------------------

@@ -43,7 +43,10 @@ class SiteListForm(BaseModel):
                     "facility_name": "Mayo Clinic",
                     "nct_id": "NCT04567890",
                     "site_tags": ["teaching_hospital", "level_1_trauma"],
-                    "org_id": 123
+                    "org_id": 123,
+                    "site_id": 456,
+                    "kitsa_id": "ks-abc12345",
+                    "is_recruiting_any_trial": True
                 },
                 "pagination": {
                     "page": 0,
@@ -60,6 +63,7 @@ class SiteResponse(BaseModel):
     """Response model for a single site"""
     id                      : int
     profile_id              : str
+    kitsa_id                : Optional[str] = None
     name                    : str
     address                 : Optional[str] = None
     city                    : Optional[str] = None
@@ -68,12 +72,15 @@ class SiteResponse(BaseModel):
     country                 : Optional[str] = None
     latitude                : Optional[float] = None
     longitude               : Optional[float] = None
-    primary_photo_url       : Optional[str] = None
-    recruiting_trials_count : Optional[int] = None
+    primary_photo_url           : Optional[str] = None
+    profile_photo_thumbnail_url : Optional[str] = None
+    recruiting_trials_count     : Optional[int] = None
     unique_sponsors_count   : Optional[int] = None
     unique_conditions_count : Optional[int] = None
     total_trials_count      : Optional[int] = None
     is_saved                : Optional[bool] = None
+    is_verified             : Optional[bool] = None
+    is_ehr_connected        : Optional[bool] = None
     all_sponsors            : Optional[List[str]] = None
     all_conditions          : Optional[List[str]] = None
 
@@ -132,6 +139,7 @@ async def handler(form: SiteListForm, db: DBSession):
             site_data = {
                 "id"         : site.id,
                 "profile_id" : site.profile_id,
+                "kitsa_id"   : site.kitsa_id,
                 "name"       : site.name,
                 "address"    : site.address,
                 "city"       : site.city,
@@ -144,11 +152,17 @@ async def handler(form: SiteListForm, db: DBSession):
                     settings.s3_key_to_datastore_url(site.primary_photo_url) 
                     if site.primary_photo_url else None
                 ),
+                "profile_photo_thumbnail_url": (
+                    settings.s3_key_to_datastore_url(site.profile_photo_thumbnail_url)
+                    if site.profile_photo_thumbnail_url else None
+                ),
                 "recruiting_trials_count"   : site.recruiting_trials_count,
                 "unique_sponsors_count"     : site.unique_sponsors_count,
                 "unique_conditions_count"   : site.unique_conditions_count,
                 "total_trials_count"        : site.total_trials_count,
                 "is_saved"                  : site.id in saved_site_ids,  # Apply user-specific saved status
+                "is_verified"               : site.is_verified,
+                "is_ehr_connected"          : site.is_ehr_connected,
                 "all_sponsors"              : site.all_sponsors,
                 "all_conditions"            : site.all_conditions,
             }
@@ -204,7 +218,10 @@ if __name__ == "__main__":
             # "nct_id": "NCT02762981",
             # "facility_name": "01",
             # "site_tags": ["test tags"],
-            # "org_id": 1
+            # "org_id": 1,
+            # "site_id": 456,
+            # "kitsa_id": "ks-abc12345"
+            # "is_recruiting_any_trial": True,
         },
         pagination={
             "page": 0,

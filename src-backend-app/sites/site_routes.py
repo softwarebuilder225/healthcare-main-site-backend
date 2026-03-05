@@ -37,6 +37,7 @@ async def get_site_list_mvt(
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
     country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
+    is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
     """
@@ -85,6 +86,8 @@ async def get_site_list_mvt(
         filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
         filters["org_id"] = org_id
+    if is_recruiting_any_trial:
+        filters["is_recruiting_any_trial"] = True
     if limit and limit != 10000:
         filters["limit"] = limit
     
@@ -115,6 +118,7 @@ async def get_site_list_geojson(
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
     country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
+    is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     limit                   : Optional[int] = Query(500, ge=1, le=500)
 ):
     """
@@ -163,6 +167,8 @@ async def get_site_list_geojson(
         filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
         filters["org_id"] = org_id
+    if is_recruiting_any_trial:
+        filters["is_recruiting_any_trial"] = True
     if limit and limit != 10000:
         filters["limit"] = limit
     
@@ -191,6 +197,7 @@ async def get_site_list_table(
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
+    is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
     sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
@@ -215,6 +222,7 @@ async def get_site_list_table(
     - **nct_id**: Filter by NCT ID (partial match)
     - **site_tags**: Filter by site tags (matches if site has any of these tags)
     - **org_id**: Filter by organization ID (shows sites associated with this organization)
+    - **is_recruiting_any_trial**: Fast filter — only return sites with recruiting_trials_count > 0
     - **page/limit**: Pagination controls
     - **sort_by/sort_dir**: Sorting controls
     - **west/south/east/north**: Map bounds for geographic filtering ( Not used any more)
@@ -245,6 +253,8 @@ async def get_site_list_table(
         filters["site_tags"] = site_tags
     if org_id:
         filters["org_id"] = org_id
+    if is_recruiting_any_trial:
+        filters["is_recruiting_any_trial"] = True
     
     # Bounds parameters are commented out in function signature..If re-enabled in future, uncomment this logic:
     # bounds = None
