@@ -66,7 +66,10 @@ class MapSiteListForm(BaseModel):
                     "facility_name": "Mayo Clinic",
                     "nct_id": "NCT04567890",
                     "site_tags": ["teaching_hospital", "level_1_trauma"],
-                    "org_id": 123
+                    "org_id": 123,
+                    "site_id": 456,
+                    "kitsa_id": "ks-abc12345",
+                    "is_recruiting_any_trial": True
                 }
             }
         }
@@ -230,7 +233,7 @@ async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> byt
             )
             
         # Run in the thread pool
-        return await asyncio.get_event_loop().run_in_executor(THREAD_POOL, process_tile)
+        return await asyncio.get_running_loop().run_in_executor(THREAD_POOL, process_tile)
     except Exception as e:
         logger.error(f"Error applying saved status to tile: {str(e)}", exc_info=True)
         return tile_data
@@ -253,7 +256,7 @@ async def _apply_saved_status_to_geojson(geojson_str: str, saved_sites: set) -> 
             return json.dumps(geojson)
             
         # Run in the thread pool
-        return await asyncio.get_event_loop().run_in_executor(THREAD_POOL, process_geojson)
+        return await asyncio.get_running_loop().run_in_executor(THREAD_POOL, process_geojson)
     except Exception as e:
         logger.error(f"Error applying saved status to GeoJSON: {str(e)}", exc_info=True)
         return geojson_str
@@ -465,9 +468,12 @@ if __name__ == "__main__":
             # "sponsors": ["Corcept"],
             # "state": "Illinois",
             # "nct_id": "NCT06906341",
-            # "facility_name": "01",            
+            # "facility_name": "01",
+            # "site_id": 456,
+            # "kitsa_id": "ks-abc12345",
+            # "is_recruiting_any_trial": True,            
         }
     )
         
-    result = test_handler(handler, request, stage='stg')
+    result = test_handler(handler, request, stage='dev')
     print(result)
