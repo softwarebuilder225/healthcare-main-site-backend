@@ -114,8 +114,11 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
         ie_source, trial_info = row
 
         # Update IESource fields
-        if form.eligibility_criteria:
+        if form.eligibility_criteria and form.eligibility_criteria != ie_source.criteria:
             ie_source.criteria = form.eligibility_criteria
+            ie_source.split_yn = False
+            ie_source.query_mapped_yn = False
+            ie_source.query_registered_yn = False
 
         if form.version_name:
             ie_source.version_name = form.version_name
