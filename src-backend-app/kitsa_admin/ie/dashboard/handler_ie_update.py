@@ -114,8 +114,11 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
         ie_source, trial_info = row
 
         # Update IESource fields
-        if form.eligibility_criteria:
+        if form.eligibility_criteria and form.eligibility_criteria != ie_source.criteria:
             ie_source.criteria = form.eligibility_criteria
+            ie_source.split_yn = False
+            ie_source.query_mapped_yn = False
+            ie_source.query_registered_yn = False
 
         if form.version_name:
             ie_source.version_name = form.version_name
@@ -152,6 +155,8 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
                     updated_by=form.user_id,
                 )
                 db.add(trial_info)
+                if form.conditions:
+                    ie_source.interim_yn = False
             else:
                 # Update existing IESourceTrialInfo
                 if form.trial_display_name:
@@ -159,7 +164,11 @@ async def update_ie_source(form: UpdateIESourceForm, db: DBSession):
                 if form.trial_title:
                     trial_info.trial_title = form.trial_title
                 if form.conditions:
-                    trial_info.conditions = form.conditions
+                    if set(form.conditions) != set(trial_info.conditions or []):
+                        trial_info.conditions = form.conditions
+                        ie_source.interim_yn = False
+                    else:
+                        trial_info.conditions = form.conditions
                 if form.sponsors:
                     trial_info.sponsors = form.sponsors
 

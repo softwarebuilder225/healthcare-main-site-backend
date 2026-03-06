@@ -3,14 +3,14 @@ from enum   import Enum
 from typing import List, Optional
 
 from pydantic       import BaseModel, Field
-from sqlalchemy     import func, select,update
+from sqlalchemy     import delete, func, select, update
 from sqlalchemy.orm import selectinload
 
 from common.db.dependencies                 import DBSession
 from common.models.api_models               import StandardResponse, ResponseStatus
 from common.utils.prescreen.smart_match     import get_criteria_weight_mapping
 from common.utils.util_user_permissions     import check_kitsa_admin_superadmin
-from common.sqlalchemy_models.my_trials.prescreening   import KitsaIESplit, IEQueryMapping, IESource
+from common.sqlalchemy_models.my_trials.prescreening   import KitsaIESplit, IEQueryMapping, IESource, QueryRegistry, IEQueryRegistryEmbeddings
 
 
 logger = logging.getLogger(__name__)
@@ -146,16 +146,25 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                 if data:
                     await db.delete(data)
 
-                data = await db.execute(
+                # Fetch all query mappings for this criteria before deleting them
+                mappings_result = await db.execute(
                     select(IEQueryMapping).where(
                         IEQueryMapping.ie_source_id==ie_source.id,
                         IEQueryMapping.criteria_id==criteria_id,
                         IEQueryMapping.criteria_type==criteria_type
                     ))
-                data = data.scalars().first()
+                mappings = mappings_result.scalars().all()
 
-                if data:
-                    await db.delete(data)
+                if mappings:
+                    affected_query_ids = list({m.query_id for m in mappings})
+                    logger.info(f"Deleting IEQueryRegistryEmbeddings and QueryRegistry for query_ids: {affected_query_ids}")
+                    await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id.in_(affected_query_ids)))
+                    await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id.in_(affected_query_ids)))
+                    for mapping in mappings:
+                        await db.delete(mapping)
+
+                ie_source.query_mapped_yn       = False
+                ie_source.query_registered_yn   = False
 
             if operation == "add":
                 if criteria_text is None or criteria_weight is None:
@@ -179,6 +188,9 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                     )
                 db.add(ie_split)
 
+                ie_source.query_mapped_yn       = False
+                ie_source.query_registered_yn   = False
+
             if operation == "update_text":
                 if criteria_id is None or criteria_type is None or criteria_text is None:
                     return StandardResponse(
@@ -200,6 +212,22 @@ async def handler(form:CriteriaSplitEditForm,db:DBSession) -> StandardResponse:
                         IEQueryMapping.criteria_id==criteria_id,
                         IEQueryMapping.criteria_type==criteria_type
                     ).values({'criteria_text': criteria_text}))
+
+                # Criteria text changed — existing registry entries are stale, clean them up
+                stale_mappings_result = await db.execute(
+                    select(IEQueryMapping.query_id).where(
+                        IEQueryMapping.ie_source_id==ie_source.id,
+                        IEQueryMapping.criteria_id==criteria_id,
+                        IEQueryMapping.criteria_type==criteria_type
+                    ))
+                stale_query_ids = [row.query_id for row in stale_mappings_result.all()]
+
+                if stale_query_ids:
+                    logger.info(f"Clearing IEQueryRegistryEmbeddings and QueryRegistry for stale query_ids: {stale_query_ids}")
+                    await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id.in_(stale_query_ids)))
+                    await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id.in_(stale_query_ids)))
+
+                ie_source.query_registered_yn = False
 
             if operation == "update_weight":
                 if criteria_id is None or criteria_type is None or criteria_weight is None:

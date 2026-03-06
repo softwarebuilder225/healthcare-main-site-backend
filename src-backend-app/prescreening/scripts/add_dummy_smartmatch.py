@@ -149,7 +149,7 @@ async def load_smartmatch_demo_data(
                 source="Demo Source",
                 split_yn=True,
                 query_mapped_yn=True,
-                query_registered_yn=True,
+                query_registered_yn=False,
                 query_dnf_yn=True,
                 criteria_final_yn=True,
                 interim_yn=True,

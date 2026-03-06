@@ -9,7 +9,9 @@ from sqlalchemy     import delete, desc, select
 from common.utils.config_settings                      import get_settings
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.my_trials.prescreening.ie           import IESource, KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.my_trials.prescreening.ie import (
+    IESource, KitsaIESplit, IEQueryMapping, QueryRegistry, IEQueryRegistryEmbeddings
+)
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 from common.utils.util_general                         import get_ssm_parameter_value
 from common.utils.prescreen.smart_match                import get_criteria_weight_mapping, get_criteria_weight_category
@@ -61,7 +63,25 @@ async def generate_split(form: IESplitGenerateRequestForm, db: DBSession) -> Dic
         if not split_criteria:
             raise Exception(f"Error in response from LLM for trial id: {trial_id}")
 
-        # Deleting existing entries for the Trial ID and version - both from KitsaIESplit and IEQueryMapping
+        # Deleting existing entries for the Trial ID and version - both from KitsaIESplit, IEQueryMapping, QueryRegistry and IEQueryRegistryEmbeddings
+        query_stmt = (
+            select(
+                IEQueryMapping.query_id,
+            )
+            .where(IEQueryMapping.ie_source_id == ie_source.id)
+            .distinct()
+        )
+
+        result = await db.execute(query_stmt)
+        distinct_queries = result.fetchall()
+
+        if distinct_queries:
+            logger.info(f"Found {len(distinct_queries)} distinct queries for ie_source_id={ie_source.id}")
+            affected_query_ids = [q.query_id for q in distinct_queries]
+
+            await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id.in_(affected_query_ids)))
+            await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id.in_(affected_query_ids)))
+
         await db.execute(delete(KitsaIESplit).where(KitsaIESplit.ie_source_id==ie_source.id))
         await db.execute(delete(IEQueryMapping).where(IEQueryMapping.ie_source_id==ie_source.id))
 
