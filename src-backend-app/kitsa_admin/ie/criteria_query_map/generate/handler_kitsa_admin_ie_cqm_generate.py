@@ -4,12 +4,12 @@ import logging
 import traceback
 
 from typing     import Any, Dict, List, Optional
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
 from pydantic   import BaseModel, Field
 
 from common.models.api_models                          import StandardResponse, ResponseStatus
 from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.my_trials.prescreening.ie           import IESource, KitsaIESplit, IEQueryMapping
+from common.sqlalchemy_models.my_trials.prescreening.ie           import IESource, KitsaIESplit, IEQueryMapping, QueryRegistry, IEQueryRegistryEmbeddings
 from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
 
 from kitsa_admin.ie.criteria_query_map.generate.insert_queries   import insert_queries
@@ -166,6 +166,13 @@ async def generate_query_map(form: IECQMGenerateRequestForm, db: DBSession) -> D
 
             if entries_to_delete:
                 logger.info(f"Deleting {len(entries_to_delete)} entries.." )
+
+                affected_query_ids = list({entry.query_id for entry in entries_to_delete})
+                logger.info(f"Deleting QueryRegistry and IEQueryRegistryEmbeddings for query_ids: {affected_query_ids}")
+
+                await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id.in_(affected_query_ids)))
+                await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id.in_(affected_query_ids)))
+
                 for entry in entries_to_delete:
                     await db.delete(entry)
 

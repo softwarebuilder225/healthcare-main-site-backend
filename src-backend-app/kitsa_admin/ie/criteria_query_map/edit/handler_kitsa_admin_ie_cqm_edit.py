@@ -5,12 +5,15 @@ from enum           import Enum
 from typing         import Any, Dict, List, Optional
 from fastapi        import HTTPException, status
 from pydantic       import BaseModel, Field
-from sqlalchemy     import and_, select, func, update
+from sqlalchemy     import and_, delete, select, func, update
 
-from common.models.api_models                          import StandardResponse, ResponseStatus
-from common.db.dependencies                            import DBSession
-from common.sqlalchemy_models.my_trials.prescreening.ie           import KitsaIESplit, IEQueryMapping
-from common.utils.util_user_permissions                import check_kitsa_admin_superadmin
+from common.db.dependencies             import DBSession
+from common.models.api_models           import StandardResponse, ResponseStatus
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+
+from common.sqlalchemy_models.my_trials.prescreening.ie import (
+    KitsaIESplit, IEQueryMapping, QueryRegistry, IEQueryRegistryEmbeddings
+)
 
 
 logger = logging.getLogger(__name__)
@@ -137,6 +140,8 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                 ie_query_mapping = delete_result.scalars().first()
 
                 if ie_query_mapping:
+                    await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id == query_id))
+                    await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id == query_id))
                     await db.delete(ie_query_mapping)
                 else:
                     return StandardResponse(
@@ -209,7 +214,9 @@ async def handler(request: CriteriaQueryMapEditRequest, db: DBSession) -> Dict[s
                             query_text=query_text
                         )
                     )
-                
+                await db.execute(delete(IEQueryRegistryEmbeddings).where(IEQueryRegistryEmbeddings.query_id == query_id))
+                await db.execute(delete(QueryRegistry).where(QueryRegistry.query_id == query_id))
+
             if operation == "update_query_relation":
                 logger.info("Updating Query Relation, Criteria Type: ", criteria_type, " Criteria ID: ", criteria_id, " Query Mapping Relation: ", query_mapping_relation)
 
