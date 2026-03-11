@@ -1,7 +1,7 @@
 """ Schema and Enums
 
 Revision ID: 50ff38718df8
-Revises: 615c74bd103b
+Revises: 61c1461fdee7
 Create Date: 2025-04-27 02:10:41.869089
 
 """
@@ -14,7 +14,7 @@ from common.utils.utils_alembic import create_enum_if_not_exists
 
 # revision identifiers, used by Alembic.
 revision: str = '50ff38718df8'
-down_revision: Union[str, None] = '615c74bd103b'
+down_revision: Union[str, None] = '61c1461fdee7'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
