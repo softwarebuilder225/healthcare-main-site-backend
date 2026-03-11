@@ -66,6 +66,11 @@ def upgrade() -> None:
 
     create_indexes_for_unique_constraints(list_uq_idx, 'organizations'                  , 'users')
     create_indexes_for_unique_constraints(list_uq_idx, 'organization_members'           , 'users')
+
+    # admin_active_org table indexes
+    create_indexes_for_unique_constraints(list_uq_idx, 'admin_active_org', 'users')
+    create_index_if_not_exists('idx_admin_active_org_user_id', 'admin_active_org', ['user_id'], 'users')
+    create_index_if_not_exists('idx_admin_active_org_org_id', 'admin_active_org', ['org_id'], 'users')
     
     # Additional org member indexes for performance
     create_index_if_not_exists('idx_org_members_active', 'organization_members', ['is_active'], 'users')

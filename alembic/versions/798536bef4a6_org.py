@@ -166,6 +166,24 @@ def upgrade() -> None:
         schema='users'
     )
 
+    # Create admin_active_org table — stores Kitsa admins' currently visited org
+    # without polluting the real organization_members table.
+    create_table_safely('admin_active_org',
+    [
+        sa.Column('id'         , sa.BigInteger()             , autoincrement=True , nullable=False),
+        sa.Column('user_id'    , sa.BigInteger()             , nullable=False),
+        sa.Column('org_id'     , sa.BigInteger()             , nullable=True),
+        sa.Column('updated_at' , sa.DateTime(timezone=True)  , server_default=sa.text('now()'), nullable=False),
+    ],
+    [
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id']         , ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['org_id'] , ['users.organizations.id'] , ondelete='CASCADE'),
+        sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('user_id', name='uq_users_admin_active_org_user'),
+    ],
+        schema='users'
+    )
+
     # Create organization_team_members table
     create_table_safely('organization_team_members',
     [
@@ -207,6 +225,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Drop tables in reverse order to respect foreign key constraints
+    op.drop_table('admin_active_org', schema='users')
     op.drop_table('organization_team_members', schema='users')
     op.drop_table('organization_media', schema='users')
     op.drop_table('organization_contact', schema='users')
