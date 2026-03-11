@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy import and_, update, delete, func
+from sqlalchemy import and_, update, func
 from sqlalchemy.dialects.postgresql import insert as sa_insert
 from typing import Optional
 
@@ -61,12 +61,19 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             is_admin, is_superadmin = await check_kitsa_admin_status(user_id, db)
 
             if is_admin or is_superadmin:
-                # Kitsa admin: just delete their admin_active_org row (no OrganizationMember touch)
-                delete_query = (
-                    delete(AdminActiveOrg)
-                    .where(AdminActiveOrg.user_id == user_id)
+                # Kitsa admin: upsert admin_active_org with org_id=NULL so that on the next
+                # login the row still signals "admin" and get_user_active_org_data returns
+                # no-org (rather than falling through to OrganizationMember and landing on
+                # the Kitsa org).
+                upsert_null_query = (
+                    sa_insert(AdminActiveOrg)
+                    .values(user_id=user_id, org_id=None)
+                    .on_conflict_do_update(
+                        index_elements=['user_id'],
+                        set_={"org_id": None, "updated_at": func.now()}
+                    )
                 )
-                await db.execute(delete_query)
+                await db.execute(upsert_null_query)
             else:
                 # Regular user: deactivate their OrganizationMember.is_active flag
                 active_membership_query = select(OrganizationMember).where(
