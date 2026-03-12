@@ -11,7 +11,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, SiteMedia
 from common.sqlalchemy_models.sites.enums import MediaType
 from common.media.uploader import MediaUploader, MediaUploadRequest
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 
 # Set up logging
@@ -198,8 +199,8 @@ async def handler(photo_data: SitePhotoUploadForm, db: DBSession):
         existing_photos_to_replace = existing_photos_result.scalars().all()
         
         # Always check S3 for existing photos to replace (DB and S3 might be out of sync)
-        storage = S3MediaStorage()
-        site_profile_prefix = f"public/site_profile/{site.kitsa_id}/"
+        storage = DataStoreBucketStorage()
+        site_profile_prefix = get_s3_paths("site_gallery", kitsa_id=site.kitsa_id).scan_prefix
         all_site_objects = storage.list_objects(site_profile_prefix)
         
         existing_s3_objects_to_delete = []
@@ -252,12 +253,10 @@ async def handler(photo_data: SitePhotoUploadForm, db: DBSession):
         # Create upload requests for each photo
         upload_requests = []
         for photo_id, photo_info in photos_dict.items():
-            base_path = f"site_profile/{site.kitsa_id}/{photo_id}"
-            
             upload_request = MediaUploadRequest(
                 file=photo_info.file,
                 media_type="image",
-                base_path=base_path,
+                base_path=get_s3_paths("site_gallery", kitsa_id=site.kitsa_id, photo_slot=photo_id).base_path,
                 media_category="gallery"
             )
             upload_requests.append(upload_request)

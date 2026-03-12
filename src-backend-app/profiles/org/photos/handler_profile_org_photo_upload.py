@@ -11,7 +11,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMedia
 from common.sqlalchemy_models.sites.enums import MediaType
 from common.media.uploader import MediaUploader, MediaUploadRequest
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
@@ -212,8 +213,8 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         existing_photos_to_replace = existing_photos_result.scalars().all()
         
         # Always check S3 for existing photos to replace (DB and S3 might be out of sync)
-        storage = S3MediaStorage()
-        org_photos_prefix = f"public/org_photos/{organization.id}/"
+        storage = DataStoreBucketStorage()
+        org_photos_prefix = get_s3_paths("org_gallery", org_id=organization.id).scan_prefix
         all_org_objects = storage.list_objects(org_photos_prefix)
 
         logger.info(f"Organization photos prefix: {org_photos_prefix}")
@@ -265,12 +266,10 @@ async def handler(photo_data: OrgPhotoUploadForm, db: DBSession):
         # Create upload requests for each photo
         upload_requests = []
         for photo_id, photo_info in photos_dict.items():
-            base_path = f"org_photos/{organization.id}/{photo_id}"
-            
             upload_request = MediaUploadRequest(
                 file=photo_info.file,
                 media_type="image",
-                base_path=base_path,
+                base_path=get_s3_paths("org_gallery", org_id=organization.id, photo_slot=photo_id).base_path,
                 media_category="gallery"
             )
             upload_requests.append(upload_request)

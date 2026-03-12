@@ -10,6 +10,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization
 from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.s3_paths import get_s3_paths
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -107,7 +108,7 @@ async def handler(form: OrgProfileUploadForm, db: DBSession):
             try:
                 # Use MediaUploader for single photo upload with variants
                 uploader = MediaUploader()
-                base_path = f"org_profile/{org.id}"
+                base_path = get_s3_paths("org_profile_photo", org_id=org.id).base_path
                 
                 upload_request = MediaUploadRequest(
                     file=form.profile_photo,
@@ -146,8 +147,7 @@ async def handler(form: OrgProfileUploadForm, db: DBSession):
         if form.profile_photo is not None:
             try:
                 uploader.cleanup_old_media(
-                    base_path=f"org_profile/{org.id}",
-                    access_level="public",
+                    scan_prefix=get_s3_paths("org_profile_photo", org_id=org.id).scan_prefix,
                     exclude_keys=new_photo_s3_keys
                 )
                 logger.info(f"Cleaned up old profile photos for org {org.id}")

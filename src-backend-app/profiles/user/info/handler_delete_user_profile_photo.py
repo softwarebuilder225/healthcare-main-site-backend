@@ -10,6 +10,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
 from common.utils.config_settings import get_settings
 from common.media.uploader import MediaUploader
+from common.media.s3_paths import get_s3_paths
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -67,8 +68,7 @@ async def handler(user_id: int, db: DBSession):
         try:
             uploader = MediaUploader()
             s3_deletion_success = uploader.cleanup_old_media(
-                base_path=f"user_profile/{user_id}",
-                access_level="public"
+                scan_prefix=get_s3_paths("user_profile_photo", user_id=user_id).scan_prefix
                 # No exclude_keys - delete everything
             )
             logger.info(f"Successfully cleaned up all profile photos for user {user_id}")

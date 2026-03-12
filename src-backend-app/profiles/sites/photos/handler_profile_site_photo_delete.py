@@ -10,7 +10,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite, SiteMedia
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 
 # Set up logging
@@ -79,9 +80,8 @@ async def handler(request: SitePhotoDeleteRequest, db: DBSession):
         deleted_photo_id = photo.id
         
         # Find all S3 objects for this photo slot (media_order)
-        storage = S3MediaStorage()
-        access_level = "public"  # Site photos are always public
-        site_profile_prefix = f"{access_level}/site_profile/{site.kitsa_id}/"
+        storage = DataStoreBucketStorage()
+        site_profile_prefix = get_s3_paths("site_gallery", kitsa_id=site.kitsa_id).scan_prefix
         all_site_objects = storage.list_objects(site_profile_prefix)
         
         # Filter objects for this specific media_order (photo slot)
@@ -237,9 +237,8 @@ async def delete_all_site_photos_handler(request: SitePhotosDeleteAllRequest, db
             )
         
         # Get all S3 objects for this site
-        access_level = "public"  # Site photos are always public
-        site_prefix = f"{access_level}/site_profile/{site.kitsa_id}/"
-        storage2 = S3MediaStorage()
+        site_prefix = get_s3_paths("site_gallery", kitsa_id=site.kitsa_id).scan_prefix
+        storage2 = DataStoreBucketStorage()
         all_objects = storage2.list_objects(site_prefix)
         
         # Delete all photo records from database

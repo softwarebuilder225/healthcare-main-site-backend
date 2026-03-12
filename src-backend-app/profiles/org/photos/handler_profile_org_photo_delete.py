@@ -10,7 +10,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMedia
 from common.sqlalchemy_models.sites.enums import MediaType
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.utils.config_settings import get_settings
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
@@ -104,9 +105,8 @@ async def handler(request: OrgPhotoDeleteRequest, db: DBSession):
         deleted_photo_id = photo.id
         
         # Find all S3 objects for this photo slot (media_order)
-        storage = S3MediaStorage()
-        access_level = "public"  # Organization photos are always public
-        org_photos_prefix = f"{access_level}/org_photos/{organization.id}/"
+        storage = DataStoreBucketStorage()
+        org_photos_prefix = get_s3_paths("org_gallery", org_id=organization.id).scan_prefix
         all_org_objects = storage.list_objects(org_photos_prefix)
         
         # Filter objects for this specific media_order (photo slot)
@@ -283,9 +283,8 @@ async def delete_all_org_photos_handler(request: OrgPhotosDeleteAllRequest, db: 
             )
         
         # Get all S3 objects for this organization
-        storage2 = S3MediaStorage()
-        access_level = "public"  # Organization photos are always public
-        org_photos_prefix = f"{access_level}/org_photos/{organization.id}/"
+        storage2 = DataStoreBucketStorage()
+        org_photos_prefix = get_s3_paths("org_gallery", org_id=organization.id).scan_prefix
         all_objects = storage2.list_objects(org_photos_prefix)
         
         # Delete all photo records from database
