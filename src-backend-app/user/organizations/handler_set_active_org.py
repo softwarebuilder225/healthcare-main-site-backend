@@ -95,14 +95,11 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
                     await db.execute(deactivate_query)
 
             try:
-                # Issue new JWT token pair without active org info
+                # Issue new JWT token pair — let create_token_pair fetch org data from DB
+                # (admin_active_org was just upserted/deactivated above, commit happens below)
                 token_data = {
                     "sub": str(user_id),
-                    "email": user.email,
-                    "active_org_id": None,  # No active org
-                    "role": None,  # No role when no active org
-                    "org_type": None,  # No org type when no active org
-                    "apps": []  # No apps when no active org
+                    "email": user.email
                 }
                 
                 new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
@@ -161,6 +158,11 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         
         org, org_contact = result_row
         
+        # Check if user is a Kitsa admin/superadmin upfront — needed to correctly sync
+        # admin_active_org even when the admin has a real membership in the target org.
+        is_kitsa_admin, is_superadmin = await check_kitsa_admin_status(user_id, db)
+        is_any_kitsa_admin = is_kitsa_admin or is_superadmin
+
         # Check if user is a member of the organization
         membership_query = select(OrganizationMember).where(
             and_(
@@ -171,19 +173,17 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         membership_result = await db.execute(membership_query)
         membership = membership_result.scalars().first()
 
-        # If not a member, allow Kitsa admin/superadmin to switch to any org
-        is_admin_override = False
-        if not membership:
-            is_admin, is_superadmin = await check_kitsa_admin_status(user_id, db)
-            if not (is_admin or is_superadmin):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"You are not a member of the organization with ID {org_id}"
-                )
-            is_admin_override = True
+        # Non-members can only proceed if they are Kitsa admins (visiting-mode switch)
+        if not membership and not is_any_kitsa_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"You are not a member of the organization with ID {org_id}"
+            )
 
-        if is_admin_override:
-            # Upsert admin_active_org — never touch OrganizationMember for admin overrides
+        if is_any_kitsa_admin:
+            # Always sync admin_active_org — get_user_active_org_data checks this table
+            # first, so the token will reflect the correct org even when the admin has a
+            # real membership in the target org and the old stale row would otherwise win.
             upsert_query = (
                 sa_insert(AdminActiveOrg)
                 .values(user_id=user_id, org_id=org_id)
@@ -210,22 +210,12 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
             await db.execute(set_active_query)
             await db.commit()
 
-        # Create new tokens with updated org context
-        if is_admin_override:
-            token_data = {
-                "sub": str(user_id),
-                "email": user.email,
-                "active_org_id": org_id,
-                "role": OrganizationRoleType.ADMIN.value,
-                "org_type": org.org_type.value,
-                "apps": []
-            }
-        else:
-            # Let create_token_pair fetch the org data automatically for regular membership
-            token_data = {
-                "sub": str(user_id),
-                "email": user.email
-            }
+        # Let create_token_pair always fetch org data from DB — the commit above ensures
+        # admin_active_org / OrganizationMember is up to date before the read happens.
+        token_data = {
+            "sub": str(user_id),
+            "email": user.email
+        }
 
         new_access_token, refresh_token, access_expires, refresh_expires = await create_token_pair(
             data=token_data,
@@ -236,7 +226,7 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         )
 
         # Determine role for the response
-        role_value = OrganizationRoleType.ADMIN.value if is_admin_override else membership.role.value
+        role_value = OrganizationRoleType.ADMIN.value if is_any_kitsa_admin else membership.role.value
         
         response = JSONResponse(
                 content=StandardResponse(
