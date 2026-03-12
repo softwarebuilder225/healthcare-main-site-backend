@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post, PostMedia
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
 logger = logging.getLogger(__name__)
@@ -196,7 +196,7 @@ async def delete_media_only(
         # Clean up S3 after successful commit
         if keys_to_delete:
             try:
-                storage = S3MediaStorage()
+                storage = DataStoreBucketStorage()
                 logger.info(f"Deleting {len(keys_to_delete)} S3 objects for media removal from post {existing_post.post_uq_id}")
                 storage.delete_objects(keys_to_delete)
             except Exception as e:
@@ -268,7 +268,7 @@ async def delete_entire_post(
         # Clean up S3 media after successful commit
         media_deleted_count = 0
         if post_media_items:
-            storage = S3MediaStorage()
+            storage = DataStoreBucketStorage()
             keys_to_delete = []
             
             for media_item in post_media_items:

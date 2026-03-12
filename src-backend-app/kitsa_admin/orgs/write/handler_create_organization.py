@@ -12,6 +12,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember, OrgType, OrganizationRoleType, OrganizationContact
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.s3_paths import get_s3_paths
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -135,12 +136,10 @@ async def handler(org_data: CreateOrgForm, db: DBSession):
             try:
                 # Use MediaUploader for single photo upload with variants
                 uploader = MediaUploader()
-                base_path = f"org_logo/{org_uq_id}"
-                
                 upload_request = MediaUploadRequest(
                     file=org_data.profile_photo,
                     media_type="image",
-                    base_path=base_path,
+                    base_path=get_s3_paths("org_logo", org_uq_id=org_uq_id).base_path,
                     media_category="profile"  # Automatically creates original, thumbnail, medium variants
                 )
                 

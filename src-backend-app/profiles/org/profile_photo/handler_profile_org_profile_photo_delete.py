@@ -12,6 +12,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.config_settings import get_settings
 from common.media.uploader import MediaUploader
+from common.media.s3_paths import get_s3_paths
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 
 # Set up logging
@@ -98,8 +99,7 @@ async def handler(form: OrgProfilePhotosDeleteRequest, db: DBSession):
         try:
             uploader = MediaUploader()
             s3_deletion_success = uploader.cleanup_old_media(
-                base_path=f"org_profile/{org.id}",
-                access_level="public"
+                scan_prefix=get_s3_paths("org_profile_photo", org_id=org.id).scan_prefix
                 # No exclude_keys - delete everything
             )
             logger.info(f"Successfully cleaned up all profile photos for org {org.id}")

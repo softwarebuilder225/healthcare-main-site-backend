@@ -7,9 +7,10 @@ from typing import Optional, Dict, List
 from io import BytesIO
 from PIL import Image
 
-from common.media.uploader import MediaUploader, MediaUploadRequest
-from common.media.storage import S3MediaStorage
 from common.utils.config_settings import get_settings
+from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -44,9 +45,9 @@ async def upload_post_media(
     # For org posts: org/{org_id}/{post_uq_id}/{user_id} - allows easy cleanup when user changes
     # For user posts: {user_id}/{post_uq_id}
     if organization_id:
-        base_path = f"social/posts/org/{organization_id}/{post_uq_id}/{user_id}"
+        base_path = get_s3_paths("social_org_post", org_id=organization_id, post_uq_id=post_uq_id, user_id=user_id).base_path
     else:
-        base_path = f"social/posts/{user_id}/{post_uq_id}"
+        base_path = get_s3_paths("social_user_post", user_id=user_id, post_uq_id=post_uq_id).base_path
     
     # Create uploader
     uploader = MediaUploader()
@@ -117,7 +118,7 @@ def cleanup_uploaded_media(uploaded_media: List[Dict]):
     if not uploaded_media:
         return
     
-    storage = S3MediaStorage()
+    storage = DataStoreBucketStorage()
     
     # Extract S3 keys from uploaded media (already in S3 key format)
     keys_to_delete = []

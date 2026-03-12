@@ -41,7 +41,8 @@ from common.sqlalchemy_models.user.org_data import (
     OrgDataQuestionRegistry
 )
 from common.media.uploader import MediaUploader, MediaUploadRequest
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.utils.google_maps.sync_table_mapping import (
     CONTACT_MAPPING,
     SITE_LOCATION_MAPPING,
@@ -641,7 +642,7 @@ async def _delete_existing_photos(session, id: int, media_table, id_key: str, en
 
     if s3_objects_to_delete:
         logger.info(f"Deleting {len(s3_objects_to_delete)} photos from S3")
-        storage = S3MediaStorage()
+        storage = DataStoreBucketStorage()
         storage.delete_objects(s3_objects_to_delete)
         logger.info("S3 documents deleted successfully")
 
@@ -669,9 +670,9 @@ async def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, up
     # upload handler's deletion logic.  "org_profile/{org_id}" is reserved for the
     # standalone profile/header photo so the two trees don't collide.
     if is_org:
-        base_path = f"org_photos/{path_id}/{idx+1}"
+        base_path = get_s3_paths("org_gallery", org_id=path_id, photo_slot=idx + 1).base_path
     else:
-        base_path = f"site_profile/{path_id}/{idx+1}"
+        base_path = get_s3_paths("site_gallery", kitsa_id=path_id, photo_slot=idx + 1).base_path
     
     # Use gallery photo type for Google Maps photos
     
@@ -788,18 +789,19 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                     # Clean up any previously uploaded files for this batch (NOT existing photos)
                     logger.error(f"Upload failed for photo {idx+1}, cleaning up {len(uploaded_photos)} previously uploaded photos")
                     
-                    storage = S3MediaStorage()
+                    storage = DataStoreBucketStorage()
                     for prev_photo in uploaded_photos:
                         prev_photo_id = prev_photo["photo_id"]
                         prev_upload_key = prev_photo["upload_key"]
                         
-                        # Build cleanup prefix
-                        if is_org:
-                            # For orgs: public/org_profile/{org_id}/{photo_id}/{upload_key}/
-                            cleanup_prefix = f"public/org_profile/{path_id}/{prev_photo_id}/{prev_upload_key}/"
-                        else:
-                            # For sites: public/site_profile/{kitsa_id}/{photo_id}/{upload_key}/
-                            cleanup_prefix = f"public/site_profile/{path_id}/{prev_photo_id}/{prev_upload_key}/"
+                        # Build cleanup prefix via the central path helper
+                        cleanup_prefix = get_s3_paths(
+                            "gallery_batch",
+                            path_id=path_id,
+                            photo_slot=prev_photo_id,
+                            upload_key=prev_upload_key,
+                            is_org=is_org,
+                        ).scan_prefix
                         
                         prev_objects = storage.list_objects(cleanup_prefix)
                         if prev_objects:

@@ -15,7 +15,8 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post, PostMedia
 from common.media.validators import validate_image_file, validate_video_file, validate_document_file
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 from common.media.parsers import parse_tags_from_form, parse_id_list_from_form, parse_media_array_from_form
 from common.utils.util_user_permissions import check_org_admin_superadmin, check_kitsa_admin_superadmin
 from social.posts.write.upload_media import upload_post_media, cleanup_uploaded_media
@@ -171,14 +172,18 @@ async def handler(request: PostEditRequest, db: DBSession):
             
             # Clean up old user's media from S3 when user changes
             if existing_post.organization_id:
-                old_media_prefix = f"public/social/posts/org/{existing_post.organization_id}/{existing_post.post_uq_id}/{old_user_id}/"
+                old_media_prefix = get_s3_paths(
+                    "social_org_post",
+                    org_id=existing_post.organization_id,
+                    post_uq_id=existing_post.post_uq_id,
+                    user_id=old_user_id,
+                ).scan_prefix
                 try:
-                    storage = S3MediaStorage()
+                    storage = DataStoreBucketStorage()
                     old_media_objects = storage.list_objects(old_media_prefix)
                     if old_media_objects:
-                        old_keys = [obj['Key'] for obj in old_media_objects]
-                        logger.info(f"Cleaning up {len(old_keys)} old media objects from previous user {old_user_id}")
-                        storage.delete_objects(old_keys)
+                        logger.info(f"Cleaning up {len(old_media_objects)} old media objects from previous user {old_user_id}")
+                        storage.delete_objects(old_media_objects)
                 except Exception as e:
                     logger.warning(f"Failed to cleanup old user media: {str(e)}")
                     # Don't fail the edit if cleanup fails
@@ -320,7 +325,7 @@ async def handler(request: PostEditRequest, db: DBSession):
         
         # Clean up deleted media from S3 after successful commit
         if deleted_media_s3_keys:
-            storage = S3MediaStorage()
+            storage = DataStoreBucketStorage()
             for media_info in deleted_media_s3_keys:
                 # Delete the S3 objects directly (they're already in S3 key format)
                 try:

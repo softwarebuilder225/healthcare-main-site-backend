@@ -11,7 +11,8 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import UserProfile, User
 from common.utils.config_settings import get_settings
 from common.media.uploader import MediaUploader, MediaUploadRequest
-from common.media.storage import S3MediaStorage
+from common.media.storage import DataStoreBucketStorage
+from common.media.s3_paths import get_s3_paths
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         request = MediaUploadRequest(
             file=file,
             media_type="image",
-            base_path=f"user_profile/{user_id}",
+            base_path=get_s3_paths("user_profile_photo", user_id=user_id).base_path,
             media_category="profile",
             metadata={"user_id": str(user_id)}
         )
@@ -89,8 +90,7 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         # This is more robust than tracking individual URLs - it handles DB/S3 sync issues
         try:
             uploader.cleanup_old_media(
-                base_path=f"user_profile/{user_id}",
-                access_level="public",
+                scan_prefix=get_s3_paths("user_profile_photo", user_id=user_id).scan_prefix,
                 exclude_keys=new_photo_s3_keys
             )
             logger.info(f"Cleaned up old profile photos for user {user_id}")
