@@ -664,9 +664,12 @@ async def _process_and_upload_image(file_data: bytes, path_id: str, idx: int, up
         upload_key: Random key for upload
         is_org: Whether this is for an organization
     """
-    # Get base path based on entity type
+    # Get base path based on entity type.
+    # Orgs: use "org_photos/{org_id}" to match the prefix scanned by the gallery
+    # upload handler's deletion logic.  "org_profile/{org_id}" is reserved for the
+    # standalone profile/header photo so the two trees don't collide.
     if is_org:
-        base_path = f"org_profile/{path_id}/{idx+1}"
+        base_path = f"org_photos/{path_id}/{idx+1}"
     else:
         base_path = f"site_profile/{path_id}/{idx+1}"
     
