@@ -2,7 +2,7 @@ import logging
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
-from common.db.dependencies import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.utils_site_curation import merge_sites_without_approval
 
@@ -28,7 +28,7 @@ class NoApproveMergeSitesForm(BaseModel):
     }
 
 
-async def handler(form: NoApproveMergeSitesForm, db: DBSession):
+async def handler(form: NoApproveMergeSitesForm, db_t: PortalDB, db_m: WebsiteDB):
     """Merge sites immediately without approval workflow - All or nothing approach"""
     try:
         # Validate that child_site_ids is not empty
@@ -51,7 +51,8 @@ async def handler(form: NoApproveMergeSitesForm, db: DBSession):
         # The utility function already implements strict all-or-nothing validation and optimized queries
         # Use default skip_merge_records=False for immediate merge (creates new APPROVED records)
         result = await merge_sites_without_approval(
-            db=db,
+            db_m=db_m,
+            db_t=db_t,
             child_site_ids=form.child_site_ids,
             parent_site_id=form.parent_site_id,
             reason=form.reason,
@@ -60,7 +61,7 @@ async def handler(form: NoApproveMergeSitesForm, db: DBSession):
         )
         
         if result["success"]:
-            await db.commit()
+            await db_m.commit()
             return StandardResponse(
                 status=ResponseStatus.SUCCESS,
                 message=result["message"],
@@ -78,7 +79,7 @@ async def handler(form: NoApproveMergeSitesForm, db: DBSession):
                 }
             )
         else:
-            await db.rollback()
+            await db_m.rollback()
             return StandardResponse(
                 status=ResponseStatus.ERROR,
                 message=f"Merge operation failed - entire batch rolled back: {result.get('error', 'Unknown error')}",
@@ -91,7 +92,7 @@ async def handler(form: NoApproveMergeSitesForm, db: DBSession):
             )
             
     except Exception as e:
-        await db.rollback()
+        await db_m.rollback()
         logger.error(f"Error in no-approval site merge handler: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,

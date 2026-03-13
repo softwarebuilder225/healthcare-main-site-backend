@@ -3,6 +3,7 @@ from typing import Optional, List
 import logging
 
 from common.db.dependencies import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.auth.dependencies import CurrentUserContext
 from common.cache.route_cache import with_cache_invalidation, invalidate_cache_for_entities
 from common.cache.redis_config import get_redis_client
@@ -1533,7 +1534,8 @@ async def submit_sites_for_merge(
 async def approve_site_merges(
     form_data: ApproveMergeSitesForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Approve pending site merges. This will actually merge the child sites into the parent site
@@ -1549,14 +1551,15 @@ async def approve_site_merges(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_approve_merge_sites(form_data, db)
+    return await handler_approve_merge_sites(form_data, db_t, db_m)
 
 
 @curation_router.post("/merge-immediate", summary="Merge Sites Immediately (No Approval)")
 async def merge_sites_immediate(
     form_data: NoApproveMergeSitesForm,
     user_context: CurrentUserContext,
-    db: DBSession
+    db_m: WebsiteDB,
+    db_t: PortalDB
 ):
     """
     Merge multiple child sites into a parent site immediately without approval workflow.
@@ -1576,4 +1579,4 @@ async def merge_sites_immediate(
     ```
     """
     form_data.user_id = user_context["user_id"]
-    return await handler_no_approve_merge_sites(form_data, db)
+    return await handler_no_approve_merge_sites(form_data, db_t, db_m)

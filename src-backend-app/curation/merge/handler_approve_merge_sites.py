@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from sqlalchemy import select, update, and_
 
-from common.db.dependencies import DBSession
+from common.db.multi_db_dependencies import WebsiteDB, PortalDB
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.sites.site import KitsaSite
 from common.sqlalchemy_models.sites.curation import (
@@ -30,7 +30,7 @@ class ApproveMergeSitesForm(BaseModel):
     }
 
 
-async def handler(form: ApproveMergeSitesForm, db: DBSession):
+async def handler(form: ApproveMergeSitesForm, db_t: PortalDB, db_m: WebsiteDB):
     """Approve pending site merges - All or nothing approach"""
     try:
         if not form.child_kitsa_ids:
@@ -50,7 +50,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
                 SiteCurationMerge.status == CurationVerificationStatus.PENDING
             )
         )
-        pending_merges_result = await db.execute(pending_merges_query)
+        pending_merges_result = await db_m.execute(pending_merges_query)
         pending_merges = pending_merges_result.scalars().all()
         pending_merges_by_kitsa = {merge.kitsa_id: merge for merge in pending_merges}
         
@@ -85,7 +85,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
         # Get ALL sites (children + parent) in one query and separate using Python
         all_kitsa_ids = form.child_kitsa_ids + [parent_kitsa_id]
         all_sites_query = select(KitsaSite).where(KitsaSite.kitsa_id.in_(all_kitsa_ids))
-        all_sites_result = await db.execute(all_sites_query)
+        all_sites_result = await db_m.execute(all_sites_query)
         all_sites = all_sites_result.scalars().all()
         sites_by_kitsa = {site.kitsa_id: site for site in all_sites}
         
@@ -129,7 +129,8 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
             
             # Call utility function with skip_merge_records=True since we'll handle merge records ourselves
             merge_result = await merge_sites_without_approval(
-                db=db,
+                db_m=db_m,
+                db_t=db_t,
                 child_site_ids=child_site_ids,
                 parent_site_id=parent_site_id,
                 reason=f"Approved merge by user {form.user_id}",
@@ -138,7 +139,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
             )
             
             if not merge_result["success"]:
-                await db.rollback()
+                await db_m.rollback()
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
                     message=f"Merge execution failed - entire batch rolled back: {merge_result.get('error', 'Unknown error')}",
@@ -165,7 +166,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
                     status=CurationVerificationStatus.APPROVED
                 )
             )
-            await db.execute(update_pending_stmt)
+            await db_m.execute(update_pending_stmt)
             
             # Build successful approvals from merge result
             successful_approvals = [
@@ -181,7 +182,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
                 for merge in merge_result["successful_merges"]
             ]
             
-            await db.commit()
+            await db_m.commit()
             
             logger.info(f"Successfully approved and executed merge of {len(successful_approvals)} sites into {parent_site_id} by user {form.user_id}")
             
@@ -204,7 +205,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
             )
                     
         except Exception as e:
-            await db.rollback()
+            await db_m.rollback()
             logger.error(f"Error executing merge: {str(e)}")
             return StandardResponse(
                 status=ResponseStatus.ERROR,
@@ -218,7 +219,7 @@ async def handler(form: ApproveMergeSitesForm, db: DBSession):
             )
         
     except Exception as e:
-        await db.rollback()
+        await db_m.rollback()
         logger.error(f"Error approving site merges: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
@@ -231,9 +232,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = ApproveMergeSitesForm(
-        child_kitsa_ids=['KS-5AAF4E4D', 'KS-611283D8'],
+        child_kitsa_ids=['ks-73eead03'],
         user_id=1
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db= 'mt')
     print(result)
