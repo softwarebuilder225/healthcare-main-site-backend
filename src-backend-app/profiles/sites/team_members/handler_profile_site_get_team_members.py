@@ -22,8 +22,9 @@ class SiteMembersDetailForm(BaseModel):
     profile_id: Optional[str] = Field(None, description="Profile ID of the site")
     
     # System fields - will be set by the route handler
-    user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
-    
+    user_id:            Optional[int] = Field(None, description="User ID making the request - Added by system")
+    active_org_type:    Optional[str] = Field(None, description="Organization type of the user - Added by system")
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -41,6 +42,14 @@ async def handler(request: SiteMembersDetailForm, db: DBSession):
     Kitsa admins/superadmins can view any site regardless of organization association.
     """
     try:
+        # 1. Check the active_org_type and enforce access control
+        if request.active_org_type not in ["kitsa", "org"]:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Invalid active_org_type. Must be 'kitsa' or 'org'.",
+                data=None
+            )
+
         # 1. Get site based on profile_id with team members eagerly loaded
         if not request.profile_id:
             return StandardResponse(
