@@ -617,7 +617,7 @@ async def update_site_qa(
 @profile_sites_router.get("/{profile_id}/detail/team_members", summary="Get site team members")
 @with_cache(key="profile/site/team_members", invalidation_keys=["profile_id"])
 async def get_site_detail_team_members(
-    user_context: OptionalUserContext,
+    user_context: CurrentUserContext,
     profile_id: str,
     db: DBSession
 ):
@@ -634,7 +634,11 @@ async def get_site_detail_team_members(
     **Returns:**
     List of team members with their details (name, title, contact info, etc.)
     """
-    request = SiteMembersDetailForm(profile_id=profile_id)
+    request = SiteMembersDetailForm(
+        profile_id=profile_id,
+        user_id=user_context['user_id'],
+        active_org_type=user_context['org_type']
+    )
     return await handler_get_site_team_members(request, db)
 
 
