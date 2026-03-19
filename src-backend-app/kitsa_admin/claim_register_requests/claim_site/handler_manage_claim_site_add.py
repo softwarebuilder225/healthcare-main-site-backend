@@ -88,19 +88,26 @@ async def handler(form: AddClaimSiteForm, db: DBSession):
             status          = new_claim_site.status.value,
         )
         
-        # Send email to user
+        # Send confirmation email to claimant + BCC sites@kitsa.com
         email_service = EmailService()
+        claim_data = {
+            'name': new_claim_site.name,
+            'site_id': new_claim_site.site_id,
+            'contact_email': new_claim_site.contact_email,
+            'contact_phone': new_claim_site.contact_phone,
+            'role': new_claim_site.role,
+            'comment': new_claim_site.comment,
+            'status': new_claim_site.status.value,
+        }
         email_service.send_claim_site_email(
             email=new_claim_site.contact_email,
-            claim_data={
-                'name': new_claim_site.name,
-                'contact_email': new_claim_site.contact_email,
-                'contact_phone': new_claim_site.contact_phone,
-                'role': new_claim_site.role,
-                'comment': new_claim_site.comment,
-                'status': new_claim_site.status.value,
-            }
+            claim_data=claim_data
         )
+        # Send internal notification to sites@kitsa.com
+        try:
+            email_service.send_claim_site_notification_email(claim_data=claim_data)
+        except Exception as e:
+            logger.error(f"Failed to send internal claim notification: {str(e)}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
