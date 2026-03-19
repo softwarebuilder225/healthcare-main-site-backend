@@ -21,6 +21,7 @@ from profiles.sites.photos.handler_profile_site_get_photos                      
 from profiles.sites.photos.handler_profile_site_photo_delete                          import handler as handler_delete_site_photo, delete_all_site_photos_handler, SitePhotoDeleteRequest, SitePhotosDeleteAllRequest
 from profiles.sites.photos.handler_profile_site_photo_upload                          import handler as handler_upload_site_photo, parse_site_photo_upload_form, SitePhotoUploadForm
 from profiles.sites.photos.handler_profile_site_photo_set_primary                     import handler as handler_set_site_photo_primary, SitePhotoSetPrimaryRequest
+from profiles.sites.photos.handler_profile_site_reorder_photos                        import handler as handler_reorder_site_photos, SiteReorderPhotosRequest
 
 from profiles.sites.qa.handler_profile_site_get_qa                                  import handler as handler_get_site_qa, SiteDataDisplayRequest
 from profiles.sites.qa.handler_profile_sites_get_qa_def                               import handler as handler_get_qa_definitions, QuestionDefinitionsRequest
@@ -373,6 +374,34 @@ async def upload_site_photos(
     return await handler_upload_site_photo(photo_data, db)
 
 
+@with_rate_limit(requests=50, window=60)
+@profile_sites_router.put("/{profile_id}/photos/reorder", summary="Reorder site photos")
+@with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
+async def reorder_site_photos(
+    user_context: OrgAdminContext,
+    profile_id: str,
+    db: DBSession,
+    form: SiteReorderPhotosRequest,
+):
+    """
+    Reorder site photos and optionally set a new primary photo.
+    
+    **Permissions Required:**
+    - Must be an admin or superadmin of the organization that manages the site
+    
+    **Parameters:**
+    - **profile_id**: Site profile_id (URL slug)
+    - **photo_ids**: List of existing photo IDs in the new desired order (must include all existing photos)
+    - **primary_photo_id**: Optional photo ID to set as primary (must be in photo_ids list)
+    
+    **Returns:**
+    Updated list of site photos with new order and primary status
+    """
+    form.profile_id = profile_id
+    
+    return await handler_reorder_site_photos(form, db)
+
+
 @with_rate_limit(requests=50, window=60)  # 50 photo deletions per minute
 @profile_sites_router.delete("/{profile_id}/photos/{photo_id}", summary="Delete site photo")
 @with_cache_invalidation(keys=["profile/site/info", "profile/site/photos"], invalidation_keys=["profile_id"])
@@ -588,7 +617,7 @@ async def update_site_qa(
 @profile_sites_router.get("/{profile_id}/detail/team_members", summary="Get site team members")
 @with_cache(key="profile/site/team_members", invalidation_keys=["profile_id"])
 async def get_site_detail_team_members(
-    user_context: OptionalUserContext,
+    user_context: CurrentUserContext,
     profile_id: str,
     db: DBSession
 ):
@@ -605,7 +634,11 @@ async def get_site_detail_team_members(
     **Returns:**
     List of team members with their details (name, title, contact info, etc.)
     """
-    request = SiteMembersDetailForm(profile_id=profile_id)
+    request = SiteMembersDetailForm(
+        profile_id=profile_id,
+        user_id=user_context['user_id'],
+        active_org_type=user_context['org_type']
+    )
     return await handler_get_site_team_members(request, db)
 
 
