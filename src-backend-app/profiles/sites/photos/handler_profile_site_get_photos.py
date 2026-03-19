@@ -25,6 +25,7 @@ class SitePhotosListRequest(BaseModel):
 
 class SitePhotoInfo(BaseModel):
     """Site photo information model"""
+    id: int
     photo_id: int
     title: str
     description: Optional[str]
@@ -87,6 +88,7 @@ async def handler(request: SitePhotosListRequest, db: DBSession):
         
         for photo in photos:
             photo_info = SitePhotoInfo(
+                id=photo.id,
                 photo_id=photo.media_order,
                 title=photo.title or "Untitled Photo",
                 description=photo.description,
