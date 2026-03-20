@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 
 class CreateSiteMemberForm(BaseModel):
     """Request model for creating a new site team member"""
-    profile_id: str = Field(..., description="Profile ID of the site")
-    
+    profile_id: Optional[str] = Field(None, description="Profile ID of the site")
+
     # Personal Information (required)
     first_name: str = Field(..., min_length=1, max_length=100, description="First name of the team member")
     last_name: str = Field(..., min_length=1, max_length=100, description="Last name of the team member")
