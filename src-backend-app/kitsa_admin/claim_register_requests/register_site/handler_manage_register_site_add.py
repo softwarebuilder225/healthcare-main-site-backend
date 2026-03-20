@@ -123,28 +123,32 @@ async def handler(form: CreateSiteRegistrationForm, db: DBSession) -> StandardRe
         
         logger.info(f"Site registration request created successfully: ID {site_request.id} for {form.site_name}")
         
-        # Send confirmation email to user
+        # Send confirmation email to registrant (BCC sites@kitsa.com) + internal notification
         try:
             email_service = EmailService()
+            registration_data = {
+                'contact_name': site_request.contact_name,
+                'site_name': site_request.site_name,
+                'site_address': site_request.site_address,
+                'site_address2': site_request.site_address2,
+                'site_city': site_request.site_city,
+                'site_state': site_request.site_state,
+                'site_zip_code': site_request.site_zip_code,
+                'site_country': site_request.site_country,
+                'contact_email': site_request.contact_email,
+                'contact_phone': site_request.contact_phone,
+                'role': site_request.role,
+                'comment': site_request.comment,
+                'status': site_request.status.value,
+                'reference_number': f"SR-{site_request.id:06d}"
+            }
+            # Confirmation to registrant (BCC already sends copy to sites@kitsa.com)
             email_service.send_register_site_email(
                 email=site_request.contact_email,
-                registration_data={
-                    'contact_name': site_request.contact_name,
-                    'site_name': site_request.site_name,
-                    'site_address': site_request.site_address,
-                    'site_address2': site_request.site_address2,
-                    'site_city': site_request.site_city,
-                    'site_state': site_request.site_state,
-                    'site_zip_code': site_request.site_zip_code,
-                    'site_country': site_request.site_country,
-                    'contact_email': site_request.contact_email,
-                    'contact_phone': site_request.contact_phone,
-                    'role': site_request.role,
-                    'comment': site_request.comment,
-                    'status': site_request.status.value,
-                    'reference_number': f"SR-{site_request.id:06d}"
-                }
+                registration_data=registration_data
             )
+            # Explicit internal notification to sites@kitsa.com
+            email_service.send_register_site_notification_email(registration_data=registration_data)
         except Exception as e:
             logger.error(f"Failed to send registration confirmation email: {str(e)}")
             # Don't fail the entire request if email fails
