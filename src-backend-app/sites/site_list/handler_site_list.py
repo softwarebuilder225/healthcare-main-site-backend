@@ -8,6 +8,7 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 from common.utils.config_settings import get_settings
 from common.utils.site_filter_processor import SiteFilterProcessor
+from common.models.site_models import SiteStatusManager
 
 from sites.site_list.saved_sites_utils import get_user_saved_sites_by_ids
 
@@ -26,7 +27,12 @@ class SiteListForm(BaseModel):
         description="Map bounds as (west, south, east, north) coordinates"
     )
     include_org_association: bool = Field(False, description="Include organization association data (tags, notes)")
-    
+    recruit_status: Optional[str] = Field(
+        None,
+        description="Filter by recruitment status (e.g. RECRUITING, NOT_YET_RECRUITING, COMPLETED). "
+                    "Must be a valid RecruitmentStatus value."
+    )
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -54,7 +60,8 @@ class SiteListForm(BaseModel):
                     "sort_by": "name",
                     "sort_dir": "asc"
                 },
-                "bounds": [-122.51, 37.70, -122.35, 37.81]  # San Francisco area
+                "bounds": [-122.51, 37.70, -122.35, 37.81],  # San Francisco area
+                "recruit_status": "RECRUITING"
             }
         }
     }
@@ -94,7 +101,19 @@ async def handler(form: SiteListForm, db: DBSession):
         
         # Process filters once (this will extract NLQ entities)
         processed_filters = await filter_processor.process_filters(form.filters)
-        
+
+        # Merge top-level recruit_status into processed_filters (takes precedence over filters dict)
+        if form.recruit_status is not None:
+            recruit_status_upper = form.recruit_status.strip().upper()
+            if not SiteStatusManager.is_valid_status(recruit_status_upper):
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Invalid recruit_status '{form.recruit_status}'. "
+                            f"Valid values: {sorted(SiteStatusManager.get_all_statuses_list())}",
+                    data=None
+                )
+            processed_filters["recruit_status"] = recruit_status_upper
+
         # Use bounds directly from form if provided
         bounds = form.bounds
         
