@@ -23,6 +23,7 @@ from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatu
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
+from common.models.site_models import RecruitmentStatus, StatusDisplayManager, SiteStatusManager
 
 
 logger = logging.getLogger(__name__)
@@ -507,6 +508,60 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'team_members': team_members
             }
 
+        elif module == 'site_finder':
+            # NOTE: Queries are intentionally run sequentially rather than via
+            # asyncio.gather because SQLAlchemy async sessions are not safe for
+            # concurrent use on a single connection — gather causes an
+            # IllegalStateChangeError when close() races with _connection_for_bind().
+
+            # Organizations (all_org_list)
+            orgs_result = await db.execute(
+                select(Organization).order_by(Organization.name)
+            )
+            organizations = orgs_result.scalars().all()
+            orgs_data = [
+                {
+                    "org_id": org.id,
+                    "name": org.name,
+                    "org_uq_id": org.org_uq_id,
+                    "org_type": org.org_type.value,
+                }
+                for org in organizations
+            ]
+
+            # Site tags
+            site_tags_result = await db.execute(
+                select(func.lower(func.unnest(KitsaSite.site_tags)).label('value'))
+                .distinct()
+                .order_by('value')
+            )
+            site_tags_values = [row.value for row in site_tags_result.fetchall()]
+
+            # Countries
+            countries_result = await db.execute(
+                select(func.lower(KitsaSiteNameLocation.country).label('value'))
+                .where(and_(KitsaSiteNameLocation.country.isnot(None), KitsaSiteNameLocation.country != ''))
+                .distinct()
+                .order_by('value')
+            )
+            countries = [row.value.title() for row in countries_result.fetchall()]
+
+            # Recruitment statuses — derived from model constants, no DB query needed.
+            # Ordered by priority: Recruiting first, Terminated last.
+            # Use .value to guarantee a plain str rather than a RecruitmentStatus enum member,
+            # which can serialize as "RecruitmentStatus.RECRUITING" on Python <= 3.10.
+            recruitment_statuses = [
+                {"value": status.value, "label": StatusDisplayManager.get_display_text(status.value)}
+                for status in SiteStatusManager.STATUS_PRIORITY
+            ]
+
+            output = {
+                "organizations": orgs_data,
+                "site_tags": site_tags_values,
+                "countries": countries,
+                "recruitment_statuses": recruitment_statuses,
+            }
+
         elif module == 'kitsa_admin_manage_pipelines':
             output = {
                 'pipelines': get_pipeline_templates()
@@ -703,8 +758,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="site_locations",
-        text_filter="well",
+        module="site_finder",
         kitsa_admin=False
     )
 
