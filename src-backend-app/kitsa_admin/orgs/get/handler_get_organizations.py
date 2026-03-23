@@ -116,7 +116,8 @@ async def get_organizations(form: GetOrganizationsForm, db: DBSession):
             "contact": {
                 "phone": org_contact.phone if org_contact else None,
                 "email": org_contact.email if org_contact else None
-            }
+            },
+            "is_profile_visible": org.is_profile_visible
         }
                
         orgs_data.append(org_dict)
