@@ -514,9 +514,11 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             # concurrent use on a single connection — gather causes an
             # IllegalStateChangeError when close() races with _connection_for_bind().
 
-            # Organizations (all_org_list)
+            # Organizations (all_org_list) - only show publicly visible organizations
             orgs_result = await db.execute(
-                select(Organization).order_by(Organization.name)
+                select(Organization)
+                .where(Organization.is_profile_visible == True)
+                .order_by(Organization.name)
             )
             organizations = orgs_result.scalars().all()
             orgs_data = [
@@ -536,6 +538,14 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 .order_by('value')
             )
             site_tags_values = [row.value for row in site_tags_result.fetchall()]
+
+            # Affiliated groups
+            affiliated_groups_result = await db.execute(
+                select(func.lower(func.unnest(KitsaSite.affiliated_groups)).label('value'))
+                .distinct()
+                .order_by('value')
+            )
+            affiliated_groups_values = [row.value for row in affiliated_groups_result.fetchall()]
 
             # Countries
             countries_result = await db.execute(
@@ -558,6 +568,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
             output = {
                 "organizations": orgs_data,
                 "site_tags": site_tags_values,
+                "affiliated_groups": affiliated_groups_values,
                 "countries": countries,
                 "recruitment_statuses": recruitment_statuses,
             }
