@@ -149,13 +149,13 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = UpdateOrgInfoForm(
-        user_id=43,
-        profile_id="example-org",
-        active_org_id=1,
-        name="Updated Medical Center",
-        description="Updated description for the medical center",
-        logo_url="https://example.com/new-logo.png",
-        is_profile_visible=True
+        user_id=73,
+        profile_id="f8bece33-7201-4d6b-a44b-820351b24425",
+        active_org_id=40,
+        # name="Updated Medical Center",
+        # description="Updated description for the medical center",
+        # logo_url="https://example.com/new-logo.png",
+        is_profile_visible=False
     )
     
     result = test_handler(handler, request, stage='dev')
