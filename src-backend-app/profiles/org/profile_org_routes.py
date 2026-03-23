@@ -168,6 +168,8 @@ async def get_org_detail_info(
     - Media (photos, videos)
     """
     request = OrgDetailRequest(profile_id=profile_id)
+    request.user_id = user_context["user_id"] if user_context else None
+    request.active_org_id = user_context["active_org_id"] if user_context else None
     return await handler_get_org_info(request, db)
 
 
@@ -224,6 +226,8 @@ async def get_org_simplified_detail(
     - Contact information
     """
     request = OrgSimplifiedDetailRequest(profile_id=profile_id)
+    request.user_id = user_context["user_id"] if user_context else None
+    request.active_org_id = user_context["active_org_id"] if user_context else None
     return await handler_get_org_simplified_detail(request, db)
 
 

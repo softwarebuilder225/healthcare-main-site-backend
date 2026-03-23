@@ -8,6 +8,7 @@ from sqlalchemy.orm import joinedload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.utils.config_settings import get_settings
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 # Import the necessary models
 from common.sqlalchemy_models.user.org import Organization, OrganizationContact, OrganizationMedia
@@ -21,8 +22,10 @@ settings = get_settings()
 
 class OrgDetailRequest(BaseModel):
     """Request model for retrieving an organization detail"""
-    profile_id: str = Field(..., description="The Profile ID of the organization to retrieve")
-    
+    profile_id    : str = Field(..., description="The Profile ID of the organization to retrieve")
+    user_id       : Optional[int] = Field(None, description="User ID of the caller - Added by system")
+    active_org_id : Optional[int] = Field(None, description="Active org ID of the caller - Added by system")
+
     model_config = {
         "json_schema_extra": {
             "example": {
@@ -107,8 +110,23 @@ async def handler(request: OrgDetailRequest, db: DBSession):
                 message=f"Organization with profile_id {request.profile_id} not found",
                 data=None
             )
-        
+
         org, contact = main_data
+
+        # Enforce visibility: if profile is private, only org members and Kitsa admins may view it
+        if not org.is_profile_visible:
+            is_org_member = request.active_org_id == org.id
+            if not is_org_member:
+                is_kitsa_admin = (
+                    request.user_id is not None and
+                    await check_kitsa_admin_superadmin(request.user_id, db)
+                )
+                if not is_kitsa_admin:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Organization with profile_id {request.profile_id} not found",
+                        data=None
+                    )
         
         # Initialize the response with basic organization details
         response = OrgDetailResponse(
@@ -202,7 +220,9 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = OrgDetailRequest(
-        profile_id="kitsa"
+        profile_id="f8bece33-7201-4d6b-a44b-820351b24425",
+        # active_org_id=40,
+        # user_id=73
     )
     
     result = test_handler(handler, request, stage='dev')
