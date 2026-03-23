@@ -57,6 +57,7 @@ class ListAllSitesForm(BaseModel):
     is_ehr_connected: Optional[bool] = Field(None, description="Filter by EHR connection status")
     is_parent: Optional[bool] = Field(None, description="Filter by parent site status")
     site_tags: Optional[List[str]] = Field(None, description="Filter by site tags (finds sites containing any of these tags in sites.sites.site_tags)")
+    affiliated_groups: Optional[List[str]] = Field(None, description="Filter by affiliated groups (finds sites containing any of these groups in sites.sites.affiliated_groups)")
     team_member_user_ids: Optional[List[int]] = Field(None, description="Filter by team member user IDs (finds sites with any of these users as team members)")
     
     # Add download option
@@ -101,6 +102,7 @@ class ListAllSitesForm(BaseModel):
                 "city": ["Rochester", "New York"],
                 "conditions": ["breast cancer", "diabetes"],
                 "site_tags": ["teaching_hospital", "level_1_trauma"],
+                "affiliated_groups": ["Group A", "Group B"],
                 "team_member_user_ids": [123, 456],
                 "download_results": False,
                 "page": 0,
@@ -137,7 +139,8 @@ class CurationMasterResponse(BaseModel):
     is_parent: Optional[bool] = None
     profile_completion: Optional[float] = None
     site_tags: Optional[List[str]] = None
-    
+    affiliated_groups: Optional[List[str]] = None
+
     # KitsaSiteNameLocation fields
     site_name: Optional[str] = None
     alternate_name: Optional[str] = None
@@ -174,6 +177,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 KitsaSite.is_parent,
                 KitsaSite.profile_completion,
                 KitsaSite.site_tags,
+                KitsaSite.affiliated_groups,
                 KitsaSiteNameLocation.name.label('site_name'),
                 KitsaSiteNameLocation.alternate_name,
                 KitsaSiteNameLocation.address,
@@ -196,7 +200,7 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         # ============================================================
         needs_site_join = any([
             form.site_id, form.profile_id, form.is_verified,
-            form.is_ehr_connected, form.is_parent, form.site_tags,
+            form.is_ehr_connected, form.is_parent, form.site_tags, form.affiliated_groups,
             form.org_id, form.conditions  # These use EXISTS but reference KitsaSite.id
         ])
         needs_location_join = any([form.site_name, form.state, form.city, form.zip, form.country])
@@ -337,10 +341,16 @@ async def handler(form: ListAllSitesForm, db: DBSession):
         # Site tags filter - optimized to use GIN index
         if form.site_tags:
             if isinstance(form.site_tags, list) and form.site_tags:
-                # Use array overlap operator for GIN index optimization
                 base_query = base_query.where(KitsaSite.site_tags.overlap(form.site_tags))
                 count_query = count_query.where(KitsaSite.site_tags.overlap(form.site_tags))
-        
+
+        # Affiliated groups filter
+        if form.affiliated_groups:
+            if isinstance(form.affiliated_groups, list) and form.affiliated_groups:
+                affiliated_groups_lower = [g.lower() for g in form.affiliated_groups]
+                base_query = base_query.where(KitsaSite.affiliated_groups.overlap(affiliated_groups_lower))
+                count_query = count_query.where(KitsaSite.affiliated_groups.overlap(affiliated_groups_lower))
+
         # EXISTS subqueries - apply to both queries
         if form.org_id:
             org_exists = select(1).where(
@@ -497,7 +507,8 @@ async def handler(form: ListAllSitesForm, db: DBSession):
                 is_parent=row.is_parent,
                 profile_completion=row.profile_completion,
                 site_tags=row.site_tags,
-                
+                affiliated_groups=row.affiliated_groups,
+
                 # KitsaSiteNameLocation fields
                 site_name=row.site_name,
                 alternate_name=row.alternate_name,
@@ -553,6 +564,7 @@ if __name__ == "__main__":
     # Test: Simulate what frontend sends (URL-encoded ä which gets decoded by FastAPI)
     json_request = ListAllSitesForm(
         # profile_id = 'universitatskli-ea41f6ba',  # Frontend sends this after URL decoding
+        affiliated_groups = ["test", "test2"],  # Test filtering by affiliated groups
         page=0,
         limit=5,
         download_results=False

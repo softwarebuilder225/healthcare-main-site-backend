@@ -234,6 +234,9 @@ def upgrade() -> None:
 
     # GIN index for tags array in sites
     op.execute(""" CREATE INDEX IF NOT EXISTS idx_sites_site_tags_gin ON sites.sites USING GIN (site_tags) """)
+
+    # GIN index for affiliated_groups array in sites
+    op.execute(""" CREATE INDEX IF NOT EXISTS idx_sites_affiliated_groups_gin ON sites.sites USING GIN (affiliated_groups) """)
        
     # Site Contact table indexes (new table)
     create_indexes_for_unique_constraints(list_uq_idx, 'site_contact', 'sites')
