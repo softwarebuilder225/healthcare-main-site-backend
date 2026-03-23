@@ -1,12 +1,16 @@
+import logging
 from fastapi import APIRouter, Depends, Request, Query, UploadFile, File
 from fastapi import APIRouter, Query, Depends
 from typing import List
-
+from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, OrgAdminContext, OrgViewerContext, OptionalUserContext
-from common.cache.route_cache   import with_cache, with_cache_invalidation, with_redirect_cache, add_cache_for_entities
+from common.cache.route_cache   import with_cache, with_cache_invalidation, with_redirect_cache, add_cache_for_entities, invalidate_cache_for_entities
+from common.cache.redis_config  import get_redis_client
 from common.security            import with_rate_limit
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -23,6 +27,7 @@ from profiles.org.info.handler_profile_org_update_location                      
 from profiles.org.info.handler_profile_org_update_profile_id                    import handler as handler_profile_org_update_profile_id, UpdateOrgProfileForm
 
 from sites.site_list.handler_site_list                                          import handler as handler_site_list, SiteListForm
+from curation.update.handler_curation_toggle_org_site_is_public                 import handler as handler_toggle_org_site_is_public, ToggleOrgSiteIsPublicForm
 
 from profiles.org.photos.handler_profile_org_get_photos                         import handler as handler_get_org_photos, OrgPhotosListRequest
 from profiles.org.photos.handler_profile_org_photo_delete                       import handler as handler_delete_org_photo, delete_all_org_photos_handler, OrgPhotoDeleteRequest, OrgPhotosDeleteAllRequest
@@ -479,7 +484,7 @@ async def get_org_detail_sites(
         )
     
     # Build filters dictionary
-    filters = {"org_id": org.id}
+    filters = {"org_id": org.id, "is_public_only": True}
     if org_tags:
         filters["org_tags"] = org_tags
     if org_notes:
@@ -504,7 +509,7 @@ async def get_org_detail_sites(
         filters["facility_name"] = facility_name
     if nct_id:
         filters["nct_id"] = nct_id
-    
+
     # Use common site list handler with org_id filter
     request = SiteListForm(
         user_id=None,
@@ -515,7 +520,7 @@ async def get_org_detail_sites(
             "sort_by": sort_by,
             "sort_dir": sort_dir
         },
-        include_org_association=True  # Include org tags and notes for managed sites
+        include_org_association=True  # Include org tags, notes and is_public for managed sites
     )
     return await handler_site_list(request, db)
 
@@ -617,7 +622,8 @@ async def get_managed_sites(
         pagination={
             "page": page,
             "limit": limit
-        }
+        },
+        include_org_association=True  # Include org tags, notes and is_public
     )
     
     result = await handler_site_list(request, db)
@@ -631,6 +637,72 @@ async def get_managed_sites(
         **locals()  # Automatically captures all function parameters
     )
     
+    return result
+
+
+# -----------------------------------------
+# Toggle Site Association is_public (Org Manage Side)
+# -----------------------------------------
+@with_rate_limit(requests=100, window=60)
+@profile_orgs_router.patch("/sites/association_is_public", summary="Toggle is_public for an org-site association")
+async def toggle_org_site_association_is_public(
+    user_context: OrgAdminContext,
+    db: DBSession,
+    form_data: ToggleOrgSiteIsPublicForm
+):
+    """
+    Toggle the is_public flag on an org-site association.
+
+    **Authentication Required:**
+    - Requires org admin role
+    - org_id is taken from the request body and must match an association the org owns
+
+    **Body:**
+    - **org_id**: Organization ID (must match active org)
+    - **site_id**: Site ID of the association to update
+    - **is_public**: Boolean — whether the association should appear on the public org profile
+    """
+    from common.sqlalchemy_models.user.org import Organization
+    from common.sqlalchemy_models.sites.site import KitsaSite
+
+    result = await handler_toggle_org_site_is_public(form_data, db)
+
+    try:
+        org_profile_id_row = await db.execute(
+            select(Organization.profile_id).where(Organization.id == form_data.org_id)
+        )
+        org_profile_id = org_profile_id_row.scalar_one_or_none()
+
+        # Resolve site profile_id for managing_orgs cache invalidation
+        site_profile_id = form_data.profile_id
+        if site_profile_id is None and form_data.site_id is not None:
+            site_pid_row = await db.execute(
+                select(KitsaSite.profile_id).where(KitsaSite.id == form_data.site_id)
+            )
+            site_profile_id = site_pid_row.scalar_one_or_none()
+
+        redis = await get_redis_client()
+
+        if site_profile_id:
+            await invalidate_cache_for_entities(
+                keys=["profile/site/managing_orgs"],
+                invalidation_params={"profile_id": site_profile_id},
+                redis=redis
+            )
+        if org_profile_id:
+            await invalidate_cache_for_entities(
+                keys=["profile/org/sites"],
+                invalidation_params={"profile_id": org_profile_id},
+                redis=redis
+            )
+            await invalidate_cache_for_entities(
+                keys=["profile/org/managed_sites"],
+                invalidation_params={"active_org_id": form_data.org_id},
+                redis=redis
+            )
+    except Exception as e:
+        logger.error(f"Cache invalidation failed for toggle_org_site_is_public: {e}")
+
     return result
 
 
