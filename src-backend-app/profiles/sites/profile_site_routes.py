@@ -40,6 +40,9 @@ from profiles.common.google_maps.fetch.handler_profile_google_maps_fetch        
 from profiles.common.google_maps.sync.handler_profile_google_maps_sync          import handler as handler_profile_google_maps_sync, SyncGoogleMapsDataForm
 from profiles.common.qr_code.handler_qr_redirect                                import handler as handler_qr_redirect, QRRedirectRequest
 
+from curation.update.handler_curation_toggle_org_site_is_public                 import handler as handler_toggle_org_site_is_public, ToggleOrgSiteIsPublicForm
+from profiles.sites.orgs.handler_profile_site_get_managing_orgs                 import handler as handler_get_site_managing_orgs, SiteManagingOrgsRequest
+
 
 # Create router for site management
 profile_sites_router = APIRouter()
@@ -996,3 +999,102 @@ async def delete_site_trial(
     """
     form = DeleteSiteTrialForm(trial_id=trial_id)
     return await handler_trial_deletion(form, db)
+
+
+# -----------------------------------------
+# Managing Organizations
+# -----------------------------------------
+@with_rate_limit(requests=50, window=60)
+@profile_sites_router.get("/{profile_id}/managing_orgs", summary="Get organizations managing a site")
+@with_cache(key="profile/site/managing_orgs", invalidation_keys=["profile_id"],ttl=3600)  # Cache for 1 hour
+async def get_site_managing_orgs(
+    user_context: OptionalUserContext,
+    profile_id: str,
+    db: DBSession,
+    page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of items per page")
+):
+    """
+    Get a paginated list of organizations that manage this site.
+
+    **Public Access:**
+    - Only returns associations where is_public=True
+
+    **Parameters:**
+    - **profile_id**: Profile ID of the site
+    - **page**: Page number (0-based indexing)
+    - **limit**: Number of items per page (max 100)
+
+    **Returns:**
+    Paginated list of managing organizations with association metadata (tags, notes, is_public)
+    """
+    request = SiteManagingOrgsRequest(
+        profile_id=profile_id,
+        page=page,
+        limit=limit,
+        public_only=True
+    )
+    return await handler_get_site_managing_orgs(request, db)
+
+
+# -----------------------------------------
+# Toggle Org Association is_public (Site Manage Side)
+# -----------------------------------------
+@with_rate_limit(requests=100, window=60)
+@profile_sites_router.patch("/{profile_id}/org_association_is_public", summary="Toggle is_public for an org-site association")
+async def toggle_site_org_association_is_public(
+    user_context: OrgAdminContext,
+    profile_id: str,
+    db: DBSession,
+    org_id: int = Query(..., description="ID of the organization whose association to update"),
+    is_public: bool = Query(..., description="Whether the association should be publicly visible")
+):
+    """
+    Toggle the is_public flag on an org-site association from the site's perspective.
+
+    **Authentication Required:**
+    - Requires org admin role
+
+    **Parameters:**
+    - **profile_id**: Profile ID of the site
+    - **org_id**: Organization ID of the association to update
+    - **is_public**: Boolean — whether the association should appear on the public org profile
+    """
+    import logging
+    from sqlalchemy import select
+    from common.sqlalchemy_models.user.org import Organization
+    from common.cache.route_cache import invalidate_cache_for_entities
+    from common.cache.redis_config import get_redis_client
+    _logger = logging.getLogger(__name__)
+
+    form = ToggleOrgSiteIsPublicForm(org_id=org_id, profile_id=profile_id, is_public=is_public)
+    result = await handler_toggle_org_site_is_public(form, db)
+
+    # Resolve org profile_id while DB session is still open
+    org_pid_row = await db.execute(
+        select(Organization.profile_id).where(Organization.id == org_id)
+    )
+    org_profile_id = org_pid_row.scalar_one_or_none()
+
+    try:
+        redis = await get_redis_client()
+        await invalidate_cache_for_entities(
+            keys=["profile/site/managing_orgs"],
+            invalidation_params={"profile_id": profile_id},
+            redis=redis
+        )
+        if org_profile_id:
+            await invalidate_cache_for_entities(
+                keys=["profile/org/sites"],
+                invalidation_params={"profile_id": org_profile_id},
+                redis=redis
+            )
+            await invalidate_cache_for_entities(
+                keys=["profile/org/managed_sites"],
+                invalidation_params={"active_org_id": org_id},
+                redis=redis
+            )
+    except Exception as e:
+        _logger.error(f"Cache invalidation failed for toggle_site_org_association_is_public: {e}")
+
+    return result
