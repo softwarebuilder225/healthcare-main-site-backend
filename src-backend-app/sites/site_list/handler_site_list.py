@@ -172,7 +172,7 @@ async def handler(form: SiteListForm, db: DBSession):
                 site_data["organization_association"] = {
                     "tags": site.org_tags or [],
                     "notes": site.org_notes if hasattr(site, 'org_notes') else None,
-                    "is_public": site.org_is_public if hasattr(site, 'org_is_public') else None
+                    "is_public": site.org_site_association_public if hasattr(site, 'org_site_association_public') else None
                 }
            
             site_responses.append(site_data)
