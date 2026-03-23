@@ -36,6 +36,9 @@ from curation.update.handler_curation_bulk_add_team_members                 impo
 from curation.update.handler_curation_bulk_remove_team_members              import handler as handler_curation_bulk_remove_team_members, BulkRemoveTeamMembersForm
 from curation.update.handler_site_bulk_add_site_tags                        import handler as handler_site_bulk_add_site_tags, BulkAddSiteTagsForm
 from curation.update.handler_site_bulk_remove_site_tags                     import handler as handler_site_bulk_remove_site_tags, BulkRemoveSiteTagsForm
+from curation.update.handler_curation_update_affiliated_groups               import handler as handler_curation_update_affiliated_groups, AffiliatedGroupsUpdateRequest
+from curation.update.handler_site_bulk_add_affiliated_groups                 import handler as handler_site_bulk_add_affiliated_groups, BulkAddAffiliatedGroupsForm
+from curation.update.handler_site_bulk_remove_affiliated_groups              import handler as handler_site_bulk_remove_affiliated_groups, BulkRemoveAffiliatedGroupsForm
 
 
 #--------------------------
@@ -110,6 +113,7 @@ async def list_master_sites(
     is_ehr_connected: Optional[bool] = Query(None, description="Filter by EHR connection status"),
     is_parent: Optional[bool] = Query(None, description="Filter by parent site status"),
     site_tags: Optional[List[str]] = Query(None, description="Filter by site tags (finds sites containing any of these tags in sites.sites.site_tags)", alias="site_tags[]"),
+    affiliated_groups: Optional[List[str]] = Query(None, description="Filter by affiliated groups (finds sites containing any of these groups in sites.sites.affiliated_groups)", alias="affiliated_groups[]"),
     team_member_user_ids: Optional[List[int]] = Query(None, description="Filter by team member user IDs (finds sites with any of these users as team members)", alias="team_member_user_ids[]"),
     
     # Add download option
@@ -147,6 +151,7 @@ async def list_master_sites(
     - **is_ehr_connected**: Filter by EHR connection status
     - **is_parent**: Filter by parent site status
     - **site_tags**: Filter by site tags (finds sites containing any of these tags in sites.sites.site_tags)
+    - **affiliated_groups**: Filter by affiliated groups (finds sites containing any of these groups in sites.sites.affiliated_groups)
     - **team_member_user_ids**: Filter by team member user IDs (finds sites with any of these users as team members)
     
     **Download Options:**
@@ -192,6 +197,7 @@ async def list_master_sites(
         is_ehr_connected=is_ehr_connected,
         is_parent=is_parent,
         site_tags=site_tags,
+        affiliated_groups=affiliated_groups,
         team_member_user_ids=team_member_user_ids,
         download_results=download_results,
         page=page,
@@ -979,6 +985,81 @@ async def bulk_remove_site_tags(
     ```
     """
     return await handler_site_bulk_remove_site_tags(form_data, db)
+
+
+@curation_router.post("/update/affiliated_groups", summary="Update Affiliated Groups in KitsaSite Table")
+async def update_affiliated_groups(
+    form_data: AffiliatedGroupsUpdateRequest,
+    db: DBSession
+):
+    """
+    Update the affiliated_groups column in the KitsaSite table for a specific site.
+
+    **Parameters:**
+    - **kitsa_id**: The Kitsa ID of the site to update
+    - **affiliated_groups**: List of groups to set for the site (replaces existing groups)
+
+    Example request:
+    ```json
+    {
+        "kitsa_id": "KS-129AA34F",
+        "affiliated_groups": ["Group A", "Group B"]
+    }
+    ```
+    """
+    return await handler_curation_update_affiliated_groups(form_data, db)
+
+
+@curation_router.post("/update/bulk_add_affiliated_groups", summary="Bulk Add Affiliated Groups to KitsaSite Table")
+async def bulk_add_affiliated_groups(
+    form_data: BulkAddAffiliatedGroupsForm,
+    db: DBSession
+):
+    """
+    Add affiliated_groups to multiple sites at once in the KitsaSite table (sites.sites).
+
+    **Table:** sites.sites (KitsaSite)
+    **Column:** affiliated_groups
+
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to add affiliated groups to
+    - **affiliated_groups**: Groups to add to all specified sites (appended, no duplicates)
+
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B"],
+        "affiliated_groups": ["Group A", "Group B"]
+    }
+    ```
+    """
+    return await handler_site_bulk_add_affiliated_groups(form_data, db)
+
+
+@curation_router.post("/update/bulk_remove_affiliated_groups", summary="Bulk Remove Affiliated Groups from KitsaSite Table")
+async def bulk_remove_affiliated_groups(
+    form_data: BulkRemoveAffiliatedGroupsForm,
+    db: DBSession
+):
+    """
+    Remove affiliated_groups from multiple sites at once in the KitsaSite table (sites.sites).
+
+    **Table:** sites.sites (KitsaSite)
+    **Column:** affiliated_groups
+
+    **Parameters:**
+    - **kitsa_ids**: List of Kitsa IDs to remove affiliated groups from
+    - **affiliated_groups**: Groups to remove from all specified sites
+
+    Example request:
+    ```json
+    {
+        "kitsa_ids": ["KS-129AA34F", "KS-991D687B"],
+        "affiliated_groups": ["Group A"]
+    }
+    ```
+    """
+    return await handler_site_bulk_remove_affiliated_groups(form_data, db)
 
 
 #=========================
