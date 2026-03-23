@@ -46,7 +46,8 @@ class SiteListForm(BaseModel):
                     "org_id": 123,
                     "site_id": 456,
                     "kitsa_id": "ks-abc12345",
-                    "is_recruiting_any_trial": True
+                    "is_recruiting_any_trial": True,
+                    "affiliated_groups": ["test", "test2"]
                 },
                 "pagination": {
                     "page": 0,
@@ -223,6 +224,7 @@ if __name__ == "__main__":
             # "site_id": 456,
             # "kitsa_id": "ks-abc12345"
             # "is_recruiting_any_trial": True,
+            "affiliated_groups": ["test", "test2"]
         },
         pagination={
             "page": 0,
