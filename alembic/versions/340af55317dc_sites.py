@@ -265,6 +265,7 @@ def upgrade() -> None:
             sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
             sa.Column('notes', sa.Text(), nullable=True),
+            sa.Column('is_public', sa.Boolean(), nullable=False, server_default='true'),
 
             # Base columns
             sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
