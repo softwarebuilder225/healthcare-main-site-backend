@@ -66,6 +66,7 @@ class MapSiteListForm(BaseModel):
                     "facility_name": "Mayo Clinic",
                     "nct_id": "NCT04567890",
                     "site_tags": ["teaching_hospital", "level_1_trauma"],
+                    "affiliated_groups": ["group a", "group b"],
                     "org_id": 123,
                     "site_id": 456,
                     "kitsa_id": "ks-abc12345",
@@ -471,7 +472,8 @@ if __name__ == "__main__":
             # "facility_name": "01",
             # "site_id": 456,
             # "kitsa_id": "ks-abc12345",
-            # "is_recruiting_any_trial": True,            
+            # "is_recruiting_any_trial": True,   
+            "affiliated_groups": ["group b"]         
         }
     )
         
