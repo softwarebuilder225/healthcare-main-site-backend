@@ -473,7 +473,7 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 }
             
             # Prepare additional queries: organizations, site_tags, affiliated_groups distinct from KitsaSite, and team members
-            orgs_query = select(Organization).order_by(Organization.name)
+            orgs_query = select(Organization).where(Organization.is_profile_visible == True).order_by(Organization.name)
 
             site_tags_query = select(
                 func.lower(func.unnest(KitsaSite.site_tags)).label('value')
