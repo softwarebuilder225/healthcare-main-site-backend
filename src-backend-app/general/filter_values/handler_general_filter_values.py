@@ -472,9 +472,15 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     'cities': [row.value for row in queries[3].fetchall()]
                 }
             
-            # Prepare additional queries: site_tags distinct from KitsaSite, and team members
+            # Prepare additional queries: organizations, site_tags, affiliated_groups distinct from KitsaSite, and team members
+            orgs_query = select(Organization).where(Organization.is_profile_visible == True).order_by(Organization.name)
+
             site_tags_query = select(
                 func.lower(func.unnest(KitsaSite.site_tags)).label('value')
+            ).distinct().order_by('value')
+
+            affiliated_groups_query = select(
+                func.lower(func.unnest(KitsaSite.affiliated_groups)).label('value')
             ).distinct().order_by('value')
 
             team_members_query = select(
@@ -484,14 +490,26 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 SiteCurationTeamMember, SiteCurationTeamMember.user_id == User.id
             ).distinct().order_by('name')
 
-            # Execute location, site_tags and team_members in parallel
-            location_values, site_tags_result, team_members_result = await asyncio.gather(
+            # Execute location, site_tags, affiliated_groups, team_members and orgs in parallel
+            location_values, site_tags_result, affiliated_groups_result, team_members_result, orgs_result = await asyncio.gather(
                 get_unique_location_values(),
                 db.execute(site_tags_query),
-                db.execute(team_members_query)
+                db.execute(affiliated_groups_query),
+                db.execute(team_members_query),
+                db.execute(orgs_query)
             )
 
             site_tags_values = [row.value for row in site_tags_result.fetchall()]
+            affiliated_groups_values = [row.value for row in affiliated_groups_result.fetchall()]
+            orgs_data = [
+                {
+                    "id": org.id,
+                    "org_uq_id": org.org_uq_id,
+                    "name": org.name,
+                    "org_type": org.org_type.value,
+                }
+                for org in orgs_result.scalars().all()
+            ]
             team_members = [
                 {"id": row.id, "name": row.name}
                 for row in team_members_result.fetchall()
@@ -505,7 +523,9 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'countries': [country.title() for country in location_values['countries']],
                 'cities': [city.title() for city in location_values['cities']],
                 'site_tags': site_tags_values,
-                'team_members': team_members
+                'affiliated_groups': affiliated_groups_values,
+                'team_members': team_members,
+                'organizations': orgs_data
             }
 
         elif module == 'site_finder':

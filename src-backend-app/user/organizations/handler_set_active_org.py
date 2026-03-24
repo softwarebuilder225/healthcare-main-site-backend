@@ -226,7 +226,8 @@ async def handler(data: SetActiveOrgForm, db: DBSession):
         )
 
         # Determine role for the response
-        role_value = OrganizationRoleType.ADMIN.value if is_any_kitsa_admin else membership.role.value
+        # Use actual membership role when the admin has one; fall back to ADMIN for visiting orgs
+        role_value = membership.role.value if membership else OrganizationRoleType.ADMIN.value
         
         response = JSONResponse(
                 content=StandardResponse(
