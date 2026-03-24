@@ -14,6 +14,7 @@ def get_prompt(criteria_text: str) -> str:
     3. NEVER summarize or replace any part of the criteria with placeholders like "[list of items]".
     4. Always include the COMPLETE text of each criterion including all bullet points and sub-items.
     5. Ensure that none of the inclusion or exclusion criteria text segments are missed in output.
+    6. When copying criterion text into the output, replace any term that refers to the enrollment/assessment moment — such as "Visit 1", "Screening Visit", "Baseline Visit", "V1", "V2", or standalone "Screening" or "Baseline" when used as a time point (e.g. "at Screening", "at Baseline") — with the phrase "current date". Do NOT replace "Screening" or "Baseline" when they are used as adjectives describing a test or measurement (e.g. "baseline HbA1c", "screening laboratory results").
 
     Please follow these steps to analyze and structure the eligibility criteria:
 

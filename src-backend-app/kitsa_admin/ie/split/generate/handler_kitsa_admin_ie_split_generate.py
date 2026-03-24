@@ -208,8 +208,8 @@ async def handler_send_split_ws_message(
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = IESplitGenerateRequestForm(
-        user_id         = 43,
-        trial_id        = 123,
+        user_id         = 69,
+        trial_id        = 8,
         confirm         = True,
         source_criteria = """
         Inclusion Criteria:
@@ -240,5 +240,5 @@ if __name__ == "__main__":
                     
         """
     )
-    result = test_handler(handler, request, stage="dev")
+    result = test_handler(handler, request, stage="prd", db="m")
     print(result)
