@@ -31,7 +31,7 @@ async def handler(user_id: int, db: DBSession):
             )
 
         # Check admin_active_org first (Kitsa admins store their visited org here)
-        # Single query: LEFT JOIN admin_active_org → Organization → OrganizationContact
+        # Single query: LEFT JOIN admin_active_org → Organization → OrganizationContact → OrganizationMember
         admin_org_query = (
             select(
                 Organization.id,
@@ -53,10 +53,18 @@ async def handler(user_id: int, db: DBSession):
                 OrganizationContact.website_url,
                 OrganizationContact.phone,
                 OrganizationContact.email,
+                OrganizationMember.role,
             )
             .select_from(AdminActiveOrg)
             .outerjoin(Organization, Organization.id == AdminActiveOrg.org_id)
             .outerjoin(OrganizationContact, OrganizationContact.org_id == Organization.id)
+            .outerjoin(
+                OrganizationMember,
+                and_(
+                    OrganizationMember.org_id == Organization.id,
+                    OrganizationMember.user_id == user_id,
+                )
+            )
             .where(AdminActiveOrg.user_id == user_id)
         )
         admin_org_result = await db.execute(admin_org_query)
@@ -110,7 +118,11 @@ async def handler(user_id: int, db: DBSession):
                             "phone": admin_org_row.phone,
                             "email": admin_org_row.email
                         },
-                        "role": OrganizationRoleType.ADMIN.value
+                        "role": (
+                            admin_org_row.role.value
+                            if admin_org_row.role is not None
+                            else OrganizationRoleType.ADMIN.value
+                        )
                     }
                 }
             )
