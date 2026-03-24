@@ -16,11 +16,16 @@ Please follow these guidelines when processing the criteria:
 3. Prioritize conciseness and efficiency - we want to minimize the number of queries while maintaining accuracy.
 4. Use medical terminology consistently and precisely, matching the original criteria.
 5. ALWAYS create separate queries for numerical thresholds when multiple values or ranges are specified (e.g., lab values, vital signs, scores). This is because LLMs struggle with numerical analysis.
-6. For time-based criteria (e.g., "within 30 days"), be explicit about the timeframe in the query.
-7. For criteria with numerical thresholds (e.g., "HbA1c > 8.0%"), preserve the exact values and units.
-8. When a criterion refers to a specific medical scale or measurement (e.g., BILAG Grade, mSLEDAI-2K score), include the relevant threshold in the query.
-9. Add HINTS for queries involving specialized medical knowledge, abbreviations, or complex conditions.
-10. For exclusion criteria, phrase queries so that a "yes" answer means the patient should be excluded.
+6. **STRICT LENGTH LIMITS** — each field must not exceed the following character counts:
+   - `query_text`: 700 characters
+   - `query_heading`: 100 characters
+   - `hint`: 300 characters
+   If a draft `query_text` would exceed 700 characters, you MUST split it into multiple shorter queries (each under 700 characters) and update `query_mapping_relation` accordingly.
+7. For time-based criteria (e.g., "within 30 days"), be explicit about the timeframe in the query.
+8. For criteria with numerical thresholds (e.g., "HbA1c > 8.0%"), preserve the exact values and units.
+9. When a criterion refers to a specific medical scale or measurement (e.g., BILAG Grade, mSLEDAI-2K score), include the relevant threshold in the query.
+10. Add HINTS for queries involving specialized medical knowledge, abbreviations, or complex conditions.
+11. For exclusion criteria, phrase queries so that a "yes" answer means the patient should be excluded.
 
 Example Input Criterion:
 "Presence of at least one of the following biomarkers of serological evidence of active SLE (in a current date sample as measured by central laboratory):
@@ -169,6 +174,7 @@ Before providing the final JSON output, please use <criteria_breakdown> tags ins
 3. If not, identify the components that truly cannot be combined efficiently.
 4. For each necessary component, write a boolean query.
 5. Evaluate if these queries are truly needed separately or can be combined.
+6. Check the character count of each `query_text`. If any draft exceeds 700 characters, split it and note the split in the breakdown.
 
 This will help ensure a thorough interpretation of the data and show your reasoning for creating the boolean queries. It's OK for this section to be quite long.
 
