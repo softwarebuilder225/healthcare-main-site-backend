@@ -9,8 +9,9 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 
 # Import the necessary models
-from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping, SiteMedia, KitsaSiteContact
+from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation, KitsaCtGovSiteMapping, SiteMedia, KitsaSiteContact, OrganizationSiteAssociation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
+from common.sqlalchemy_models.user.org import Organization
 
 from common.sqlalchemy_models.sites.helpers import SiteConditions, SiteSponsors
 
@@ -61,6 +62,16 @@ class SiteContactResponse(BaseModel):
     phone_extension: Optional[str] = None
 
 
+class AssociatedOrgResponse(BaseModel):
+    """Response model for an organization associated with a site"""
+    org_id: int
+    profile_id: str
+    name: str
+    org_type: Optional[str] = None
+    logo_url: Optional[str] = None
+    profile_photo_thumbnail_url: Optional[str] = None
+
+
 class SiteDetailResponse(BaseModel):
     """Response model for the site detail endpoint"""
     # Site Details
@@ -83,6 +94,8 @@ class SiteDetailResponse(BaseModel):
     # Related Information
     locations: List[SiteLocationResponse] = []
     media: List[SiteMediaResponse] = []
+    affiliated_groups: List[str] = []
+    associated_organizations: List[AssociatedOrgResponse] = []
     all_conditions: Optional[List[Dict[str, Any]]] = None
     all_sponsors: Optional[List[Dict[str, Any]]] = None
     
@@ -133,6 +146,7 @@ async def handler(request: SiteDetailRequest, db: DBSession):
             email=contact.email if contact else None,
             primary_contact_info=contact.primary_contact_info if contact else None,
             secondary_contact_info=contact.secondary_contact_info if contact else None,
+            affiliated_groups=site.affiliated_groups or [],
             locations=[],
             media=[],
             all_conditions=[],
@@ -177,6 +191,18 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         sponsors_query = select(SiteSponsors.sponsor_name, SiteSponsors.trial_count).where(SiteSponsors.site_id == site.id)
         sponsors_result = await db.execute(sponsors_query)
         all_sponsors = sponsors_result.all()
+
+        # Get associated organizations (public only)
+        orgs_query = (
+            select(Organization)
+            .join(OrganizationSiteAssociation, OrganizationSiteAssociation.org_id == Organization.id)
+            .where(
+                OrganizationSiteAssociation.site_id == site.id,
+                OrganizationSiteAssociation.is_public == True
+            )
+        )
+        orgs_result = await db.execute(orgs_query)
+        associated_orgs = orgs_result.scalars().all()
         
         # Process locations
         for location in locations:
@@ -204,6 +230,19 @@ async def handler(request: SiteDetailRequest, db: DBSession):
         # Process conditions and sponsors
         response.all_conditions = [{"condition_name": condition_name, "trial_count": trial_count} for condition_name, trial_count in all_conditions]
         response.all_sponsors = [{"sponser_name": sponser_name, "trial_count": trial_count} for sponser_name, trial_count in all_sponsors]
+
+        # Process associated organizations
+        response.associated_organizations = [
+            AssociatedOrgResponse(
+                org_id=org.id,
+                profile_id=org.profile_id,
+                name=org.name,
+                org_type=str(org.org_type) if org.org_type else None,
+                logo_url=org.logo_url,
+                profile_photo_thumbnail_url=org.profile_photo_thumbnail_url
+            )
+            for org in associated_orgs
+        ]
         
         # Get or generate QR code
         if site.qr_code_url:
@@ -240,7 +279,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteDetailRequest(
-        profile_id="175-retina-vitr-edmond-oklahoma-02b79c"
+        profile_id="atatrk-niversty-medicine-schoo-erzurum-4e478ff3"
     )
     
     result = test_handler(handler, request, stage='dev')
