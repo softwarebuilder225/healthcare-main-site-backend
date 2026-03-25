@@ -202,6 +202,8 @@ async def get_site_list_table(
     site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
     affiliated_groups       : Optional[List[str]] = Query(None, description="Filter by affiliated groups (any of these groups)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
+    profile_id              : Optional[str] = Query(None, description="Filter by site profile ID (exact match)"),
+    kitsa_id                : Optional[str] = Query(None, description="Filter by Kitsa ID (exact match)"),
     is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
@@ -261,6 +263,10 @@ async def get_site_list_table(
         filters["affiliated_groups"] = [g.lower() for g in affiliated_groups]
     if org_id:
         filters["org_id"] = org_id
+    if profile_id:
+        filters["profile_id"] = profile_id
+    if kitsa_id:
+        filters["kitsa_id"] = kitsa_id
     if is_recruiting_any_trial:
         filters["is_recruiting_any_trial"] = True
     
