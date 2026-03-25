@@ -285,7 +285,7 @@ async def update_organization_contact(
 
 @with_rate_limit(requests=50, window=60)  # 50 info updates per minute
 @profile_orgs_router.put("/{profile_id}/info", summary="Update organization basic information")
-@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified"], invalidation_keys=["profile_id"])
+@with_cache_invalidation(keys=["profile/org/info", "profile/org/simplified", "profile/org/sites", "profile/org/photos", "profile/org/qa"], invalidation_keys=["profile_id"])
 async def update_organization_info(
     user_context: OrgAdminContext,
     profile_id: str,
@@ -482,7 +482,23 @@ async def get_org_detail_sites(
             message=f"Organization with profile_id {profile_id} not found",
             data=None
         )
-    
+
+    # Enforce visibility: if profile is private, only org members and Kitsa admins may view it
+    if not org.is_profile_visible:
+        from common.utils.util_user_permissions import check_kitsa_admin_superadmin
+        is_org_member = user_context and user_context.get("active_org_id") == org.id
+        if not is_org_member:
+            is_kitsa_admin = (
+                user_context is not None and
+                await check_kitsa_admin_superadmin(user_context.get("user_id"), db)
+            )
+            if not is_kitsa_admin:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"Organization with profile_id {profile_id} not found",
+                    data=None
+                )
+
     # Build filters dictionary
     filters = {"org_id": org.id, "is_public_only": True}
     if org_tags:
@@ -728,7 +744,11 @@ async def list_organization_photos(
     **Returns:**
     List of all organization photos with URLs and metadata
     """
-    list_request = OrgPhotosListRequest(profile_id=profile_id)
+    list_request = OrgPhotosListRequest(
+        profile_id=profile_id,
+        user_id=user_context.get("user_id") if user_context else None,
+        active_org_id=user_context.get("active_org_id") if user_context else None
+    )
     return await handler_get_org_photos(list_request, db)
 
 # Delete Organization Photo
@@ -960,7 +980,11 @@ async def get_org_detail_qa(
     **Returns:**
     Q&A data organized by groups with question names and values
     """
-    request = OrgDataDisplayRequest(profile_id=profile_id)
+    request = OrgDataDisplayRequest(
+        profile_id=profile_id,
+        user_id=user_context.get("user_id") if user_context else None,
+        active_org_id=user_context.get("active_org_id") if user_context else None
+    )
     return await handler_get_org_qa(request, db)
 
 # Get Organization Q&A Question Definitions
