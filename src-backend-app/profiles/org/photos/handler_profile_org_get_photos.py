@@ -10,6 +10,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization, OrganizationMedia
 from common.sqlalchemy_models.sites.enums import MediaType
 from common.utils.config_settings import get_settings
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -21,6 +22,8 @@ settings = get_settings()
 class OrgPhotosListRequest(BaseModel):
     """Organization photos list request model"""
     profile_id: str = Field(..., description="Organization profile_id (URL slug)")
+    user_id: Optional[int] = Field(None, description="User ID of the caller - Added by system")
+    active_org_id: Optional[int] = Field(None, description="Active org ID of the caller - Added by system")
 
 
 class OrgPhotoInfo(BaseModel):
@@ -63,7 +66,22 @@ async def handler(request: OrgPhotosListRequest, db: DBSession):
                 message=f"Organization with profile_id '{profile_id}' not found",
                 data={"profile_id": profile_id, "error": "ORG_NOT_FOUND"}
             )
-        
+
+        # Enforce visibility: if profile is private, only org members and Kitsa admins may view it
+        if not organization.is_profile_visible:
+            is_org_member = request.active_org_id == organization.id
+            if not is_org_member:
+                is_kitsa_admin = (
+                    request.user_id is not None and
+                    await check_kitsa_admin_superadmin(request.user_id, db)
+                )
+                if not is_kitsa_admin:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message=f"Organization with profile_id '{profile_id}' not found",
+                        data={"profile_id": profile_id, "error": "ORG_NOT_FOUND"}
+                    )
+
         org_id = organization.id
         
         # Build photos query
