@@ -13,6 +13,7 @@ from sqlalchemy.orm import joinedload
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.org import Organization
+from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 from common.sqlalchemy_models.user.org_data import (
     OrgDataAnswerRegistry, 
     OrgDataQuestionRegistry,
@@ -26,6 +27,8 @@ class OrgDataDisplayRequest(BaseModel):
     """Request model for retrieving organization data for display"""
     profile_id: Optional[str] = Field(None, description="Profile ID of the organization")
     org_id: Optional[int] = Field(None, description="Organization ID")
+    user_id: Optional[int] = Field(None, description="User ID of the caller - Added by system")
+    active_org_id: Optional[int] = Field(None, description="Active org ID of the caller - Added by system")
     
     model_config = {
         "json_schema_extra": {
@@ -132,7 +135,22 @@ async def handler(request: OrgDataDisplayRequest, db: DBSession):
                 message="Organization not found",
                 data=None
             )
-        
+
+        # Enforce visibility: if profile is private, only org members and Kitsa admins may view it
+        if not org.is_profile_visible:
+            is_org_member = request.active_org_id == org.id
+            if not is_org_member:
+                is_kitsa_admin = (
+                    request.user_id is not None and
+                    await check_kitsa_admin_superadmin(request.user_id, db)
+                )
+                if not is_kitsa_admin:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="Organization not found",
+                        data=None
+                    )
+
         # 2. Get all active questions with their groups and answers for this organization
         query = (
             select(
