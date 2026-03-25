@@ -60,7 +60,7 @@ def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any)
     Basic validation and formatting of answer value.
     Returns properly formatted value for storage in value_override.
     """
-    if answer_value is None or answer_value == "" or answer_value == {}:
+    if answer_value is None:
         return None
     
     # For multiselect_with_other format (JSON with standard/custom)
