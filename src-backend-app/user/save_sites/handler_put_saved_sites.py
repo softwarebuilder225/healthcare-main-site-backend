@@ -10,6 +10,7 @@ from common.models.api_models                   import StandardResponse, Respons
 from common.sqlalchemy_models.user.saved_sites  import UserSavedSite
 from common.sqlalchemy_models.sites.site        import KitsaSite
 from sites.site_list.saved_sites_utils          import invalidate_user_saved_sites_cache, MAX_SAVED_SITES
+from common.cache.route_cache                   import invalidate_cache_for_entities
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -84,6 +85,14 @@ async def handler(save_data: SaveSiteForm, db: DBSession):
         # Invalidate the saved sites cache for this user
         await invalidate_user_saved_sites_cache(user_id)
         logger.info(f"Invalidated saved sites cache for user {user_id} after {'unsaving' if existing_saved_site else 'saving'} site {site_id}")
+
+        # Also invalidate the route-level site list cache for this user so that
+        # is_saved reflects the change immediately (route cache is keyed by user_id)
+        await invalidate_cache_for_entities(
+            keys=["site_list/table"],
+            invalidation_params={"user_id": user_id}
+        )
+        logger.info(f"Invalidated site_list/table route cache for user {user_id}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

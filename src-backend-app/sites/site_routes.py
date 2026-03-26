@@ -185,7 +185,7 @@ async def get_site_list_geojson(
 
 @with_rate_limit(requests=10, window=60)  # 10 requests per minute (20 for authenticated)
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
-@with_cache(key="site_list/table", invalidation_keys=[], ttl=36000)  # 10 hours cache
+@with_cache(key="site_list/table", invalidation_keys=["user_id"], ttl=36000)  # 10 hours cache, keyed per-user so is_saved is always correct
 async def get_site_list_table(
     user_context            : OptionalUserContext,
     db                      : DBSession,
@@ -200,7 +200,7 @@ async def get_site_list_table(
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
-    affiliated_groups       : Optional[List[str]] = Query(None, description="Filter by affiliated groups (any of these groups)"),
+    affiliated_groups       : Optional[str] = Query(None, description="Filter by affiliated groups (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     profile_id              : Optional[str] = Query(None, description="Filter by site profile ID (exact match)"),
     kitsa_id                : Optional[str] = Query(None, description="Filter by Kitsa ID (exact match)"),
@@ -260,7 +260,7 @@ async def get_site_list_table(
     if site_tags:
         filters["site_tags"] = site_tags
     if affiliated_groups:
-        filters["affiliated_groups"] = [g.lower() for g in affiliated_groups]
+        filters["affiliated_groups"] = [g.strip().lower() for g in affiliated_groups.split(',')]
     if org_id:
         filters["org_id"] = org_id
     if profile_id:
