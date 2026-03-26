@@ -4,7 +4,7 @@ from collections                    import defaultdict
 from concurrent.futures             import ThreadPoolExecutor, as_completed
 
 from pydantic                       import BaseModel, Field
-from sqlalchemy                     import and_, select
+from sqlalchemy                     import and_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from common.db.dependencies                 import DBSession  
@@ -128,11 +128,65 @@ async def bulk_upsert_smart_match(session, smart_match_dicts, batch_size=500):
     """
     Bulk upsert records to the SmartMatch table without parallel processing.
 
+    Before upserting:
+    - Validates that all records share the same org_id and trial_id, raising an exception if not.
+    - Sets smart_match_score = NULL for any existing SmartMatch rows with the same org_id/trial_id
+      whose volunteer_id is NOT present in smart_match_dicts (full score refresh).
+
     Args:
         session: Database session.
         smart_match_dicts: List of dictionaries containing records to upsert.
         batch_size: Size of each batch (default: 500).
     """
+    if not smart_match_dicts:
+        logger.info("No records to upsert in Smart Match Table")
+        return
+
+    # ------------------------------------------------------------------
+    # 1. Validate all records share the same org_id and trial_id
+    # ------------------------------------------------------------------
+    org_ids   = {d['org_id']   for d in smart_match_dicts}
+    trial_ids = {d['trial_id'] for d in smart_match_dicts}
+
+    if len(org_ids) != 1:
+        raise ValueError(
+            f"bulk_upsert_smart_match requires all records to have the same org_id, "
+            f"but found multiple: {org_ids}"
+        )
+
+    if len(trial_ids) != 1:
+        raise ValueError(
+            f"bulk_upsert_smart_match requires all records to have the same trial_id, "
+            f"but found multiple: {trial_ids}"
+        )
+
+    org_id   = org_ids.pop()
+    trial_id = trial_ids.pop()
+
+    # ------------------------------------------------------------------
+    # 2. Null out smart_match_score for volunteers NOT in the upsert list
+    # ------------------------------------------------------------------
+    upsert_volunteer_ids = [d['volunteer_id'] for d in smart_match_dicts]
+
+    null_stmt = (
+        update(SmartMatch)
+        .where(
+            SmartMatch.org_id   == org_id,
+            SmartMatch.trial_id == trial_id,
+            SmartMatch.volunteer_id.not_in(upsert_volunteer_ids),
+            SmartMatch.smart_match_score != None,
+        )
+        .values(smart_match_score=None)
+    )
+    null_response = await session.execute(null_stmt)
+    logger.info(
+        f"Nulled {null_response.rowcount} records' smart_match_score for volunteers not in the upsert list "
+        f"(org_id={org_id}, trial_id={trial_id})"
+    )
+
+    # ------------------------------------------------------------------
+    # 3. Upsert the provided records
+    # ------------------------------------------------------------------
     logger.info(f"Upserting {len(smart_match_dicts)} records in Smart Match Table")
 
     stmt = insert(SmartMatch).values(smart_match_dicts)
@@ -205,10 +259,6 @@ async def handler(form: CriteriaUpdateForm, db: DBSession) -> Dict[str, Any]:
                     'criteria_text': global_rec.criteria_text,
                     'criteria_weight': current_weight
                 })
-            with open('test.json', 'w') as f:
-                import json
-                json.dump(records_to_upsert, f, indent=4)
-
 
             # Update values in PreScreeningEligibilitiesWeight     
             if records_to_upsert:
@@ -418,5 +468,5 @@ if __name__ == "__main__":
             ]
         }
     )
-    response = test_handler(handler, request, stage="dev")
+    response = test_handler(handler, request, stage="dev", db="m")
     print(response)
