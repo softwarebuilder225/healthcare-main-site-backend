@@ -260,8 +260,8 @@ async def handler_send_map_ws_message(
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     request = IECQMGenerateRequestForm(
-            user_id=47,
-            trial_id=3,
+            user_id=69,
+            trial_id=8,
             criteria_id_list={
                 "inclusion": [9],
                 "exclusion": [19]
@@ -271,5 +271,5 @@ if __name__ == "__main__":
             max_workers=5
     )
 
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='prd', db='m')
     print(result)
