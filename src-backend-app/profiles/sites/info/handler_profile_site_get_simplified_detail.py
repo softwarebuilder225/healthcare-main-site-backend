@@ -56,6 +56,7 @@ class SiteDetailResponse(BaseModel):
     
     # Related Information
     locations: List[SiteLocationResponse] = []
+    affiliated_groups: List[str] = []
 
 
 async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
@@ -69,6 +70,7 @@ async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
                 KitsaSite.is_active,
                 KitsaSite.is_ehr_connected,
                 KitsaSite.profile_completion,
+                KitsaSite.affiliated_groups,
                 KitsaSiteContact.website_url,
                 KitsaSiteContact.phone,
                 KitsaSiteContact.email,
@@ -111,6 +113,7 @@ async def handler(request: SiteSimplifiedDetailRequest, db: DBSession):
             website_url=first_row.website_url,
             phone=first_row.phone,
             email=first_row.email,
+            affiliated_groups=first_row.affiliated_groups or [],
             locations=[],
         )
         
@@ -150,7 +153,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
     
     request = SiteSimplifiedDetailRequest(
-        profile_id="12-12-inc-tulsa-oklahoma-182682",
+        profile_id="2401-cincinnat-cincinnati-ohio-3331d9",
     )
     
     result = test_handler(handler, request, stage='dev')

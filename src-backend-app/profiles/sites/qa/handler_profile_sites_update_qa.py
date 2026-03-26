@@ -55,12 +55,23 @@ class UpdateSiteQAForm(BaseModel):
     }
 
 
+# Sentinel object to signal that a field's value_override should be cleared
+_CLEAR_VALUE = object()
+
+
 def validate_answer_value(question: SiteDataQuestionRegistry, answer_value: Any) -> Dict[str, Any]:
     """
     Basic validation and formatting of answer value.
     Returns properly formatted value for storage in value_override.
+    Returns _CLEAR_VALUE sentinel when the field should be cleared (None or "").
+    Returns None when the value is invalid and should be skipped.
     """
-    if answer_value is None or answer_value == "" or answer_value == {}:
+    # None or empty string = explicit request to clear the override value
+    if answer_value is None or answer_value == "":
+        return _CLEAR_VALUE
+
+    # Empty dict = no meaningful value provided, skip
+    if answer_value == {}:
         return None
     
     # For multiselect_with_other format (JSON with standard/custom)
@@ -258,6 +269,7 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
 
         # 4. Process and validate each answer
         updated_answers = []
+        cleared_answers = []
         validation_warnings = []
         
         for question_name, answer_value in qa_data.answers.items():
@@ -266,6 +278,25 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
             # Validate and format the answer
             formatted_value = validate_answer_value(question, answer_value)
             
+            if formatted_value is _CLEAR_VALUE:
+                # Clear value_override by resetting it to empty JSONB
+                clear_stmt = insert(SiteDataAnswerRegistry).values(
+                    site_id=site.id,
+                    question_id=question.id,
+                    value_override={},
+                    is_active=True
+                )
+                clear_stmt = clear_stmt.on_conflict_do_update(
+                    index_elements=['site_id', 'question_id'],
+                    set_={'value_override': {}}
+                )
+                await db.execute(clear_stmt)
+                cleared_answers.append({
+                    "question_name": question_name,
+                    "question_id": question.id
+                })
+                continue
+
             if formatted_value is None:
                 validation_warnings.append(f"Skipped invalid value for {question_name}")
                 continue
@@ -301,6 +332,8 @@ async def handler(qa_data: UpdateSiteQAForm, db: DBSession):
                 "profile_id": site.profile_id,
                 "updated_question_count": len(updated_answers),
                 "updated_questions": updated_answers,
+                "cleared_question_count": len(cleared_answers),
+                "cleared_questions": cleared_answers if cleared_answers else None,
                 "validation_warnings": validation_warnings if validation_warnings else None
             }
         )

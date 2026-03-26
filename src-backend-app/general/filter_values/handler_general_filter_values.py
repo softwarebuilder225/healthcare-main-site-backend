@@ -23,6 +23,7 @@ from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatu
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
+from common.models.site_models import RecruitmentStatus, StatusDisplayManager, SiteStatusManager
 
 
 logger = logging.getLogger(__name__)
@@ -471,9 +472,15 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     'cities': [row.value for row in queries[3].fetchall()]
                 }
             
-            # Prepare additional queries: site_tags distinct from KitsaSite, and team members
+            # Prepare additional queries: organizations, site_tags, affiliated_groups distinct from KitsaSite, and team members
+            orgs_query = select(Organization).where(Organization.is_profile_visible == True).order_by(Organization.name)
+
             site_tags_query = select(
                 func.lower(func.unnest(KitsaSite.site_tags)).label('value')
+            ).distinct().order_by('value')
+
+            affiliated_groups_query = select(
+                func.lower(func.unnest(KitsaSite.affiliated_groups)).label('value')
             ).distinct().order_by('value')
 
             team_members_query = select(
@@ -483,14 +490,26 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 SiteCurationTeamMember, SiteCurationTeamMember.user_id == User.id
             ).distinct().order_by('name')
 
-            # Execute location, site_tags and team_members in parallel
-            location_values, site_tags_result, team_members_result = await asyncio.gather(
+            # Execute location, site_tags, affiliated_groups, team_members and orgs in parallel
+            location_values, site_tags_result, affiliated_groups_result, team_members_result, orgs_result = await asyncio.gather(
                 get_unique_location_values(),
                 db.execute(site_tags_query),
-                db.execute(team_members_query)
+                db.execute(affiliated_groups_query),
+                db.execute(team_members_query),
+                db.execute(orgs_query)
             )
 
             site_tags_values = [row.value for row in site_tags_result.fetchall()]
+            affiliated_groups_values = [row.value for row in affiliated_groups_result.fetchall()]
+            orgs_data = [
+                {
+                    "id": org.id,
+                    "org_uq_id": org.org_uq_id,
+                    "name": org.name,
+                    "org_type": org.org_type.value,
+                }
+                for org in orgs_result.scalars().all()
+            ]
             team_members = [
                 {"id": row.id, "name": row.name}
                 for row in team_members_result.fetchall()
@@ -504,7 +523,74 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 'countries': [country.title() for country in location_values['countries']],
                 'cities': [city.title() for city in location_values['cities']],
                 'site_tags': site_tags_values,
-                'team_members': team_members
+                'affiliated_groups': affiliated_groups_values,
+                'team_members': team_members,
+                'organizations': orgs_data
+            }
+
+        elif module == 'site_finder':
+            # NOTE: Queries are intentionally run sequentially rather than via
+            # asyncio.gather because SQLAlchemy async sessions are not safe for
+            # concurrent use on a single connection — gather causes an
+            # IllegalStateChangeError when close() races with _connection_for_bind().
+
+            # Organizations (all_org_list) - only show publicly visible organizations
+            orgs_result = await db.execute(
+                select(Organization)
+                .where(Organization.is_profile_visible == True)
+                .order_by(Organization.name)
+            )
+            organizations = orgs_result.scalars().all()
+            orgs_data = [
+                {
+                    "org_id": org.id,
+                    "name": org.name,
+                    "org_uq_id": org.org_uq_id,
+                    "org_type": org.org_type.value,
+                }
+                for org in organizations
+            ]
+
+            # Site tags
+            site_tags_result = await db.execute(
+                select(func.lower(func.unnest(KitsaSite.site_tags)).label('value'))
+                .distinct()
+                .order_by('value')
+            )
+            site_tags_values = [row.value for row in site_tags_result.fetchall()]
+
+            # Affiliated groups
+            affiliated_groups_result = await db.execute(
+                select(func.lower(func.unnest(KitsaSite.affiliated_groups)).label('value'))
+                .distinct()
+                .order_by('value')
+            )
+            affiliated_groups_values = [row.value for row in affiliated_groups_result.fetchall()]
+
+            # Countries
+            countries_result = await db.execute(
+                select(func.lower(KitsaSiteNameLocation.country).label('value'))
+                .where(and_(KitsaSiteNameLocation.country.isnot(None), KitsaSiteNameLocation.country != ''))
+                .distinct()
+                .order_by('value')
+            )
+            countries = [row.value.title() for row in countries_result.fetchall()]
+
+            # Recruitment statuses — derived from model constants, no DB query needed.
+            # Ordered by priority: Recruiting first, Terminated last.
+            # Use .value to guarantee a plain str rather than a RecruitmentStatus enum member,
+            # which can serialize as "RecruitmentStatus.RECRUITING" on Python <= 3.10.
+            recruitment_statuses = [
+                {"value": status.value, "label": StatusDisplayManager.get_display_text(status.value)}
+                for status in SiteStatusManager.STATUS_PRIORITY
+            ]
+
+            output = {
+                "organizations": orgs_data,
+                "site_tags": site_tags_values,
+                "affiliated_groups": affiliated_groups_values,
+                "countries": countries,
+                "recruitment_statuses": recruitment_statuses,
             }
 
         elif module == 'kitsa_admin_manage_pipelines':
@@ -703,8 +789,7 @@ if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
     request = GeneralFilterValuesForm(
-        module="site_locations",
-        text_filter="well",
+        module="site_finder",
         kitsa_admin=False
     )
 

@@ -35,6 +35,7 @@ async def get_site_list_mvt(
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    affiliated_groups       : Optional[str] = Query(None, description="Filter by affiliated groups (comma-separated)"),
     country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
@@ -42,7 +43,7 @@ async def get_site_list_mvt(
 ):
     """
     Get a vector tile for the requested map coordinates
-    
+
     - **z**: Zoom level
     - **x**: Tile X coordinate
     - **y**: Tile Y coordinate
@@ -54,6 +55,7 @@ async def get_site_list_mvt(
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
     - **site_tags**: Optional site tags filter (comma-separated)
+    - **affiliated_groups**: Optional affiliated groups filter (comma-separated)
     - **country**: Optional countries filter (comma-separated)
     - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
@@ -80,6 +82,8 @@ async def get_site_list_mvt(
         filters["nct_id"] = nct_id
     if site_tags:
         filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if affiliated_groups:
+        filters["affiliated_groups"] = [g.strip().lower() for g in affiliated_groups.split(',')]
     if country:
         filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
@@ -88,10 +92,10 @@ async def get_site_list_mvt(
         filters["is_recruiting_any_trial"] = True
     if limit and limit != 10000:
         filters["limit"] = limit
-    
+
     # Extract user ID from context (may be None for unauthenticated users)
     user_id = user_context["user_id"] if user_context else None
-        
+
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="mvt")
     return await handler_map_site_list(form, db)
 
@@ -114,6 +118,7 @@ async def get_site_list_geojson(
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[str] = Query(None, description="Filter by site tags (comma-separated)"),
+    affiliated_groups       : Optional[str] = Query(None, description="Filter by affiliated groups (comma-separated)"),
     country                 : Optional[str] = Query(None, description="Filter by countries (comma-separated)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
     is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
@@ -121,7 +126,7 @@ async def get_site_list_geojson(
 ):
     """
     Get GeoJSON for the requested map coordinates
-    
+
     - **z**: Zoom level
     - **x**: Tile X coordinate
     - **y**: Tile Y coordinate
@@ -133,6 +138,7 @@ async def get_site_list_geojson(
     - **facility_name**: Optional facility name filter (partial match)
     - **nct_id**: Optional NCT ID filter (partial match)
     - **site_tags**: Optional site tags filter (comma-separated)
+    - **affiliated_groups**: Optional affiliated groups filter (comma-separated)
     - **country**: Optional countries filter (comma-separated)
     - **org_id**: Optional organization ID filter
     - **limit**: Maximum number of results
@@ -159,6 +165,8 @@ async def get_site_list_geojson(
         filters["nct_id"] = nct_id
     if site_tags:
         filters["site_tags"] = [tag.strip() for tag in site_tags.split(',')]
+    if affiliated_groups:
+        filters["affiliated_groups"] = [g.strip().lower() for g in affiliated_groups.split(',')]
     if country:
         filters["country"] = [c.strip() for c in country.split(',')]
     if org_id:
@@ -167,10 +175,10 @@ async def get_site_list_geojson(
         filters["is_recruiting_any_trial"] = True
     if limit and limit != 10000:
         filters["limit"] = limit
-    
+
     # Extract user ID from context (may be None for unauthenticated users)
     user_id = user_context["user_id"] if user_context else None
-        
+
     form = MapSiteListForm(z=z, x=x, y=y, user_id=user_id, filters=filters if filters else None, format="geojson")
     return await handler_map_site_list(form, db)
 
@@ -192,7 +200,10 @@ async def get_site_list_table(
     facility_name           : Optional[str] = Query(None, description="Filter by facility name (partial match)"),
     nct_id                  : Optional[str] = Query(None, description="Filter by NCT ID (partial match)"),
     site_tags               : Optional[List[str]] = Query(None, description="Filter by site tags (any of these tags)"),
+    affiliated_groups       : Optional[List[str]] = Query(None, description="Filter by affiliated groups (any of these groups)"),
     org_id                  : Optional[int] = Query(None, description="Filter by organization ID"),
+    profile_id              : Optional[str] = Query(None, description="Filter by site profile ID (exact match)"),
+    kitsa_id                : Optional[str] = Query(None, description="Filter by Kitsa ID (exact match)"),
     is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
@@ -217,6 +228,7 @@ async def get_site_list_table(
     - **facility_name**: Filter by facility name (partial match)
     - **nct_id**: Filter by NCT ID (partial match)
     - **site_tags**: Filter by site tags (matches if site has any of these tags)
+    - **affiliated_groups**: Filter by affiliated groups (matches if site has any of these groups)
     - **org_id**: Filter by organization ID (shows sites associated with this organization)
     - **is_recruiting_any_trial**: Fast filter — only return sites with recruiting_trials_count > 0
     - **page/limit**: Pagination controls
@@ -247,8 +259,14 @@ async def get_site_list_table(
         filters["nct_id"] = nct_id
     if site_tags:
         filters["site_tags"] = site_tags
+    if affiliated_groups:
+        filters["affiliated_groups"] = [g.lower() for g in affiliated_groups]
     if org_id:
         filters["org_id"] = org_id
+    if profile_id:
+        filters["profile_id"] = profile_id
+    if kitsa_id:
+        filters["kitsa_id"] = kitsa_id
     if is_recruiting_any_trial:
         filters["is_recruiting_any_trial"] = True
     

@@ -811,11 +811,14 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                     # Re-raise the exception to stop processing
                     raise upload_error
                 
+                # First successfully uploaded photo is primary, regardless of loop index
+                is_primary = len(uploaded_photos) == 0
+
                 # Create media record (dynamically choose the right table)
                 media_record = media_table(
                     **{id_key: site_id},  # Dynamically set site_id or org_id
                     media_type=media_data.get('media_type', MediaType.PHOTO),
-                    media_order=idx+1,
+                    media_order=len(uploaded_photos) + 1,
                     title=media_data.get('title', ''),
                     description=media_data.get('description', ''),
                     url=uploaded_urls["original"],
@@ -826,7 +829,7 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                     latitude=media_data.get('latitude'),
                     longitude=media_data.get('longitude'),
                     source_timestamp=media_data.get('source_timestamp'),
-                    is_primary=media_data.get('is_primary', False),
+                    is_primary=is_primary,
                     is_active=media_data.get('is_active', True),
                     file_metadata={}
                 )
@@ -835,10 +838,10 @@ async def sync_media_info(session, site_id: int, path_id: str, photo_ids: List[s
                 
                 # Store info for response
                 uploaded_photos.append({
-                    "photo_id": idx + 1,
+                    "photo_id": len(uploaded_photos) + 1,
                     "title": media_data.get('title', ''),
                     "description": media_data.get('description', ''),
-                    "is_primary": media_data.get('is_primary', False),
+                    "is_primary": is_primary,
                     "urls": {
                         "original": settings.s3_key_to_datastore_url(uploaded_urls["original"]),
                         "thumbnail": settings.s3_key_to_datastore_url(uploaded_urls["thumbnail"]),

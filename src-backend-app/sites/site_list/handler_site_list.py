@@ -46,7 +46,8 @@ class SiteListForm(BaseModel):
                     "org_id": 123,
                     "site_id": 456,
                     "kitsa_id": "ks-abc12345",
-                    "is_recruiting_any_trial": True
+                    "is_recruiting_any_trial": True,
+                    "affiliated_groups": ["test", "test2"]
                 },
                 "pagination": {
                     "page": 0,
@@ -171,7 +172,8 @@ async def handler(form: SiteListForm, db: DBSession):
             if form.include_org_association and hasattr(site, 'org_tags'):
                 site_data["organization_association"] = {
                     "tags": site.org_tags or [],
-                    "notes": site.org_notes if hasattr(site, 'org_notes') else None
+                    "notes": site.org_notes if hasattr(site, 'org_notes') else None,
+                    "is_public": site.org_site_association_public if hasattr(site, 'org_site_association_public') else None
                 }
            
             site_responses.append(site_data)
@@ -222,6 +224,7 @@ if __name__ == "__main__":
             # "site_id": 456,
             # "kitsa_id": "ks-abc12345"
             # "is_recruiting_any_trial": True,
+            "affiliated_groups": ["test", "test2"]
         },
         pagination={
             "page": 0,

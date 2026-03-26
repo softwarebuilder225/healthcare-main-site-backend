@@ -49,7 +49,7 @@ def validate_answer_value(question: OrgDataQuestionRegistry, answer_value: Any) 
     Basic validation and formatting of answer value.
     Returns properly formatted value for storage in value_override.
     """
-    if answer_value is None or answer_value == "" or answer_value == {}:
+    if answer_value is None:
         return None
     
     # For multiselect_with_other format (JSON with standard/custom)
@@ -324,11 +324,11 @@ if __name__ == "__main__":
 
     # Test with all question types from the schema
     request = UpdateOrgQAForm(
-        user_id=43,
-        profile_id="example-org",
+        user_id=33,
+        profile_id="tech-mahindra",
         active_org_id=1,
         answers={
-            "site_overview": "A leading clinical research site established in 1995.",
+            "org_overview": "",
         }
     )
     
