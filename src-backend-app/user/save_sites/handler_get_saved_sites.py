@@ -67,14 +67,8 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
         # Process filters (this will extract NLQ entities and normalize filters)
         processed_filters = await filter_processor.process_filters(filters)
         
-        # Count total matching saved sites
-        total_count = await filter_processor.count_filtered_sites(
-            processed_filters=processed_filters,
-            user_id=user_id,
-            for_saved_sites=True
-        )
-        
-        # Query saved sites with all filters applied
+        # Single query: include_total_count=True embeds count() OVER() so we get
+        # both the page of results and the total in one DB round-trip.
         saved_sites = await filter_processor.query_sites(
             processed_filters=processed_filters,
             user_id=user_id,
@@ -82,8 +76,10 @@ async def handler(form: GetSavedSiteForm, db: DBSession):
             limit=limit,
             sort_by="saved_at",  # Default sort by when saved
             sort_dir="desc",
-            for_saved_sites=True
+            for_saved_sites=True,
+            include_total_count=True
         )
+        total_count = saved_sites[0]._total_count if saved_sites else 0
                 
         # Format the response
         sites_data = []

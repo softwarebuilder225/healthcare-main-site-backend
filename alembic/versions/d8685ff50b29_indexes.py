@@ -254,7 +254,15 @@ def upgrade() -> None:
     create_lower_index_if_not_exists('idx_site_locations_zip'       , 'site_locations'  , 'zip'                     , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_country'   , 'site_locations'  , 'country'                 , 'sites')
     create_lower_index_if_not_exists('idx_site_locations_name'      , 'site_locations'  , 'name'                    , 'sites')
-    
+
+    # CRITICAL: Trigram GIN index for facility_name ILIKE '%term%' searches
+    # SiteFilterProcessor uses: KitsaSiteNameLocation.name.ilike("%facility_name%")
+    # Leading wildcard means B-tree lower() index above CANNOT be used — trigram index required.
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_locations_name_trgm
+        ON sites.site_locations USING gin (name gin_trgm_ops)
+    """)
+
     # CRITICAL: Composite index for handler_site_simplified_detail.py join + sort pattern
     # Supports: WHERE site_id = X ORDER BY is_primary DESC NULLSLAST
 
@@ -318,6 +326,16 @@ def upgrade() -> None:
     create_indexes_for_unique_constraints(list_uq_idx, 'site_statistics'                        ,'sites')
     # CRITICAL: Index for handler_site_detail_site_info.py statistics query
     create_index_if_not_exists('idx_site_statistics_site_id', 'site_statistics', ['site_id'], 'sites')
+
+    # CRITICAL: Partial index for is_recruiting_any_trial fast filter
+    # SiteFilterProcessor uses: SiteStatistics.recruiting_trials_count > 0
+    # Partial index covers only recruiting sites — very small subset — enabling index-only scans
+    # instead of a full seq-scan on site_statistics joined to 500K rows.
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS idx_site_statistics_recruiting_partial
+        ON sites.site_statistics (site_id)
+        WHERE recruiting_trials_count > 0
+    """)
 
     # --------------------------------------------
     # Site Data Tables Indexes

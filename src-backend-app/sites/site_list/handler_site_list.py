@@ -1,3 +1,5 @@
+import hashlib
+import json
 import logging
 from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
@@ -8,8 +10,30 @@ from common.models.api_models import StandardResponse, ResponseStatus, Paginatio
 from common.utils.pagination import get_pagination_dict
 from common.utils.config_settings import get_settings
 from common.utils.site_filter_processor import SiteFilterProcessor
+from common.cache.redis_config import get_redis_client
 
 from sites.site_list.saved_sites_utils import get_user_saved_sites_by_ids
+
+# Cache TTL for site list (10 hours) — universal cache, not keyed by user
+CACHE_TTL = 36000
+
+
+def _generate_table_cache_key(filters: Optional[Dict], pagination, include_org_association: bool = False) -> str:
+    """Generate cache key for site list table — universal (no user_id)."""
+    key_data = json.dumps(
+        {
+            "filters": filters,
+            "page": pagination.page,
+            "limit": pagination.limit,
+            "sort_by": pagination.sort_by,
+            "sort_dir": pagination.sort_dir,
+            "inc_org": include_org_association,
+        },
+        sort_keys=True,
+        default=str,
+    )
+    key_hash = hashlib.md5(key_data.encode()).hexdigest()[:16]
+    return f"site_list/table:hash={key_hash}"
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -89,113 +113,143 @@ class SiteResponse(BaseModel):
 async def handler(form: SiteListForm, db: DBSession):
     try:
         settings = get_settings()
-        
-        # Create filter processor instance
-        filter_processor = SiteFilterProcessor(db)
-        
-        # Process filters once (this will extract NLQ entities)
-        processed_filters = await filter_processor.process_filters(form.filters)
-        
-        # Use bounds directly from form if provided
-        bounds = form.bounds
-        
-        if bounds:
-            logger.info(f"Using provided bounds: {bounds}")
-        
-        # Count total matching sites (for pagination) using processed filters and bounds
-        total_sites = await filter_processor.count_filtered_sites(
-            processed_filters=processed_filters,
-            bounds=bounds
-        )
-        
-        # Get pagination parameters
-        page = form.pagination.page
-        limit = form.pagination.limit
-        sort_by = form.pagination.sort_by
-        sort_dir = form.pagination.sort_dir
-        
-        # Query sites WITHOUT user_id (for caching - is_saved will be False for all)
-        # This allows the cache to be shared across users
-        sites = await filter_processor.query_sites(
-            processed_filters=processed_filters,
-            bounds=bounds,
-            user_id=None,  # Always None for caching
-            page=page,
-            limit=limit,
-            sort_by=sort_by,
-            sort_dir=sort_dir,
-            include_org_association=form.include_org_association
-        )
-        
-        # Get saved sites for this user (post-cache operation)
-        saved_site_ids = set()
-        if form.user_id and sites:
-            site_ids = [site.id for site in sites]
-            saved_site_ids = await get_user_saved_sites_by_ids(db, form.user_id, site_ids)
-        
-        # Transform results to response format
-        site_responses = []
-        for site in sites:
-            # Convert SQLAlchemy model directly to a dictionary
-            site_data = {
-                "id"         : site.id,
-                "profile_id" : site.profile_id,
-                "kitsa_id"   : site.kitsa_id,
-                "name"       : site.name,
-                "address"    : site.address,
-                "city"       : site.city,
-                "state"      : site.state,
-                "zip"        : site.zip,
-                "country"    : site.country,
-                "latitude"   : float(site.latitude) if site.latitude else None,
-                "longitude"                 : float(site.longitude) if site.longitude else None,
-                "primary_photo_url"         : (
-                    settings.s3_key_to_datastore_url(site.primary_photo_url) 
-                    if site.primary_photo_url else None
-                ),
-                "profile_photo_thumbnail_url": (
-                    settings.s3_key_to_datastore_url(site.profile_photo_thumbnail_url)
-                    if site.profile_photo_thumbnail_url else None
-                ),
-                "recruiting_trials_count"   : site.recruiting_trials_count,
-                "unique_sponsors_count"     : site.unique_sponsors_count,
-                "unique_conditions_count"   : site.unique_conditions_count,
-                "total_trials_count"        : site.total_trials_count,
-                "is_saved"                  : site.id in saved_site_ids,  # Apply user-specific saved status
-                "is_verified"               : site.is_verified,
-                "is_ehr_connected"          : site.is_ehr_connected,
-                "all_sponsors"              : site.all_sponsors,
-                "all_conditions"            : site.all_conditions,
-            }
-            
-            # Conditionally include org association data if requested and available
-            if form.include_org_association and hasattr(site, 'org_tags'):
-                site_data["organization_association"] = {
-                    "tags": site.org_tags or [],
-                    "notes": site.org_notes if hasattr(site, 'org_notes') else None,
-                    "is_public": site.org_site_association_public if hasattr(site, 'org_site_association_public') else None
+
+        # ── Universal cache lookup (keyed by filters + pagination, NOT user_id) ──
+        cache_key = _generate_table_cache_key(form.filters, form.pagination, form.include_org_association)
+        redis = None
+        cached_data = None
+
+        try:
+            redis = await get_redis_client()
+        except Exception as e:
+            logger.warning(f"Redis unavailable for site list cache: {e}")
+
+        if redis:
+            try:
+                raw = await redis.get(cache_key)
+                if raw:
+                    if isinstance(raw, bytes):
+                        raw = raw.decode('utf-8')
+                    cached_data = json.loads(raw)
+                    logger.info(f"Cache HIT: {cache_key}")
+                else:
+                    logger.info(f"Cache MISS: {cache_key}")
+            except Exception as e:
+                logger.warning(f"Redis read error for site list cache: {e}")
+
+        if cached_data is not None:
+            site_responses = cached_data["sites"]
+            processed_filters = cached_data["filters"]
+            pagination = cached_data["pagination"]
+        else:
+            # ── Cache miss: query DB ──
+            filter_processor = SiteFilterProcessor(db)
+            processed_filters = await filter_processor.process_filters(form.filters)
+
+            bounds = form.bounds
+            if bounds:
+                logger.info(f"Using provided bounds: {bounds}")
+
+            page = form.pagination.page
+            limit = form.pagination.limit
+            sort_by = form.pagination.sort_by
+            sort_dir = form.pagination.sort_dir
+
+            # Single query: include_total_count=True embeds count() OVER() so we get
+            # both the page of results and the total in one DB round-trip.
+            sites = await filter_processor.query_sites(
+                processed_filters=processed_filters,
+                bounds=bounds,
+                user_id=None,
+                page=page,
+                limit=limit,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+                include_org_association=form.include_org_association,
+                include_total_count=True
+            )
+            total_sites = sites[0]._total_count if sites else 0
+
+            # Build site_responses with is_saved=False (user enrichment happens below)
+            site_responses = []
+            for site in sites:
+                site_data = {
+                    "id"         : site.id,
+                    "profile_id" : site.profile_id,
+                    "kitsa_id"   : site.kitsa_id,
+                    "name"       : site.name,
+                    "address"    : site.address,
+                    "city"       : site.city,
+                    "state"      : site.state,
+                    "zip"        : site.zip,
+                    "country"    : site.country,
+                    "latitude"   : float(site.latitude) if site.latitude else None,
+                    "longitude"                  : float(site.longitude) if site.longitude else None,
+                    "primary_photo_url"          : (
+                        settings.s3_key_to_datastore_url(site.primary_photo_url)
+                        if site.primary_photo_url else None
+                    ),
+                    "profile_photo_thumbnail_url": (
+                        settings.s3_key_to_datastore_url(site.profile_photo_thumbnail_url)
+                        if site.profile_photo_thumbnail_url else None
+                    ),
+                    "recruiting_trials_count"  : site.recruiting_trials_count,
+                    "unique_sponsors_count"    : site.unique_sponsors_count,
+                    "unique_conditions_count"  : site.unique_conditions_count,
+                    "total_trials_count"       : site.total_trials_count,
+                    "is_saved"                 : False,  # placeholder; enriched below
+                    "is_verified"              : site.is_verified,
+                    "is_ehr_connected"         : site.is_ehr_connected,
+                    "all_sponsors"             : site.all_sponsors,
+                    "all_conditions"           : site.all_conditions,
                 }
-           
-            site_responses.append(site_data)
-        
-        # Get pagination metadata as a dictionary
-        pagination = get_pagination_dict(
-            total_count=total_sites,
-            page=page,
-            limit=limit
-        )
-        
-        # Return clean JSON response
+
+                if form.include_org_association and hasattr(site, 'org_tags'):
+                    site_data["organization_association"] = {
+                        "tags"     : site.org_tags or [],
+                        "notes"    : site.org_notes if hasattr(site, 'org_notes') else None,
+                        "is_public": site.org_site_association_public if hasattr(site, 'org_site_association_public') else None,
+                    }
+
+                site_responses.append(site_data)
+
+            pagination = get_pagination_dict(
+                total_count=total_sites,
+                page=page,
+                limit=limit
+            )
+
+            # Store universal (user-agnostic) result to cache
+            if redis:
+                try:
+                    payload = json.dumps(
+                        {"sites": site_responses, "filters": processed_filters, "pagination": pagination},
+                        default=str
+                    ).encode('utf-8')
+                    await redis.setex(cache_key, CACHE_TTL, payload)
+                    logger.info(f"Cached site list for {cache_key} (TTL: {CACHE_TTL}s)")
+                except Exception as e:
+                    logger.warning(f"Redis write error for site list cache: {e}")
+
+        # ── Post-cache: apply user-specific is_saved (never cached) ──
+        if form.user_id and site_responses:
+            site_ids = [s["id"] for s in site_responses]
+            saved_site_ids = await get_user_saved_sites_by_ids(db, form.user_id, site_ids)
+            if saved_site_ids:
+                for site in site_responses:
+                    if site["id"] in saved_site_ids:
+                        site["is_saved"] = True
+
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message="Sites retrieved successfully",
             data={
-                "sites": site_responses,
-                "filters": processed_filters,
-                "pagination": pagination
+                "sites"      : site_responses,
+                "filters"    : processed_filters,
+                "pagination" : pagination,
             }
         )
-        
+
     except Exception as e:
         logger.error(f"Error retrieving site list: {str(e)}")
         return StandardResponse(

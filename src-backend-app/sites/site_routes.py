@@ -3,7 +3,6 @@ from fastapi import APIRouter, Path, Query, Depends
 
 from common.db.dependencies     import DBSession
 from common.auth.dependencies   import OptionalUserContext
-from common.cache.route_cache import with_cache, with_cache_invalidation
 from common.security import with_rate_limit, no_rate_limit
 
 
@@ -185,7 +184,6 @@ async def get_site_list_geojson(
 
 @with_rate_limit(requests=10, window=60)  # 10 requests per minute (20 for authenticated)
 @sites_router.get("/site_list_table", summary="Get Paginated Site List")
-@with_cache(key="site_list/table", invalidation_keys=[], ttl=36000)  # 10 hours cache
 async def get_site_list_table(
     user_context            : OptionalUserContext,
     db                      : DBSession,

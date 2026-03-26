@@ -24,7 +24,7 @@ from common.sqlalchemy_models.sites.site import KitsaSite, KitsaSiteNameLocation
 from common.sqlalchemy_models.sites.metrics import SiteStatistics
 from common.utils.site_filter_processor import SiteFilterProcessor
 
-from sites.site_list.saved_sites_utils import get_user_saved_sites_in_bounds
+from sites.site_list.saved_sites_utils import _get_all_user_saved_sites_cached
 
 import concurrent.futures
 
@@ -77,12 +77,12 @@ class MapSiteListForm(BaseModel):
     }
 
 async def _generate_tile(z: int, x: int, y: int, sites):
-    """Generate vector tiles from site data using shared thread pool for CPU-bound processing"""
-    
+    """Generate vector tiles from site data"""
+
     def process_site(site):
         if site.latitude is None or site.longitude is None:
             return None
-            
+
         # Create properties efficiently
         properties = {}
         if site.id:
@@ -99,7 +99,7 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             properties["z"] = site.zip
         if getattr(site, 'primary_photo_url', None):
             properties["m"] = site.primary_photo_url
-        
+
         # Add stats compactly
         stats = [
             getattr(site, 'recruiting_trials_count', 0) or 0,
@@ -107,10 +107,10 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             getattr(site, 'unique_conditions_count', 0) or 0,
             getattr(site, 'total_trials_count', 0) or 0
         ]
-        
+
         if any(stats):
             properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
-        
+
         return {
             "geometry": {
                 "type": "Point",
@@ -118,34 +118,28 @@ async def _generate_tile(z: int, x: int, y: int, sites):
             },
             "properties": properties
         }
-    
-    # Use the shared thread pool
-    features_or_none = list(THREAD_POOL.map(process_site, sites))
-    
-    # Filter out None values
-    features = [f for f in features_or_none if f is not None]
-    
-    # Create the tile - UPDATE: Use the new signature with default_options
-    tile_data = mapbox_vector_tile.encode(
-        {
-            "name": "sites",
-            "features": features
-        },
-        default_options={
-            "quantize_bounds": mercantile.bounds(x, y, z),
-            "extents": 4096
-        }
-    )
-    
-    return tile_data
+
+    # List comprehension: faster than THREAD_POOL.map for pure-Python dict construction
+    # (Python GIL makes threads useless here; list comp avoids thread-pool overhead)
+    features = [f for f in (process_site(s) for s in sites) if f is not None]
+
+    # mapbox_vector_tile.encode is a CPU-bound C extension — offload to thread pool
+    # so the asyncio event loop is not blocked while encoding
+    tile_bounds = mercantile.bounds(x, y, z)
+    def encode():
+        return mapbox_vector_tile.encode(
+            {"name": "sites", "features": features},
+            default_options={"quantize_bounds": tile_bounds, "extents": 4096}
+        )
+    return await asyncio.get_running_loop().run_in_executor(THREAD_POOL, encode)
 
 async def _generate_geojson(z: int, x: int, y: int, sites):
     """Generate GeoJSON from site data using the same property names as MVT"""
-    
+
     def process_site(site):
         if site.latitude is None or site.longitude is None:
             return None
-            
+
         # Create properties with SAME names as MVT for consistency
         properties = {}
         if site.id:
@@ -162,7 +156,7 @@ async def _generate_geojson(z: int, x: int, y: int, sites):
             properties["z"] = site.zip
         if getattr(site, 'primary_photo_url', None):
             properties["m"] = site.primary_photo_url
-        
+
         # Add stats compactly (same as MVT)
         stats = [
             getattr(site, 'recruiting_trials_count', 0) or 0,
@@ -170,10 +164,10 @@ async def _generate_geojson(z: int, x: int, y: int, sites):
             getattr(site, 'unique_conditions_count', 0) or 0,
             getattr(site, 'total_trials_count', 0) or 0
         ]
-        
+
         if any(stats):
             properties["x"] = f"{stats[0]},{stats[1]},{stats[2]},{stats[3]}"
-        
+
         return {
             "type": "Feature",
             "geometry": {
@@ -182,28 +176,20 @@ async def _generate_geojson(z: int, x: int, y: int, sites):
             },
             "properties": properties
         }
-    
-    # Use the shared thread pool
-    features_or_none = list(THREAD_POOL.map(process_site, sites))
-    
-    # Filter out None values
-    features = [f for f in features_or_none if f is not None]
-    
-    # Create GeoJSON FeatureCollection
-    geojson = {
-        "type": "FeatureCollection",
-        "features": features
-    }
-    
+
+    # List comprehension: faster than THREAD_POOL.map for pure-Python dict construction
+    features = [f for f in (process_site(s) for s in sites) if f is not None]
+
+    geojson = {"type": "FeatureCollection", "features": features}
     return json.dumps(geojson)
 
 def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]], format: str = "geojson") -> str:
-    """Generate a unique cache key based on tile coordinates, filters, and format"""
-    # Convert filters to a consistent string representation
-    filters_str = json.dumps(filters, sort_keys=True) if filters else ""
-    # Include format in cache key
+    """Generate a unique cache key based on tile coordinates, filters, and format.
+    Hashed to keep Redis keys compact regardless of filter complexity."""
+    filters_str = json.dumps(filters, sort_keys=True, default=str) if filters else ""
     key_data = f"tile:{format}:{z}:{x}:{y}:{filters_str}"
-    return key_data
+    key_hash = hashlib.md5(key_data.encode()).hexdigest()[:16]
+    return f"site_list/map:{format}:{z}:{x}:{y}:hash={key_hash}"
 
 
 async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> bytes:
@@ -376,12 +362,11 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
     
     # Always apply saved status for this specific user_id
     if user_id and data:
-        # Get tile bounds for the saved sites query
-        tile_bounds = mercantile.bounds(x, y, z)
-        
-        # Get saved sites for this user within the tile bounds
-        saved_sites = await get_user_saved_sites_in_bounds(db, user_id, tile_bounds)
-        
+        # Get all saved site IDs from Redis cache — no DB call needed.
+        # The tile application functions only mark features that exist in the tile,
+        # so passing the full saved set is equivalent to pre-filtering by bounds.
+        saved_sites = await _get_all_user_saved_sites_cached(db, user_id)
+
         if saved_sites:
             # Apply saved status based on format
             if format == "mvt":
