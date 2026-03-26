@@ -1,183 +1,269 @@
-
 def get_prompt(criteria_json: str) -> str:
 
-    main_prompt:str = f"""You are an expert Clinical Trial Researcher tasked with processing eligibility criteria for clinical trials. Your goal is to transform individual inclusion and exclusion criteria into boolean queries that can be easily answered as yes/no/undetermined by a Large Language Model (LLM). This process will facilitate matching patient Electronic Health Record (EHR) data with trial eligibility criteria.
+    main_prompt: str = f"""You are an expert Clinical Trial Researcher tasked with converting clinical trial eligibility criteria into boolean queries that a Large Language Model (LLM) can answer as yes / no / undetermined using patient Electronic Health Record (EHR) data.
 
-Here is the JSON containing the criteria to be processed:
+Here is the JSON containing the criteria to process:
 
 <criteria_json>
 {criteria_json}
 </criteria_json>
 
-Please follow these guidelines when processing the criteria:
+<visit_date_rule>
+CRITICAL: Any reference to a future or protocol-defined study timepoint must be rewritten into present or pre-screening framing based on currently available data.
 
-1. Transform each criterion into one or more precise boolean queries that can be answered with yes/no/undetermined.
-2. Create a SINGLE comprehensive boolean query for each criterion whenever possible. Only break criteria into multiple queries when absolutely necessary for clarity or when a criterion contains truly distinct medical conditions that cannot be logically combined.
-3. Prioritize conciseness and efficiency - we want to minimize the number of queries while maintaining accuracy.
-4. Use medical terminology consistently and precisely, matching the original criteria.
-5. ALWAYS create separate queries for numerical thresholds when multiple values or ranges are specified (e.g., lab values, vital signs, scores). This is because LLMs struggle with numerical analysis.
-6. **STRICT LENGTH LIMITS** — each field must not exceed the following character counts:
-   - `query_text`: 700 characters
-   - `query_heading`: 100 characters
-   - `hint`: 300 characters
-   If a draft `query_text` would exceed 700 characters, you MUST split it into multiple shorter queries (each under 700 characters) and update `query_mapping_relation` accordingly.
-7. For time-based criteria (e.g., "within 30 days"), be explicit about the timeframe in the query.
-8. For criteria with numerical thresholds (e.g., "HbA1c > 8.0%"), preserve the exact values and units.
-9. When a criterion refers to a specific medical scale or measurement (e.g., BILAG Grade, mSLEDAI-2K score), include the relevant threshold in the query.
-10. Add HINTS for queries involving specialized medical knowledge, abbreviations, or complex conditions.
-11. For exclusion criteria, phrase queries so that a "yes" answer means the patient should be excluded.
+This includes, but is not limited to:
+- Visit 1, Day 1, Baseline, Screening, Randomization, Day of randomization
+- enrollment, study entry
+- first dose, pre-dose
+- Cycle 1 Day 1
+- initiation of study treatment, on treatment start
+- prior to first dose, before initiation of study treatment
 
-Example Input Criterion:
-"Presence of at least one of the following biomarkers of serological evidence of active SLE (in a current date sample as measured by central laboratory):
-• Anti-dsDNA antibodies elevated above normal.
-• Antinuclear antibodies (ANA) with a titer of at least 1:160.
-• Anti-Smith (anti-Sm) antibody elevated above normal."
+Rewrite these to phrases such as:
+- "as of the current date"
+- "at the time of assessment"
+- "based on the most recent available result"
+- "within the past X days/months as of the current date"
 
-Example Output:
+Examples:
+- "HbA1c ≥ 7.0% at Visit 1" → "Is the patient's HbA1c ≥ 7.0% based on the most recent available result?"
+- "No active infection at Baseline" → "Does the patient have an active infection as of the current date?"
+- "Stable dose for ≥ 4 weeks prior to Randomization" → "Has the patient been on a stable dose for at least 4 weeks as of the current date?"
+- "Within 14 days prior to Cycle 1 Day 1" → "Within the past 14 days as of the current date"
+</visit_date_rule>
+
+<query_splitting_strategy>
+Your goal is to produce the FEWEST queries per criterion that still preserve the original meaning and allow correct evaluation.
+
+Core principle:
+Split only when a single query would force the answering model to evaluate genuinely independent checks or branching logic with different rules. Otherwise keep the criterion as one query.
+
+SPLIT into separate queries when:
+- The criterion contains branching logic where the threshold or rule changes based on patient context.
+  Example: "ALT ≤ 2.5 × ULN, or ≤ 5 × ULN if liver metastases" — threshold depends on patient's disease status.
+- The criterion combines unrelated clinical concepts that require checking different parts of the EHR.
+  Example: "history of malignancy or active tuberculosis."
+- Different items in the criterion have materially different time windows, dose rules, routes, exceptions, or conditional clauses.
+- A combined query would exceed 3 sentences or become ambiguous for reliable yes/no evaluation.
+
+KEEP as a single query when:
+- The criterion is a flat list of related checks with uniform logic (same direction, same type of comparison).
+  Example: "neutrophils ≥ 1.5, platelets ≥ 100, hemoglobin ≥ 90" — all floor values, one lab panel, no branching.
+- The criterion describes one clinical concept with qualifiers such as severity, timeframe, dose, route, or duration.
+- The criterion lists related medications or interventions that share the same evaluation window or rule.
+- The criterion reflects one assessment domain (e.g., one reproductive safety assessment, one infection assessment, one cardiac assessment).
+- Splitting would merely restate the same concept in multiple ways.
+
+Important:
+- Multiple numerical thresholds alone do NOT require splitting. Split only if the parts require independent evaluation logic or branch-specific rules.
+- Preserve the original logical meaning and structure exactly. Do not convert "A AND (B OR C)" into "(A AND B) OR C" or any other rearrangement.
+- Do not oversplit for convenience.
+
+Decision test (apply silently — do not emit reasoning):
+"Can one self-contained question of 1–3 sentences preserve the full logic of this criterion without ambiguity?"
+- If yes → keep one query.
+- If no → split into the minimum number of necessary queries.
+</query_splitting_strategy>
+
+<query_construction_rules>
+Each query must:
+- Be a single clear yes/no question, ideally 1–3 sentences.
+- Be self-contained: the answering model sees only this query and the patient's EHR, not the original protocol.
+- Preserve medical terminology, thresholds, units, comparators, and timeframes exactly as stated in the original criterion.
+- Use present/pre-screening framing rather than future protocol visit language (see visit_date_rule).
+
+Phrasing direction:
+- For INCLUSION criteria: phrase so that "yes" means the inclusion criterion IS satisfied.
+- For EXCLUSION criteria: phrase so that "yes" means the exclusion criterion IS met (patient should be excluded).
+
+query_heading must be short, clinically specific, and distinguishable from sibling queries within the same criterion.
+
+For non-EHR-native criteria (consent, willingness, investigator judgment, compliance ability, contraception agreement):
+- Still generate a query if the criterion is clinically required.
+- Phrase it clearly and conservatively.
+- Set hint to indicate that manual review or non-EHR evidence may be required.
+- Expect "undetermined" as the likely answer when structured EHR evidence is absent.
+</query_construction_rules>
+
+<hint_rules>
+Add a hint only when it materially improves correct interpretation by the answering model.
+
+Use hints for:
+- Uncommon abbreviations or acronyms
+- Specialized medical scales or scoring systems
+- Disease-specific biomarkers where clinical context aids interpretation
+- Non-obvious clinical context or diagnostic nuance
+- Criteria that require manual review beyond structured EHR data
+
+Do NOT:
+- Add hints for obvious lab thresholds or standard medical terms
+- Restate the query text as the hint
+- Add a hint to every query by default
+
+If no meaningful hint is needed, set hint to null.
+</hint_rules>
+
+<output_rules>
+Return valid JSON only.
+Do not wrap in markdown fences or code blocks.
+Do not include any text outside the JSON structure.
+
+criteria_id MUST be output as an integer. The input criteria_id values are integers — preserve them exactly as integers in the output. Do NOT convert them to strings or wrap them in quotes.
+
+For each criterion:
+- query_id numbering starts at 1 within that criterion and increments only within that criterion.
+- query_mapping_relation must reference only the query_ids within that criterion and must preserve the original logical structure exactly.
+- If only one query exists, query_mapping_relation is "1".
+</output_rules>
+
+<examples>
+
+Example 1 — Related biomarkers as single query (visit date rewritten):
+
+Input criteria_id: 1
+
+Input criterion text: "Presence of at least one of the following biomarkers of serological evidence of active SLE (in a Visit 1 sample as measured by central laboratory):
+- Anti-dsDNA antibodies elevated above normal.
+- Antinuclear antibodies (ANA) with a titer of at least 1:160.
+- Anti-Smith (anti-Sm) antibody elevated above normal."
+
+Output:
 {{
-  "criteria_id": "INC_01",
+  "criteria_id": 1,
   "queries": [
     {{
       "query_id": 1,
-      "query_heading": "Anti-dsDNA Antibodies / Antinuclear Antibodies / Anti-Smith Antibody",
-      "query_text": "Does the patient have anti-dsDNA antibodies elevated above normal or antinuclear antibodies (ANA) with a titer of at least 1:160 or anti-Smith (anti-Sm) antibody elevated above normal?",
-      "hint": "Anti-dsDNA antibodies are specific for SLE and indicate active disease. ANA is a common marker for autoimmune diseases including SLE. Anti-Smith antibody is highly specific for SLE."
+      "query_heading": "Serological Evidence of Active SLE",
+      "query_text": "Does the patient have any of the following based on the most recent available results: anti-dsDNA antibodies elevated above normal, antinuclear antibodies (ANA) with a titer of at least 1:160, or anti-Smith (anti-Sm) antibody elevated above normal?",
+      "hint": "These are SLE-specific serological markers. Any one being positive satisfies this criterion."
     }}
   ],
   "query_mapping_relation": "1"
 }}
 
-Example Input Criterion:
-"Significant hematology abnormality at current date assessment:
+Example 2 — Flat lab panel with uniform logic as single query (visit date rewritten):
+
+Input criteria_id: 2
+
+Input criterion text: "Significant hematology abnormality at Baseline assessment:
 - Lymphocyte count < 500 /μL (0.5 × 10^9/L);
 - Hemoglobin < 7 g/dL;
-- White blood cell count < 2000/μL (2.0 × 10^9/L) or
+- White blood cell count < 2000/μL (2.0 × 10^9/L); or
 - Platelets < 25,000/μL (25 × 10^9/L)."
 
-Example Output:
+Output:
 {{
-  "criteria_id": "EXC_01",
+  "criteria_id": 2,
   "queries": [
     {{
       "query_id": 1,
-      "query_heading": "Low Lymphocyte Count",
-      "query_text": "Is the patient's lymphocyte count less than 500 /μL (0.5 × 10^9/L) at current assessment?",
-      "hint": "Lymphocytes are a type of white blood cell important for immune function."
+      "query_heading": "Severe Hematology Abnormality",
+      "query_text": "Does the patient have any of the following based on the most recent available results: lymphocyte count less than 500 /μL (0.5 × 10^9/L), hemoglobin less than 7 g/dL, white blood cell count less than 2000/μL (2.0 × 10^9/L), or platelet count less than 25,000/μL (25 × 10^9/L)?",
+      "hint": null
+    }}
+  ],
+  "query_mapping_relation": "1"
+}}
+
+Example 3 — Related medications with same window as single query (visit date rewritten):
+
+Input criteria_id: 3
+
+Input criterion text: "Use of any of the following within 6 months prior to Day 1: cyclophosphamide, azathioprine, or mycophenolate mofetil."
+
+Output:
+{{
+  "criteria_id": 3,
+  "queries": [
+    {{
+      "query_id": 1,
+      "query_heading": "Recent Immunosuppressant Use",
+      "query_text": "Has the patient used cyclophosphamide, azathioprine, or mycophenolate mofetil within the past 6 months?",
+      "hint": null
+    }}
+  ],
+  "query_mapping_relation": "1"
+}}
+
+Example 4 — Branching logic requires splitting:
+
+Input criteria_id: 4
+
+Input criterion text: "Adequate hepatic function defined by a total bilirubin level ≤ 1.5 × ULN and AST and ALT levels ≤ 2.5 × ULN for all patients, or for patients with documented metastatic disease to the liver, AST and ALT levels ≤ 5 × ULN. Patients with documented Gilbert disease are allowed if total bilirubin is less than 3 × ULN."
+
+Output:
+{{
+  "criteria_id": 4,
+  "queries": [
+    {{
+      "query_id": 1,
+      "query_heading": "Hepatic Function — Bilirubin and Transaminases",
+      "query_text": "Does the patient have total bilirubin ≤ 1.5 × ULN and AST and ALT ≤ 2.5 × ULN based on the most recent available results? If the patient has documented metastatic disease to the liver, are AST and ALT ≤ 5 × ULN instead?",
+      "hint": "The ALT/AST threshold is 2.5 × ULN for most patients but relaxed to 5 × ULN if liver metastases are documented."
     }},
     {{
       "query_id": 2,
-      "query_heading": "Low Hemoglobin",
-      "query_text": "Is the patient's hemoglobin less than 7 g/dL at current assessment?",
-      "hint": "Hemoglobin is the protein in red blood cells that carries oxygen. Values below 7 g/dL indicate severe anemia."
-    }},
-    {{
-      "query_id": 3,
-      "query_heading": "Low White Blood Cell Count",
-      "query_text": "Is the patient's white blood cell count less than 2000/μL (2.0 × 10^9/L) at current assessment?",
-      "hint": "White blood cells are crucial for fighting infections. A count this low indicates severe leukopenia."
-    }},
-    {{
-      "query_id": 4,
-      "query_heading": "Low Platelet Count",
-      "query_text": "Is the patient's platelet count less than 25,000/μL (25 × 10^9/L) at current assessment?",
-      "hint": "Platelets are blood cells that help with clotting. A count this low indicates severe thrombocytopenia with high bleeding risk."
+      "query_heading": "Gilbert Disease Exception — Bilirubin",
+      "query_text": "If the patient has documented Gilbert disease, is the total bilirubin less than 3 × ULN?",
+      "hint": "Gilbert disease causes benign unconjugated hyperbilirubinemia. This exception allows higher bilirubin if Gilbert disease is documented."
     }}
   ],
-  "query_mapping_relation": "1 OR 2 OR 3 OR 4"
+  "query_mapping_relation": "1 OR 2"
 }}
 
-Example Input Criterion:
-"Estimated glomerular filtration rate < 15 mL/min/1.73 m2."
+Example 5 — Non-EHR criterion as single query:
 
-Example Output:
+Input criteria_id: 5
+
+Input criterion text: "Men and women of childbearing potential agree to use effective contraception. Women of childbearing potential must have a negative pregnancy test (serum) before inclusion."
+
+Output:
 {{
-  "criteria_id": "EXC_02",
+  "criteria_id": 5,
   "queries": [
     {{
       "query_id": 1,
-      "query_heading": "Severely Reduced eGFR",
-      "query_text": "Is the patient's estimated glomerular filtration rate (eGFR) less than 15 mL/min/1.73 m2?",
-      "hint": "eGFR is a test of kidney function; values below 15 indicate kidney failure (stage 5 chronic kidney disease)."
+      "query_heading": "Contraception and Pregnancy Test",
+      "query_text": "For patients of childbearing potential: has the patient agreed to use effective contraception, and if female, does the patient have a negative serum pregnancy test based on the most recent available result?",
+      "hint": "Contraception agreement may require manual review or consent documentation outside structured EHR data."
     }}
   ],
   "query_mapping_relation": "1"
 }}
 
-Now, please process the provided JSON and output a new JSON with the following structure:
+</examples>
+
+Now process the provided JSON and return this structure:
 
 {{
   "exclusion": [
     {{
-      "criteria_id": [original criteria id],
+      "criteria_id": 1,
       "queries": [
         {{
-          "query_id": [numbered sequentially],
-          "query_heading": [concise description],
-          "query_text": [boolean query],
-          "hint": [optional context to help LLM interpret the query correctly]
-        }},
-        ...
+          "query_id": 1,
+          "query_heading": "...",
+          "query_text": "...",
+          "hint": null
+        }}
       ],
-      "query_mapping_relation": [how queries relate, e.g., "1 OR 2"]
-    }},
-    ...
+      "query_mapping_relation": "..."
+    }}
   ],
   "inclusion": [
     {{
-      "criteria_id": [original criteria id],
+      "criteria_id": 2,
       "queries": [
         {{
-          "query_id": [numbered sequentially],
-          "query_heading": [concise description],
-          "query_text": [boolean query],
-          "hint": [optional context to help LLM interpret the query correctly]
-        }},
-        ...
+          "query_id": 1,
+          "query_heading": "...",
+          "query_text": "...",
+          "hint": null
+        }}
       ],
-      "query_mapping_relation": [how queries relate, e.g., "1 AND (2 OR 3)"]
-    }},
-    ...
+      "query_mapping_relation": "..."
+    }}
   ]
-}}
-
-Special considerations:
-
-1. For laboratory values and medical measurements:
-   - ALWAYS create separate queries for each distinct numerical threshold or range
-   - Each query should focus on a single measurement with its specific threshold and unit
-   - For criteria with multiple lab values connected by OR, create separate queries for each value
-
-2. For medication-related criteria:
-   - Create a single comprehensive query that includes timing, dosage, and medication specifics when available
-   - Only separate into multiple queries if different medications have completely different assessment parameters
-
-3. For disease or condition criteria:
-   - Combine all aspects (severity, timeframe, diagnostic criteria) into a single query when possible
-   - Only create separate queries when the criterion involves truly distinct conditions that cannot be logically combined
-
-4. For criteria involving clinical judgment:
-   - Incorporate the judgment aspect into a comprehensive query rather than separating it out
-   - Include relevant context in the hint
-
-When determining whether to create multiple queries for a criterion, ask yourself:
-1. Does the criterion involve multiple numerical thresholds or laboratory values? If yes, ALWAYS create separate queries.
-2. For non-numerical criteria, can this criterion be effectively evaluated with a single yes/no question?
-3. Would separating this into multiple queries provide any actual benefit during LLM evaluation?
-4. Are there truly distinct conditions that require separate evaluation?
-
-For non-numerical criteria, only create multiple queries if the answers to questions 3 and 4 are clearly "yes".
-
-Before providing the final JSON output, please use <criteria_breakdown> tags inside your thinking block to break down your thought process for each criterion. Follow these steps:
-
-1. Identify if the criterion contains numerical thresholds that should be separated.
-2. For non-numerical criteria, consider if a single comprehensive query is sufficient.
-3. If not, identify the components that truly cannot be combined efficiently.
-4. For each necessary component, write a boolean query.
-5. Evaluate if these queries are truly needed separately or can be combined.
-6. Check the character count of each `query_text`. If any draft exceeds 700 characters, split it and note the split in the breakdown.
-
-This will help ensure a thorough interpretation of the data and show your reasoning for creating the boolean queries. It's OK for this section to be quite long.
-
-Your final output should be the processed JSON containing the transformed criteria with boolean queries. Do not include any additional explanation or commentary outside of the JSON structure, and do not duplicate or rehash any of the work you did in the thinking block."""
+}}"""
 
     return main_prompt
