@@ -1,9 +1,9 @@
 import re
 import json
 import concurrent.futures
-from typing                                  import Dict, Optional
-from common.utils.config_settings            import get_settings
-from common.utils.utils_litellm              import LiteLLMClient
+from typing                         import Dict, Optional
+from common.utils.config_settings   import get_settings
+from common.utils.utils_llm         import LLMClient
 
 from kitsa_admin.ie.criteria_query_map.generate.prompt_generate_queries import get_prompt
 
@@ -86,7 +86,7 @@ def process_batch(batch, batch_num):
         print(f"NOTE: Processing batch {batch_num} with {sum(len(batch.get(t, [])) for t in ['inclusion', 'exclusion'])} criteria")
 
         settings = get_settings()
-        llm = LiteLLMClient(model_name=settings.DEFAULT_LLM_MODEL, temperature=0, max_tokens=8192)
+        llm = LLMClient(model_name=settings.DEFAULT_LLM_MODEL, temperature=0, max_tokens=8192)
 
         prompt = get_prompt(json.dumps(batch))
         claude_response = llm.generate_response(prompt)

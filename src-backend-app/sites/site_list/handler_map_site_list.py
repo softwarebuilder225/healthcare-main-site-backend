@@ -447,7 +447,7 @@ if __name__ == "__main__":
         y=5,
         format="mvt",
         filters={
-            # "nlq": "Show sites recruiting for breast cancer trials from pfizer",
+            "nlq": "Show sites recruiting for breast cancer trials from pfizer",
             # "conditions": "breast cancer",
             # "recruit_status": "RECRUITING",
             # "conditions": ["cancer"],
@@ -462,5 +462,5 @@ if __name__ == "__main__":
         }
     )
         
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='m')
     print(result)

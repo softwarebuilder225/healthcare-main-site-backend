@@ -2,7 +2,7 @@ import re
 import json
 from typing import Dict, Optional
 
-from common.utils.utils_litellm     import LiteLLMClient
+from common.utils.utils_llm         import LLMClient
 from common.utils.config_settings   import get_settings
 
 from kitsa_admin.ie.split.generate.prompt_split_source_criteria            import get_prompt
@@ -30,7 +30,7 @@ def split_source_criteria(criteria_text: str) -> Optional[Dict]:
 
         prompt              = get_prompt(criteria_text)
         settings            = get_settings()
-        llm                 = LiteLLMClient(model_name=settings.DEFAULT_LLM_MODEL, temperature=0, max_tokens=8000)
+        llm                 = LLMClient(model_name=settings.DEFAULT_LLM_MODEL, temperature=0, max_tokens=8000)
         claude_response     = llm.generate_response(prompt)
         json_string, error  = extract_json_string(claude_response)
 

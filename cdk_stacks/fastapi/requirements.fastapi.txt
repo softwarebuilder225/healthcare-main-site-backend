@@ -21,7 +21,6 @@ psycopg2-binary
 greenlet
 mercantile
 mapbox_vector_tile
-litellm
 sentry-sdk[fastapi]
 redis
 geopy

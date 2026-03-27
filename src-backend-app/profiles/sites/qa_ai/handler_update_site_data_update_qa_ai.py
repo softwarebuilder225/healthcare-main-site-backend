@@ -236,7 +236,7 @@ def build_extraction_prompt(trials_data: List[Dict[str, Any]], question_config: 
     Build a comprehensive prompt for the LLM to extract site capabilities from trial data.
     Uses structured guidance from prompts module for better extraction quality.
     """
-    from manage_sites.update_qa_ai.prompts import (
+    from profiles.sites.qa_ai.prompts import (
         get_all_field_guidance,
         EXAMPLE_EXTRACTION,
         VALIDATION_PROMPT
@@ -353,41 +353,24 @@ async def extract_qa_with_llm(trials_data: List[Dict[str, Any]], question_config
     """
     try:
         # Import here to avoid circular dependencies
-        from common.llm.config import initialize_llm_config
-        from manage_sites.update_qa_ai.validation import post_process_extraction
-        import litellm
-        
-        # Initialize LLM configuration
-        initialize_llm_config()
+        from common.utils.utils_llm import LLMClient
+        from profiles.sites.qa_ai.validation import post_process_extraction
         
         # Build the extraction prompt
-        system_prompt = build_extraction_prompt(trials_data, question_config)
+        user_prompt = build_extraction_prompt(trials_data, question_config)
         
-        # Use litellm for the extraction
-        model_name = os.environ.get("WEBSITE_MAP_NLQ_LLM_MODEL", "groq/llama3-70b-8192")
+        # Use LLMClient for the extraction
+        # model_name = os.environ.get("WEBSITE_MAP_NLQ_LLM_MODEL", "bedrock/us.anthropic.claude-sonnet-4-6")
+        model_name = "bedrock/us.anthropic.claude-sonnet-4-6"
         
         logger.info(f"Extracting QA data using model: {model_name}")
         
-        response = await litellm.acompletion(
-            model=model_name,
-            messages=[
-                {"role": "system", "content": "You are a clinical research analyst expert at extracting site capabilities from trial data."},
-                {"role": "user", "content": system_prompt}
-            ],
-            temperature=0.1,  # Low temperature for more consistent extraction
-            max_tokens=4000
+        client = LLMClient(model_name=model_name, temperature=0.1, max_tokens=4000)
+        content = await client.async_generate_response(
+            prompt=user_prompt,
+            system_prompt="You are a clinical research analyst expert at extracting site capabilities from trial data.",
         )
-        
-        # Extract and parse the response
-        content = response.choices[0].message.content
-        
-        # Try to extract JSON from the response
-        # Sometimes LLMs wrap JSON in markdown code blocks
-        if "```json" in content:
-            content = content.split("```json")[1].split("```")[0].strip()
-        elif "```" in content:
-            content = content.split("```")[1].split("```")[0].strip()
-        
+
         extracted_data = json.loads(content)
         logger.info(f"Successfully extracted QA data with confidence: {extracted_data.get('confidence_score', 'N/A')}")
         
@@ -585,7 +568,7 @@ if __name__ == "__main__":
     
     # Test the AI extraction
     request = ExtractSiteQAFromTrialsForm(
-        user_id=1,
+        user_id=69,
         site_id=1700,
         max_trials=20,
         target_fields=[
@@ -597,5 +580,5 @@ if __name__ == "__main__":
         ]
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='m')
     print(result)
