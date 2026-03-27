@@ -4,7 +4,6 @@ uvicorn
 alembic
 sqlalchemy
 asyncpg
-sshtunnel
 boto3
 pydantic
 pydantic[email]
@@ -34,3 +33,5 @@ ffmpeg-python
 qrcode[pil]
 websockets
 better-profanity
+openai
+requests
