@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select, and_, text, Date
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
+from common.utils.config_settings import get_settings
 from common.utils.pagination import get_pagination_dict
 from common.sqlalchemy_models.apps.trial_finder import TrialFinderDashboard
 from common.sqlalchemy_models.ctgov_clone import Sponsors, Conditions, Facilities
@@ -191,8 +192,8 @@ async def extract_entities_from_query(query: str, db: DBSession) -> Dict[str, An
     try:
         logger.info(f"Extracting entities from query using central NLQ: {query}")
         
-        # Get the model name from environment or use default
-        model_name = os.environ.get("WEBSITE_MAP_NLQ_LLM_MODEL", "anthropic/claude-3-haiku-20240307")
+        # Get the model name from config settings (single source of truth)
+        model_name = get_settings().DEFAULT_LLM_MODEL
         
         # Get cache duration from environment or use default (7 days for trials)
         cache_days = int(os.environ.get("NLQ_CACHE_DAYS", "7"))
