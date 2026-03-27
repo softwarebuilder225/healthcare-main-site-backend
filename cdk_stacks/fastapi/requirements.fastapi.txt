@@ -3,7 +3,6 @@ fastapi
 uvicorn
 sqlalchemy
 asyncpg
-sshtunnel
 boto3
 pydantic
 pydantic[email]
@@ -32,3 +31,5 @@ ffmpeg-python
 websockets
 qrcode[pil]
 better-profanity
+openai
+requests
