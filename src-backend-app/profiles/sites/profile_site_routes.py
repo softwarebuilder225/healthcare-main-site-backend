@@ -646,7 +646,7 @@ async def get_site_detail_team_members(
 
 
 @with_rate_limit(requests=50, window=60)  # 50 member creations per minute
-@profile_sites_router.post("/{profile_id}/team-members", summary="Create a new site team member")
+@profile_sites_router.post("/{profile_id}/team-members", summary="Create one or more site team members")
 @with_cache_invalidation(keys=["profile/site/team_members"], invalidation_keys=["profile_id"])
 async def create_site_team_member(
     user_context: OrgAdminContext,
@@ -655,49 +655,64 @@ async def create_site_team_member(
     db: DBSession
 ):
     """
-    Create a new team member for a site managed by the active organization.
-        
+    Create one or more team members for a site managed by the active organization.
+
+    This endpoint supports two modes in a single request:
+
+    ---
+
+    ### Single-member mode (backward-compatible)
+    Provide the member fields at the top level of the request body.
+
     **Required Fields:**
-    - **profile_id**: Profile ID of the site
-    - **first_name**: Team member's first name
-    - **last_name**: Team member's last name
-    - **role**: Team member's role (e.g., "Principal Investigator", "Clinical Coordinator")
-    
+    - **first_name**, **last_name**, **role**
+
     **Optional Fields:**
-    - **middle_name**: Middle name
-    - **title**: Professional title (Dr., Prof., etc.)
-    - **email**: Email address
-    - **phone**: Office phone number
-    - **mobile_phone**: Mobile phone number
-    - **department**: Department name
-    - **job_title**: Specific job title
-    - **is_active**: Active status (default: true)
-    - **credentials**: List of credentials (e.g., ["MD", "PhD"])
-    - **qualifications**: JSON object with additional qualifications
-    - **social_profiles**: JSON object with social media profiles
-    - **cv_url**: URL to CV document
-    - **cv_filename**: Original CV filename
-    - **cv_info**: List of CV details
-    - **tags**: List of tags for skills/expertise
-    - **notes**: Internal notes
-    - **external_references**: JSON object with external profile links
-    
-    **Request Example:**
+    `middle_name`, `title`, `email`, `phone`, `mobile_phone`, `department`,
+    `job_title`, `is_active`, `credentials`, `qualifications`, `social_profiles`,
+    `cv_url`, `cv_filename`, `cv_info`, `tags`, `notes`, `external_references`
+
+    **Example:**
     ```json
     {
         "first_name": "John",
         "last_name": "Smith",
-        "middle_name": "Michael",
         "title": "Dr.",
         "email": "john.smith@example.com",
         "role": "Principal Investigator",
-        "credentials": ["MD", "PhD"],
-        "tags": ["oncology", "clinical trials"]
+        "credentials": ["MD", "PhD"]
     }
     ```
-    
-    **Returns:**
-    Created team member with full details including generated ID and display_name
+
+    **Returns:** Created member object.
+
+    ---
+
+    ### Bulk mode
+    Provide a `members` list. Top-level member fields are ignored.
+    All members are created atomically (single transaction).
+
+    **Example:**
+    ```json
+    {
+        "members": [
+            {
+                "first_name": "John",
+                "last_name": "Smith",
+                "role": "Principal Investigator",
+                "credentials": ["MD", "PhD"]
+            },
+            {
+                "first_name": "Jane",
+                "last_name": "Doe",
+                "role": "Clinical Coordinator",
+                "email": "jane.doe@example.com"
+            }
+        ]
+    }
+    ```
+
+    **Returns:** `{ "members": [ ...created member objects... ] }`
     """
     form.profile_id = profile_id
     form.user_id = user_context['user_id']
