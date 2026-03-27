@@ -53,41 +53,25 @@ class SiteMemberInputData(BaseModel):
     external_references: Optional[Dict[str, Any]] = Field(default_factory=dict, description="External profile links")
 
 
-class CreateSiteMemberForm(SiteMemberInputData):
-    """
-    Request model for creating site team member(s).
+class CreateSiteMemberForm(BaseModel):
+    """Request model for creating one or more site team members in a single request."""
 
-    Supports two modes:
-    - **Single** (backward-compatible): populate the top-level member fields directly.
-    - **Bulk**: provide a non-empty ``members`` list; top-level member fields are ignored.
-
-    The required fields (``first_name``, ``last_name``, ``role``) are only enforced
-    when using the single-member mode (i.e. when ``members`` is not supplied).
-    """
-
-    # Override required fields as optional so the model can be instantiated
-    # even when only `members` is provided for bulk mode.
-    first_name: Optional[str] = Field(None, min_length=1, max_length=100, description="First name (single-member mode)")
-    last_name: Optional[str] = Field(None, min_length=1, max_length=100, description="Last name (single-member mode)")
-    role: Optional[str] = Field(None, min_length=1, max_length=100, description="Role (single-member mode)")
-
-    # Bulk mode: list of members to create in one request
-    members: Optional[List[SiteMemberInputData]] = Field(
-        None,
-        description="List of members to create (bulk mode). When provided, top-level member fields are ignored."
+    members: List[SiteMemberInputData] = Field(
+        ...,
+        min_length=1,
+        description="List of team members to create. Must contain at least one entry."
     )
 
     # System fields - will be set by the route handler
-    profile_id: Optional[str] = Field(None, description="Profile ID of the site")
+    profile_id: Optional[str] = Field(None, description="Profile ID of the site - Added by system")
     user_id: Optional[int] = Field(None, description="User ID making the request - Added by system")
     active_org_id: Optional[int] = Field(None, description="Active organization ID - Added by system")
 
     model_config = {
         "json_schema_extra": {
-            "examples": [
-                {
-                    "summary": "Single member",
-                    "value": {
+            "example": {
+                "members": [
+                    {
                         "first_name": "John",
                         "last_name": "Smith",
                         "title": "Dr.",
@@ -95,28 +79,15 @@ class CreateSiteMemberForm(SiteMemberInputData):
                         "role": "Principal Investigator",
                         "credentials": ["MD", "PhD"],
                         "tags": ["oncology", "clinical trials"]
+                    },
+                    {
+                        "first_name": "Jane",
+                        "last_name": "Doe",
+                        "role": "Clinical Coordinator",
+                        "email": "jane.doe@example.com"
                     }
-                },
-                {
-                    "summary": "Multiple members",
-                    "value": {
-                        "members": [
-                            {
-                                "first_name": "John",
-                                "last_name": "Smith",
-                                "role": "Principal Investigator",
-                                "credentials": ["MD", "PhD"]
-                            },
-                            {
-                                "first_name": "Jane",
-                                "last_name": "Doe",
-                                "role": "Clinical Coordinator",
-                                "email": "jane.doe@example.com"
-                            }
-                        ]
-                    }
-                }
-            ]
+                ]
+            }
         }
     }
 
@@ -179,11 +150,7 @@ def _orm_member_from_input(site_id: int, data: SiteMemberInputData) -> SiteTeamM
 
 async def handler(request: CreateSiteMemberForm, db: DBSession):
     """
-    Create one or more site team members.
-
-    - **Single mode** (backward-compatible): top-level member fields are used.
-    - **Bulk mode**: when ``request.members`` is a non-empty list, each entry in
-      that list is created atomically; top-level member fields are ignored.
+    Create one or more site team members in a single atomic transaction.
 
     Organization admins/superadmins can create members for sites their org has
     access to. Kitsa admins/superadmins can create members for any site.
@@ -191,19 +158,6 @@ async def handler(request: CreateSiteMemberForm, db: DBSession):
     try:
         user_id = request.user_id
         active_org_id = request.active_org_id
-        bulk_mode = bool(request.members)
-
-        # ------------------------------------------------------------------
-        # Validate request fields for single-member mode
-        # ------------------------------------------------------------------
-        if not bulk_mode:
-            missing = [f for f in ("first_name", "last_name", "role") if not getattr(request, f)]
-            if missing:
-                return StandardResponse(
-                    status=ResponseStatus.ERROR,
-                    message=f"Missing required field(s) for single-member creation: {', '.join(missing)}",
-                    data=None
-                )
 
         # ------------------------------------------------------------------
         # 1. Verify site exists
@@ -250,33 +204,20 @@ async def handler(request: CreateSiteMemberForm, db: DBSession):
                 )
 
         # ------------------------------------------------------------------
-        # 3. Create member(s)
+        # 3. Create members (single atomic transaction)
         # ------------------------------------------------------------------
-        if bulk_mode:
-            new_members = [_orm_member_from_input(site.id, m) for m in request.members]
-            for m in new_members:
-                db.add(m)
-            await db.commit()
-            for m in new_members:
-                await db.refresh(m)
+        new_members = [_orm_member_from_input(site.id, m) for m in request.members]
+        for m in new_members:
+            db.add(m)
+        await db.commit()
+        for m in new_members:
+            await db.refresh(m)
 
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message=f"{len(new_members)} site team member(s) created successfully",
-                data={"members": [_build_member_data(m) for m in new_members]}
-            )
-
-        else:
-            new_member = _orm_member_from_input(site.id, request)
-            db.add(new_member)
-            await db.commit()
-            await db.refresh(new_member)
-
-            return StandardResponse(
-                status=ResponseStatus.SUCCESS,
-                message="Site team member created successfully",
-                data=_build_member_data(new_member)
-            )
+        return StandardResponse(
+            status=ResponseStatus.SUCCESS,
+            message=f"{len(new_members)} site team member(s) created successfully",
+            data={"members": [_build_member_data(m) for m in new_members]}
+        )
 
     except SQLAlchemyError as dbe:
         await db.rollback()
@@ -299,41 +240,27 @@ async def handler(request: CreateSiteMemberForm, db: DBSession):
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
 
-    # --- Single-member mode ---
-    single_request = CreateSiteMemberForm(
-        profile_id="clinical-resear-philadelph-pennsylvania-f7b195",
-        first_name="Jane",
-        last_name="Doe",
-        title="Dr.",
-        email="jane.doe@example.com",
-        role="Clinical Coordinator",
-        credentials=["RN", "MSN"],
-        tags=["nursing", "patient care"],
-        user_id=47,
-        active_org_id=1
-    )
-    result = test_handler(handler, single_request, stage='dev')
-    print("Single:", result)
-
-    # --- Bulk mode ---
-    bulk_request = CreateSiteMemberForm(
+    request = CreateSiteMemberForm(
         profile_id="clinical-resear-philadelph-pennsylvania-f7b195",
         members=[
+            SiteMemberInputData(
+                first_name="Jane",
+                last_name="Doe",
+                title="Dr.",
+                email="jane.doe@example.com",
+                role="Clinical Coordinator",
+                credentials=["RN", "MSN"],
+                tags=["nursing", "patient care"],
+            ),
             SiteMemberInputData(
                 first_name="Alice",
                 last_name="Johnson",
                 role="Sub-Investigator",
                 credentials=["MD"],
             ),
-            SiteMemberInputData(
-                first_name="Bob",
-                last_name="Williams",
-                role="Study Coordinator",
-                email="bob.williams@example.com",
-            ),
         ],
         user_id=47,
         active_org_id=1
     )
-    result = test_handler(handler, bulk_request, stage='dev')
-    print("Bulk:", result)
+    result = test_handler(handler, request, stage='dev')
+    print(result)

@@ -656,41 +656,15 @@ async def create_site_team_member(
 ):
     """
     Create one or more team members for a site managed by the active organization.
+    All members are created in a single atomic transaction.
 
-    This endpoint supports two modes in a single request:
-
-    ---
-
-    ### Single-member mode (backward-compatible)
-    Provide the member fields at the top level of the request body.
-
-    **Required Fields:**
+    **Required per member:**
     - **first_name**, **last_name**, **role**
 
-    **Optional Fields:**
+    **Optional per member:**
     `middle_name`, `title`, `email`, `phone`, `mobile_phone`, `department`,
     `job_title`, `is_active`, `credentials`, `qualifications`, `social_profiles`,
     `cv_url`, `cv_filename`, `cv_info`, `tags`, `notes`, `external_references`
-
-    **Example:**
-    ```json
-    {
-        "first_name": "John",
-        "last_name": "Smith",
-        "title": "Dr.",
-        "email": "john.smith@example.com",
-        "role": "Principal Investigator",
-        "credentials": ["MD", "PhD"]
-    }
-    ```
-
-    **Returns:** Created member object.
-
-    ---
-
-    ### Bulk mode
-    Provide a `members` list. Top-level member fields are ignored.
-    All members are created atomically (single transaction).
 
     **Example:**
     ```json
@@ -699,6 +673,8 @@ async def create_site_team_member(
             {
                 "first_name": "John",
                 "last_name": "Smith",
+                "title": "Dr.",
+                "email": "john.smith@example.com",
                 "role": "Principal Investigator",
                 "credentials": ["MD", "PhD"]
             },
