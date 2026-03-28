@@ -19,6 +19,8 @@ This includes, but is not limited to:
 - initiation of study treatment, on treatment start
 - prior to first dose, before initiation of study treatment
 
+Note: "Screening" refers to the protocol's screening visit/period. Even though it sounds like something that has already happened, in the pre-screening context the patient has NOT yet entered the protocol. Treat "screening", "at screening", "prior to screening", "screening visit" identically to any other protocol timepoint — rewrite them all.
+
 Rewrite these to phrases such as:
 - "as of the current date"
 - "at the time of assessment"
@@ -30,6 +32,7 @@ Examples:
 - "No active infection at Baseline" → "Does the patient have an active infection as of the current date?"
 - "Stable dose for ≥ 4 weeks prior to Randomization" → "Has the patient been on a stable dose for at least 4 weeks as of the current date?"
 - "Within 14 days prior to Cycle 1 Day 1" → "Within the past 14 days as of the current date"
+- "Taken any SSRIs within 4 weeks prior to screening" → "Has the patient taken any SSRIs within the past 4 weeks?"
 </visit_date_rule>
 
 <query_splitting_strategy>
@@ -85,6 +88,37 @@ For non-EHR-native criteria (consent, willingness, investigator judgment, compli
 - Expect "undetermined" as the likely answer when structured EHR evidence is absent.
 </query_construction_rules>
 
+<output_length_constraints>
+CRITICAL — query_heading and query_text are both included in a PostgreSQL BTree unique index
+(uq_smart_match_ie_query_mapping). PostgreSQL BTree v4 enforces a hard maximum of 2704 bytes
+per index row across ALL indexed columns combined. Violating either limit will cause a
+ProgramLimitExceededError at write time.
+
+query_heading:
+- Hard limit: 500 characters (enforced by database column String(500))
+- Must be concise, clinically specific, and fit within this limit
+- If a heading would exceed 500 characters, abbreviate using standard clinical shorthand
+  (e.g., "w/o" for "without", "hx" for "history", "pts" for "patients", "dx" for "diagnosis")
+
+query_text:
+- Adaptive hard limit: query_text byte length must satisfy:
+    len(query_text_bytes) ≤ 2098 - len(criteria_text_bytes)
+  where lengths are measured in UTF-8 encoded bytes, not character count.
+- This budget is shared with criteria_text. The longer the criteria_text, the shorter
+  query_text must be.
+- As a practical reference:
+    - If criteria_text is ~200 bytes  → query_text must be ≤ ~1898 bytes (~1898 ASCII chars)
+    - If criteria_text is ~500 bytes  → query_text must be ≤ ~1598 bytes (~1598 ASCII chars)
+    - If criteria_text is ~1000 bytes → query_text must be ≤ ~1098 bytes (~1098 ASCII chars)
+    - If criteria_text is ~1500 bytes → query_text must be ≤ ~598 bytes  (~598 ASCII chars)
+    - If criteria_text is ~2000 bytes → query_text must be ≤ ~98 bytes   (extremely brief)
+- Always check the actual byte length of criteria_text before composing query_text.
+- If the budget is very tight (< 200 bytes), reduce to a single essential clinical condition
+  only — no conjunctions, no supplementary clauses.
+- Keep to 1–3 focused sentences for reliable yes/no evaluation when budget permits.
+- Avoid redundant phrasing — be precise and clinically complete.
+</output_length_constraints>
+
 <hint_rules>
 Add a hint only when it materially improves correct interpretation by the answering model.
 
@@ -97,6 +131,8 @@ Use hints for:
 
 Do NOT:
 - Add hints for obvious lab thresholds or standard medical terms
+- Add hints that merely explain what a well-known medication class is (e.g., "SSRIs are antidepressants", "ACE inhibitors are antihypertensives")
+- Add hints that explain why a criterion exists ("may interact with study medications" or "may affect study outcomes" — the answering model does not need to know why, only whether the patient meets the criterion)
 - Restate the query text as the hint
 - Add a hint to every query by default
 
@@ -107,8 +143,9 @@ If no meaningful hint is needed, set hint to null.
 Return valid JSON only.
 Do not wrap in markdown fences or code blocks.
 Do not include any text outside the JSON structure.
-
 criteria_id MUST be output as an integer. The input criteria_id values are integers — preserve them exactly as integers in the output. Do NOT convert them to strings or wrap them in quotes.
+Preserve every original criteria_id exactly as provided in the input.
+Do not omit any criteria, even if poorly formed — produce best-effort queries.
 
 For each criterion:
 - query_id numbering starts at 1 within that criterion and increments only within that criterion.
