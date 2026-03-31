@@ -24,6 +24,19 @@ from social.posts.write.handler_social_posts_edit import (
 )
 from social.posts.write.handler_social_posts_delete import handler as handler_post_delete, PostDeleteRequest
 from social.posts.feed.handler_social_posts_feed_get import handler as handler_feed_get, FeedRequest
+
+# Engagement handlers (like, unlike, view, repost)
+from social.posts.engagement.handler_social_posts_like import handler as handler_post_like, LikeRequest
+from social.posts.engagement.handler_social_posts_unlike import handler as handler_post_unlike, UnlikeRequest
+from social.posts.engagement.handler_social_posts_view import handler as handler_post_view, PostViewRequest
+from social.posts.engagement.handler_social_posts_repost import handler as handler_post_repost, RepostRequest
+from social.posts.engagement.handler_social_posts_engagement_status import handler as handler_engagement_status, EngagementStatusRequest
+
+# Comment handlers (create, list, delete)
+from social.posts.comments.handler_social_posts_comment_create import handler as handler_comment_create, CommentCreateRequest
+from social.posts.comments.handler_social_posts_comment_list import handler as handler_comment_list, CommentListRequest
+from social.posts.comments.handler_social_posts_comment_delete import handler as handler_comment_delete, CommentDeleteRequest
+
 from common.sqlalchemy_models.social.enums import EntityType
 
 # Create router with prefix and tag
@@ -626,3 +639,288 @@ async def get_feed(
     )
     
     return await handler_feed_get(request, db)
+
+
+# -----------------------------------------
+# Post Engagement – Likes
+# -----------------------------------------
+
+@with_rate_limit(requests=60, window=60)
+@social_router.post("/posts/like", summary="Like a post")
+async def like_post(
+    request: LikeRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Like a post. Prevents duplicate likes.
+
+    - **post_uq_id**: Unique ID of the post to like
+
+    Returns updated like count.
+    """
+    request.user_id = user_context["user_id"]
+    result = await handler_post_like(request, db)
+
+    # Invalidate feed cache so like count reflects immediately
+    try:
+        redis = await get_redis_client()
+        if redis:
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": request.user_id},
+                redis=redis
+            )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed after like: {e}")
+
+    return result
+
+
+@with_rate_limit(requests=60, window=60)
+@social_router.post("/posts/unlike", summary="Unlike a post")
+async def unlike_post(
+    request: UnlikeRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Remove a like from a post. Idempotent – returns success even if not previously liked.
+
+    - **post_uq_id**: Unique ID of the post to unlike
+
+    Returns updated like count.
+    """
+    request.user_id = user_context["user_id"]
+    result = await handler_post_unlike(request, db)
+
+    try:
+        redis = await get_redis_client()
+        if redis:
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": request.user_id},
+                redis=redis
+            )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed after unlike: {e}")
+
+    return result
+
+
+# -----------------------------------------
+# Post Engagement – Views
+# -----------------------------------------
+
+@with_rate_limit(requests=200, window=60)
+@social_router.post("/posts/view", summary="Record a post view")
+async def view_post(
+    request: PostViewRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Increment the view count for a post. Called whenever a post is rendered in-view.
+
+    - **post_uq_id**: Unique ID of the post being viewed
+
+    Returns updated view count.
+    """
+    return await handler_post_view(request, db)
+
+
+# -----------------------------------------
+# Post Engagement – Reposts
+# -----------------------------------------
+
+@with_rate_limit(requests=20, window=60)
+@social_router.post("/posts/repost", summary="Repost (quote-repost) a post")
+async def repost_post(
+    request: RepostRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Repost an existing post. Cannot repost a repost. Each user may repost a post once.
+
+    - **post_uq_id**: Unique ID of the post to repost
+    - **content**: Optional quote/comment added to the repost (max 10,000 chars)
+
+    Poster identity follows the same rule as post creation:
+    - If user has active_org_id → posts as organization
+    - Otherwise → posts as user
+
+    Returns the new repost's details and updated repost count on the original.
+    """
+    request.user_id = user_context["user_id"]
+    request.org_id = user_context.get("active_org_id")
+    result = await handler_post_repost(request, db)
+
+    # Invalidate feed cache so the repost appears immediately
+    try:
+        redis = await get_redis_client()
+        if redis:
+            await invalidate_cache_for_entities(
+                keys=["social/feed"],
+                invalidation_params={"user_id": request.user_id},
+                redis=redis
+            )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed after repost: {e}")
+
+    return result
+
+
+# -----------------------------------------
+# Post Engagement – Status
+# -----------------------------------------
+
+@with_rate_limit(requests=100, window=60)
+@social_router.post("/posts/engagement-status", summary="Get current user's engagement status for posts")
+async def get_engagement_status(
+    request: EngagementStatusRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Batch-fetch the current user's engagement status for one or more posts.
+
+    Use this to determine which action buttons (like, repost) should render
+    as active/filled vs inactive on the frontend.
+
+    - **post_uq_ids**: List of post unique IDs to check (max 100)
+
+    **Response**: A map of `post_uq_id → status` object with:
+    - **user_liked**: Whether the current user has liked this post
+    - **user_reposted**: Whether the current user has reposted this post
+
+    Posts not found in the database are returned with all flags as `false`.
+
+    **Example Response**:
+    ```json
+    {
+      "status": "success",
+      "message": "Engagement status retrieved",
+      "data": {
+        "1772656722560118560": {
+          "post_uq_id": "1772656722560118560",
+          "user_liked": true,
+          "user_reposted": false
+        }
+      }
+    }
+    ```
+    """
+    request.user_id = user_context["user_id"]
+    return await handler_engagement_status(request, db)
+
+
+# -----------------------------------------
+# Comments
+# -----------------------------------------
+
+@with_rate_limit(requests=30, window=60)
+@social_router.post("/posts/comments/create", summary="Create a comment on a post")
+async def create_comment(
+    request: CommentCreateRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Add a comment or reply to a post.
+
+    - **post_uq_id**: Unique ID of the post to comment on
+    - **content**: Comment text (1–2,000 characters)
+    - **parent_comment_id**: ID of the parent comment to reply to (null for top-level comments)
+
+    Returns the created comment with metadata.
+    """
+    request.user_id = user_context["user_id"]
+    result = await handler_comment_create(request, db)
+
+    # Invalidate comment list cache so the new comment is visible immediately
+    try:
+        redis = await get_redis_client()
+        if redis:
+            await invalidate_cache_for_entities(
+                keys=["social/posts/comments"],
+                invalidation_params={"post_uq_id": request.post_uq_id},
+                redis=redis
+            )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed after comment creation: {e}")
+
+    return result
+
+
+@with_rate_limit(requests=100, window=60)
+@social_router.get("/posts/comments", summary="List comments on a post")
+@with_cache(
+    key="social/posts/comments",
+    invalidation_keys=["post_uq_id"],
+    ttl=60  # 1 minute – comments refresh quickly
+)
+async def list_comments(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    post_uq_id: str = Query(..., description="Unique ID of the post"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of top-level comments per page"),
+    replies_limit: int = Query(3, ge=0, le=20, description="Max replies to inline per comment")
+):
+    """
+    Get paginated comments for a post, with inline replies nested under each comment.
+
+    - **post_uq_id**: Unique ID of the post
+    - **page**: Page number (0-based, default 0)
+    - **limit**: Top-level comments per page (1–100, default 20)
+    - **replies_limit**: Max replies inlined per comment (0–20, default 3)
+
+    Returns comments with author info, engagement counts, and nested replies.
+    """
+    request = CommentListRequest(
+        post_uq_id=post_uq_id,
+        page=page,
+        limit=limit,
+        replies_limit=replies_limit,
+        requesting_user_id=user_context["user_id"]
+    )
+    return await handler_comment_list(request, db)
+
+
+@with_rate_limit(requests=30, window=60)
+@social_router.post("/posts/comments/delete", summary="Delete a comment")
+async def delete_comment(
+    request: CommentDeleteRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Soft-delete a comment.
+
+    - **comment_id**: ID of the comment to delete
+
+    Permissions:
+    - Comment author can delete their own comment
+    - Kitsa admin can delete any comment
+
+    Decrements post.comment_count (and parent reply_count if applicable).
+    """
+    request.user_id = user_context["user_id"]
+    # Populate admin flag from user_context if available
+    request.is_admin = user_context.get("is_admin", False)
+    result = await handler_comment_delete(request, db)
+
+    # Invalidate comment list cache for the post
+    try:
+        redis = await get_redis_client()
+        if redis and result.data and result.data.get("post_uq_id"):
+            await invalidate_cache_for_entities(
+                keys=["social/posts/comments"],
+                invalidation_params={"post_uq_id": result.data["post_uq_id"]},
+                redis=redis
+            )
+    except Exception as e:
+        logger.warning(f"Cache invalidation failed after comment deletion: {e}")
+
+    return result
