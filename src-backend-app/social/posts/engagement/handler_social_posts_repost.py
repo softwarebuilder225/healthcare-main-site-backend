@@ -77,13 +77,25 @@ async def handler(request: RepostRequest, db: DBSession):
                 data=None
             )
 
-        # Prevent reposting a repost (chain reposts not supported)
-        if original_post.post_type == PostType.REPOST:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="Cannot repost a repost. Please repost the original post instead.",
-                data=None
+        # If the target is itself a repost, transparently resolve to the root original post
+        if original_post.post_type == PostType.REPOST and original_post.parent_post_id:
+            root_query = select(Post).where(
+                and_(
+                    Post.id == original_post.parent_post_id,
+                    Post.is_deleted == False
+                )
             )
+            root_result = await db.execute(root_query)
+            root_post = root_result.scalar_one_or_none()
+
+            if not root_post:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="Original post not found",
+                    data=None
+                )
+
+            original_post = root_post
 
         # Step 2: Check user hasn't already reposted this post
         existing_repost_query = select(Post).where(
@@ -103,16 +115,23 @@ async def handler(request: RepostRequest, db: DBSession):
             )
 
         # Step 3: Create repost
-        repost_content = request.content or f"Repost of: {original_post.content[:200]}"
+        # content mirrors the original post exactly so the UI can display it unchanged.
+        # The optional user quote/comment is stored in post_metadata["quote"] to keep
+        # it separate from the original content.
+        repost_metadata = {}
+        if request.content:
+            repost_metadata["quote"] = request.content
+
         new_repost = Post(
             post_uq_id=_generate_post_id(),
             user_id=request.user_id,
             organization_id=request.org_id,
             parent_post_id=original_post.id,
-            content=repost_content,
+            content=original_post.content,  # carry the original content verbatim
             post_type=PostType.REPOST,
             visibility=VisibilityType.PUBLIC,
-            tags=[],
+            tags=original_post.tags or [],
+            post_metadata=repost_metadata,
             like_count=0,
             comment_count=0,
             repost_count=0,
@@ -142,9 +161,10 @@ async def handler(request: RepostRequest, db: DBSession):
             message="Post reposted successfully",
             data={
                 "repost_uq_id": new_repost.post_uq_id,
-                "original_post_uq_id": request.post_uq_id,
+                "original_post_uq_id": original_post.post_uq_id,
                 "repost_count": original_post.repost_count,
                 "content": new_repost.content,
+                "quote": repost_metadata.get("quote"),
                 "created_at": new_repost.created_at.isoformat() if new_repost.created_at else None
             }
         )
