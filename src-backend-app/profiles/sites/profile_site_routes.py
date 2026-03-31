@@ -1070,7 +1070,7 @@ async def toggle_site_org_association_is_public(
     try:
         redis = await get_redis_client()
         await invalidate_cache_for_entities(
-            keys=["profile/site/managing_orgs"],
+            keys=["profile/site/managing_orgs", "profile/site/info", "profile/site/simplified"],
             invalidation_params={"profile_id": profile_id},
             redis=redis
         )
