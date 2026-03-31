@@ -19,6 +19,8 @@ This includes, but is not limited to:
 - initiation of study treatment, on treatment start
 - prior to first dose, before initiation of study treatment
 
+Note: "Screening" refers to the protocol's screening visit/period. Even though it sounds like something that has already happened, in the pre-screening context the patient has NOT yet entered the protocol. Treat "screening", "at screening", "prior to screening", "screening visit" identically to any other protocol timepoint — rewrite them all.
+
 Rewrite these to phrases such as:
 - "as of the current date"
 - "at the time of assessment"
@@ -30,6 +32,7 @@ Examples:
 - "No active infection at Baseline" → "Does the patient have an active infection as of the current date?"
 - "Stable dose for ≥ 4 weeks prior to Randomization" → "Has the patient been on a stable dose for at least 4 weeks as of the current date?"
 - "Within 14 days prior to Cycle 1 Day 1" → "Within the past 14 days as of the current date"
+- "Taken any SSRIs within 4 weeks prior to screening" → "Has the patient taken any SSRIs within the past 4 weeks?"
 </visit_date_rule>
 
 <query_splitting_strategy>
@@ -97,6 +100,8 @@ Use hints for:
 
 Do NOT:
 - Add hints for obvious lab thresholds or standard medical terms
+- Add hints that merely explain what a well-known medication class is (e.g., "SSRIs are antidepressants", "ACE inhibitors are antihypertensives")
+- Add hints that explain why a criterion exists ("may interact with study medications" or "may affect study outcomes" — the answering model does not need to know why, only whether the patient meets the criterion)
 - Restate the query text as the hint
 - Add a hint to every query by default
 
@@ -107,8 +112,9 @@ If no meaningful hint is needed, set hint to null.
 Return valid JSON only.
 Do not wrap in markdown fences or code blocks.
 Do not include any text outside the JSON structure.
-
 criteria_id MUST be output as an integer. The input criteria_id values are integers — preserve them exactly as integers in the output. Do NOT convert them to strings or wrap them in quotes.
+Preserve every original criteria_id exactly as provided in the input.
+Do not omit any criteria, even if poorly formed — produce best-effort queries.
 
 For each criterion:
 - query_id numbering starts at 1 within that criterion and increments only within that criterion.
