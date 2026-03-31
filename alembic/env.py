@@ -4,7 +4,7 @@ from alembic import context
 from sqlalchemy import create_engine
 
 # Import your standard synchronous database connection from session.py
-from common.db.session import get_sync_connection_url, close_ssh_tunnel
+from common.db.session import get_sync_connection_url
 
 
 # this is the Alembic Config object, which provides
@@ -93,7 +93,7 @@ def run_migrations_online() -> None:
         raise
     finally:
         # Always clean up resources
-        close_ssh_tunnel()
+        pass
 
 
 if context.is_offline_mode():

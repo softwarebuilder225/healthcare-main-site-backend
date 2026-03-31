@@ -18,7 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
-from common.sqlalchemy_models.social.social_media import Post, PostMedia, Follow, Like
+from common.sqlalchemy_models.social.social_media import Post, PostMedia, Follow, Like, Bookmark
 from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.user.org import Organization
 from common.utils.pagination import get_pagination_dict
@@ -80,6 +80,7 @@ class FeedPostResponse(BaseModel):
     media_count: int
     media: List[PostMediaInfo]  # List of media attachments
     user_liked: bool  # Has the requesting user liked this post?
+    user_bookmarked: bool  # Has the requesting user bookmarked this post?
     is_following_author: bool  # Is the requesting user following the author?
 
 
@@ -281,6 +282,19 @@ async def handler(request: FeedRequest, db: DBSession):
             likes_result = await db.execute(likes_query)
             user_liked_post_ids = {row.post_id for row in likes_result}
         
+        # Step 6: Batch load user's bookmarks for these posts
+        user_bookmarked_post_ids = set()
+
+        if post_ids:
+            bookmarks_query = select(Bookmark.post_id).where(
+                and_(
+                    Bookmark.user_id == user_id,
+                    Bookmark.post_id.in_(post_ids)
+                )
+            )
+            bookmarks_result = await db.execute(bookmarks_query)
+            user_bookmarked_post_ids = {row.post_id for row in bookmarks_result}
+        
         # Step 6: Build response with author details (uses batch-loaded dictionaries)
         feed_posts = []
         
@@ -367,6 +381,7 @@ async def handler(request: FeedRequest, db: DBSession):
                 media_count=len(media_list),
                 media=media_list,
                 user_liked=(post.id in user_liked_post_ids),
+                user_bookmarked=(post.id in user_bookmarked_post_ids),
                 is_following_author=is_following
             )
             
