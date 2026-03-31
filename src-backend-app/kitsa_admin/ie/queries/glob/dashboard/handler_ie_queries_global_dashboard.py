@@ -1,6 +1,6 @@
 import logging
 
-from typing                                      import Optional,Any, Dict
+from typing                                      import Optional,Any, Dict, List
 from sqlalchemy                                  import select
 from pydantic                                    import BaseModel, Field
 from fastapi                                     import HTTPException, status
@@ -23,6 +23,8 @@ class IEInterimGlobalCodeResponse(BaseModel):
     trial_id:   str                 = Field(..., description="The Trial ID.")
     query_title: Optional[str]      = Field(None, description="The title of the IE Interim Global Code query.")
     query: Optional[Dict[str, Any]] = Field(None, description="The IE Interim Global Code query.")
+    tags: Optional[List[str]]       = Field(None, description="The IE Interim Global Code query.")
+    notes: Optional[str]            = Field(None, description="The IE Interim Global Code query.")
 
 
 async def handler(form: IEInterimGlobalQueryDetailsForm, db: DBSession) -> Dict[str, Any]:
@@ -60,7 +62,9 @@ async def handler(form: IEInterimGlobalQueryDetailsForm, db: DBSession) -> Dict[
                 'split_yn'          : ie_source.split_yn,
                 'query_mapped_yn'   : ie_source.query_mapped_yn,
                 'query_title'       : ie_interim_global_code.query_title,
-                'query'             : ie_interim_global_code.query
+                'tags'              : ie_source.tags,
+                'notes'             : ie_source.notes,
+                'query'             : ie_interim_global_code.query,
             }
         else:
             output = {
@@ -68,6 +72,8 @@ async def handler(form: IEInterimGlobalQueryDetailsForm, db: DBSession) -> Dict[
                 'split_yn'          : ie_source.split_yn,
                 'query_mapped_yn'   : ie_source.query_mapped_yn,
                 'query_title'       : "",
+                'tags'              : ie_source.tags,
+                'notes'             : ie_source.notes,
                 'query'             : {
                     'conditions': [],
                     'leftBrackets': [],
