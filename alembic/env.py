@@ -3,8 +3,11 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine
 
+# Ensure migrations always target the website database
+os.environ.setdefault("TYPE", "website")
+
 # Import your standard synchronous database connection from session.py
-from common.db.session import get_sync_connection_url, close_ssh_tunnel
+from common.db.session import get_sync_connection_url
 
 
 # this is the Alembic Config object, which provides
@@ -91,9 +94,6 @@ def run_migrations_online() -> None:
     except Exception as e:
         print(f"Error in run_migrations_online: {e}")
         raise
-    finally:
-        # Always clean up resources
-        close_ssh_tunnel()
 
 
 if context.is_offline_mode():
