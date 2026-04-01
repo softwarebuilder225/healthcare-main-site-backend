@@ -172,10 +172,32 @@ def upgrade() -> None:
         schema='social'
     )
 
+    # Create bookmarks table
+    create_table_safely('bookmarks',
+    [
+        sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+        sa.Column('user_id', sa.BigInteger(), nullable=False),
+        sa.Column('post_id', sa.BigInteger(), nullable=False),
+        sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
+        sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('created_by', sa.BigInteger(), nullable=True),
+        sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+        sa.Column('updated_by', sa.BigInteger(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['post_id'], ['social.posts.id'], ondelete='CASCADE'),
+        sa.UniqueConstraint('user_id', 'post_id', name='uq_social_bookmarks'),
+    ],
+        schema='social'
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Drop tables in reverse order (respecting foreign key dependencies)
+    op.drop_table('bookmarks', schema='social')
     op.drop_table('comments', schema='social')
     op.drop_table('likes', schema='social')
     op.drop_table('follows', schema='social')
