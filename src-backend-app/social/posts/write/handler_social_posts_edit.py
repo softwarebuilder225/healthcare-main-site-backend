@@ -30,6 +30,7 @@ class PostEditRequest(BaseModel):
     """Request model for editing a post"""
     post_uq_id: str = Field(..., description="Unique ID of the post to edit")
     content: Optional[str] = Field(None, description="Updated post content", min_length=1, max_length=10000)
+    post_metadata: Optional[dict] = Field(default=None, description="Updated additional metadata for the post (optional free-form JSON)")
     tags: Optional[List[str]] = Field(None, description="Updated list of tags (max 20, each max 50 chars)")
     add_media: Optional[List[MediaCreateRequest]] = Field(None, description="Metadata for media files to add (files uploaded separately)")
     delete_media_ids: Optional[List[int]] = Field(None, description="IDs of media to delete")
@@ -45,6 +46,7 @@ class PostEditResponse(BaseModel):
     user_id: int
     organization_id: Optional[int]
     content: str
+    post_metadata: dict
     post_type: str
     visibility: str
     tags: List[str]
@@ -202,6 +204,10 @@ async def handler(request: PostEditRequest, db: DBSession):
             
             existing_post.content = request.content
             has_changes = True
+
+        if request.post_metadata is not None:
+            existing_post.post_metadata = request.post_metadata
+            has_changes = True
         
         # Update tags if provided
         if request.tags is not None:
@@ -354,6 +360,7 @@ async def handler(request: PostEditRequest, db: DBSession):
             user_id=existing_post.user_id,
             organization_id=existing_post.organization_id,
             content=existing_post.content,
+            post_metadata=existing_post.post_metadata,
             post_type=existing_post.post_type.value,
             visibility=existing_post.visibility.value,
             tags=existing_post.tags,
@@ -411,10 +418,11 @@ if __name__ == "__main__":
     # Test case: User editing post content and adding media
     # Note: Use an actual post_uq_id from a post you created
     request = PostEditRequest(
-        post_uq_id="1769131691721078169",  # Use the post created in write handler test
+        post_uq_id="1775063374206652833",  # Use the post created in write handler test
         user_id=1,
         organization_id=None,
         content="Updated content for my post!",
+        post_metadata={"trial_id": "CT-12345", "disease_area": "oncology", "phase": "III", "update_note": "Added more details about the trial"},
         tags=["updated", "edited", "research"],
         add_media=[
             MediaCreateRequest(
