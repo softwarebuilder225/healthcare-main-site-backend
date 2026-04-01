@@ -3,7 +3,7 @@ Handler for bookmarking a post.
 Prevents duplicate bookmarks via the unique constraint on (user_id, post_id).
 """
 import logging
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import select, and_
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class BookmarkCreateRequest(BaseModel):
     """Request model for bookmarking a post"""
     post_uq_id: Optional[str] = Field(None, description="Unique ID of the post to bookmark")
-    collection: Optional[str] = Field(None, max_length=100, description="Optional collection/label to organise bookmarks")
+    tags: Optional[List[str]] = Field(None, description="Optional tags bookmarks")
 
     # Server-side field (populated from user_context)
     user_id: int = Field(default=None, description="User ID (derived from user_context)")
@@ -27,7 +27,7 @@ class BookmarkCreateRequest(BaseModel):
         "json_schema_extra": {
             "example": {
                 "post_uq_id": "1772656722560118560",
-                "collection": "Read later"
+                "tags": ["Read later"]
             }
         }
     }
@@ -79,7 +79,7 @@ async def handler(request: BookmarkCreateRequest, db: DBSession):
         new_bookmark = Bookmark(
             user_id=request.user_id,
             post_id=post.id,
-            collection=request.collection
+            tags=request.tags
         )
         db.add(new_bookmark)
         await db.commit()
@@ -92,7 +92,7 @@ async def handler(request: BookmarkCreateRequest, db: DBSession):
             data={
                 "bookmark_id": new_bookmark.id,
                 "post_uq_id": request.post_uq_id,
-                "collection": new_bookmark.collection
+                "tags": new_bookmark.tags
             }
         )
 
@@ -119,7 +119,7 @@ if __name__ == "__main__":
 
     request = BookmarkCreateRequest(
         post_uq_id="1772656722560118560",
-        collection="Read later",
+        tags=["Read later"],
         user_id=41
     )
 

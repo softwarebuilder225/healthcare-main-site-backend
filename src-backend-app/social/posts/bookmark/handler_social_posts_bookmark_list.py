@@ -28,7 +28,7 @@ settings = get_settings()
 class BookmarkListRequest(BaseModel):
     """Request model for listing bookmarked posts"""
     user_id: int = Field(..., description="User ID (derived from user_context)")
-    collection: Optional[str] = Field(None, description="Filter by collection name (omit for all bookmarks)")
+    tags: Optional[List[str]] = Field(None, description="Filter by tag name (omit for all bookmarks)")
     page: int = Field(0, ge=0, description="Page number (0-based)")
     limit: int = Field(20, ge=1, le=100, description="Number of bookmarks per page")
 
@@ -59,7 +59,6 @@ class BookmarkMediaInfo(BaseModel):
 
 class BookmarkedPostResponse(BaseModel):
     bookmark_id: int
-    collection: Optional[str]
     bookmarked_at: str
     post_uq_id: str
     post_id: int
@@ -85,7 +84,7 @@ async def handler(request: BookmarkListRequest, db: DBSession):
     List a user's bookmarked posts, newest bookmark first.
 
     Logic:
-    1. Query bookmarks for the user (optionally filtered by collection) with
+    1. Query bookmarks for the user (optionally filtered by tags) with
        COUNT(*) OVER() window function to get total in one query
     2. Batch load posts, users, organizations, media, and likes
     3. Build and return paginated response
@@ -93,8 +92,8 @@ async def handler(request: BookmarkListRequest, db: DBSession):
     try:
         # Step 1: Fetch bookmarks + total count in one query
         bm_filters = [Bookmark.user_id == request.user_id]
-        if request.collection is not None:
-            bm_filters.append(Bookmark.collection == request.collection)
+        if request.tags:
+            bm_filters.append(Bookmark.tags.overlap(request.tags))
 
         bm_query = (
             select(
@@ -225,7 +224,6 @@ async def handler(request: BookmarkListRequest, db: DBSession):
 
             output.append(BookmarkedPostResponse(
                 bookmark_id=bm.id,
-                collection=bm.collection,
                 bookmarked_at=bm.created_at.isoformat() if bm.created_at else None,
                 post_uq_id=post.post_uq_id,
                 post_id=post.id,
