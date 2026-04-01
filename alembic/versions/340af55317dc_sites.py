@@ -195,7 +195,7 @@ def upgrade() -> None:
         'claim_site_request',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('site_id', sa.BigInteger(), nullable=False),
             sa.Column('name', sa.String(255), nullable=False),
             sa.Column('contact_email', sa.String(255), nullable=False),
             sa.Column('contact_phone', sa.String(255), nullable=True),
@@ -212,8 +212,8 @@ def upgrade() -> None:
         ],
         [   
             sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('site_id', 'contact_email', name='uq_claim_site_request'),
-
         ],
         schema='sites'
     )
@@ -223,7 +223,7 @@ def upgrade() -> None:
         'register_site_request',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='SET NULL'), nullable=True),
+            sa.Column('site_id', sa.BigInteger(), nullable=True),
             sa.Column('site_name', sa.String(255), nullable=False),
             sa.Column('site_address', sa.String(255), nullable=False),
             sa.Column('site_address2', sa.String(255), nullable=True),
@@ -242,7 +242,7 @@ def upgrade() -> None:
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
             sa.Column('notes', sa.Text(), nullable=True),
             # Additional workflow columns
-            sa.Column('approved_by', sa.BigInteger(), sa.ForeignKey('users.users.id', ondelete='SET NULL'), nullable=True),
+            sa.Column('approved_by', sa.BigInteger(), nullable=True),
             sa.Column('approved_at', sa.DateTime(timezone=True), nullable=True),
             sa.Column('rejection_reason', sa.Text(), nullable=True),
             # Base columns (added by default)
@@ -253,6 +253,8 @@ def upgrade() -> None:
         ],
         [   
             sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='SET NULL'),
+            sa.ForeignKeyConstraint(['approved_by'], ['users.users.id'], ondelete='SET NULL'),
             sa.UniqueConstraint('site_name', 'contact_email', name='uq_register_site_request'),
         ],
         schema='sites'
@@ -262,8 +264,8 @@ def upgrade() -> None:
         'organization_site_association',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('org_id', sa.BigInteger(), sa.ForeignKey('users.organizations.id', ondelete='CASCADE'), nullable=False),
-            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('org_id', sa.BigInteger(), nullable=False),
+            sa.Column('site_id', sa.BigInteger(), nullable=False),
             sa.Column('tags', sa.ARRAY(sa.String()), nullable=False, server_default='{}'),
             sa.Column('notes', sa.Text(), nullable=True),
             sa.Column('is_public', sa.Boolean(), nullable=False, server_default='true'),
@@ -276,6 +278,8 @@ def upgrade() -> None:
         ],
         [   
             sa.PrimaryKeyConstraint('id'),
+            sa.ForeignKeyConstraint(['org_id'], ['users.organizations.id'], ondelete='CASCADE'),
+            sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
             sa.UniqueConstraint('org_id', 'site_id', name='uq_organization_site_association'),
         ],
         schema='sites'
@@ -286,7 +290,7 @@ def upgrade() -> None:
         'site_team_members',
         [
             sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('site_id', sa.BigInteger(), sa.ForeignKey('sites.sites.id', ondelete='CASCADE'), nullable=False),
+            sa.Column('site_id', sa.BigInteger(), nullable=False),
             
             # Personal Information
             sa.Column('first_name', sa.String(100), nullable=False),

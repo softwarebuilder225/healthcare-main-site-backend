@@ -80,9 +80,9 @@ alembic -c alembic.ini revision -m "<<Message>>>"
 3.
 
 ```
-STAGE=dev alembic upgrade +30
-STAGE=stg alembic upgrade +30
-STAGE=prd alembic upgrade +30
+STAGE=dev alembic upgrade +27
+STAGE=stg alembic upgrade +27
+STAGE=prd alembic upgrade +27
 ```
 
 
@@ -125,10 +125,6 @@ d8685ff50b29 - Indexes
 d8458d969a7a - Patschema
 cc806bb48ae4 - FHIR
 ccdaa2247de1 - EHR Indexes
-
-1f51008e356c - Site Selection Schema and Enums
-7b53fcfc6262 - Site Selection
-cff7dc7c265f - Site Selection Indexes
 
 57574e5a2b9b - Smart Match
 a77d4ee746cb - Smart Match Indexes 
