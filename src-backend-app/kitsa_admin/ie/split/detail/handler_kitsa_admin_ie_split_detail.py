@@ -1,5 +1,5 @@
 import logging
-from typing                                 import Any, Dict, Optional
+from typing                                 import Any, Dict, Optional, List
 from sqlalchemy                             import desc, select
 from pydantic                               import BaseModel, Field
 from common.db.dependencies                 import DBSession
@@ -34,6 +34,9 @@ class IEsource_data(BaseModel):
     criteria:        Optional[str]
     split_yn:        Optional[bool]
     query_mapped_yn: Optional[bool]
+    tags:            Optional[List[str]]
+    notes:           Optional[str]
+
 
 class IEsplit_data(BaseModel):
     criteria_id:     int
@@ -85,7 +88,9 @@ async def handler(form: KitsaAdminIESplitDetailForm, db:DBSession) -> Dict[str, 
             maximum_age=ie_source.maximum_age,
             criteria=ie_source.criteria,
             split_yn=ie_source.split_yn,
-            query_mapped_yn=ie_source.query_mapped_yn
+            query_mapped_yn=ie_source.query_mapped_yn,
+            tags=ie_source.tags,
+            notes=ie_source.notes,
         )
         ie_split_data = [IEsplit_data(
             criteria_id=rec.criteria_id,
