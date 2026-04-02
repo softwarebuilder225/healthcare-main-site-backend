@@ -78,6 +78,8 @@ async def get_criteria_query_map_details(db: DBSession, ie_source: IESource, cri
             "trial_id": ie_source.trial_id,
             "split_yn": ie_source.split_yn,
             "query_mapped_yn": ie_source.query_mapped_yn,
+            "tags": ie_source.tags,
+            "notes": ie_source.notes,
         },
         "inclusion": [],
         "exclusion": []
