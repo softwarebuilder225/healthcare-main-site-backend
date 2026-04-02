@@ -51,6 +51,7 @@ class PostCreateRequest(BaseModel):
     tags: Optional[List[str]] = Field(default=None, description="List of tags (max 20, each max 50 chars)")
     parent_post_id: Optional[int] = Field(None, description="ID of parent post (for reposts)")
     media: Optional[List[MediaCreateRequest]] = Field(default=None, description="List of media metadata (files uploaded separately)")
+    post_metadata: Optional[Dict] = Field(default={}, description="Additional metadata for the post (optional free-form JSON)")
     
     # Server-side fields (populated from user_context, not from request body)
     user_id: Optional[int] = Field(default=None, description="User ID (derived from user_context)")
@@ -74,6 +75,7 @@ class PostResponse(BaseModel):
     user_id: int
     organization_id: Optional[int]
     content: str
+    post_metadata: dict
     post_type: str
     visibility: str
     tags: List[str]
@@ -255,6 +257,7 @@ async def handler(request: PostCreateRequest, db: DBSession):
             user_id=request.user_id,
             organization_id=request.organization_id,
             content=request.content,
+            post_metadata=request.post_metadata,
             post_type=request.post_type,
             visibility=request.visibility,
             tags=tags_list,
@@ -299,6 +302,7 @@ async def handler(request: PostCreateRequest, db: DBSession):
             user_id=new_post.user_id,
             organization_id=new_post.organization_id,
             content=new_post.content,
+            post_metadata=new_post.post_metadata,
             post_type=new_post.post_type.value,
             visibility=new_post.visibility.value,
             tags=new_post.tags,
@@ -354,9 +358,10 @@ if __name__ == "__main__":
     
     # Test case: User creating a post with media
     request = PostCreateRequest(
-        user_id=1,
+        user_id=69,
         organization_id=1,
         content="Excited to announce our new Phase III clinical trial for cancer treatment!",
+        post_metadata={"trial_id": "CT-12345", "disease_area": "oncology", "phase": "III"},
         post_type=PostType.TRIAL_ANNOUNCEMENT,
         visibility=VisibilityType.PUBLIC,
         tags=["oncology", "phase3", "clinical-trial"],
@@ -382,5 +387,5 @@ if __name__ == "__main__":
     
     print("🧪 Testing Post Creation Handler")
     print("=" * 50)
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='m')
     print(result)
