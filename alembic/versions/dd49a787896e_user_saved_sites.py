@@ -42,7 +42,6 @@ def upgrade() -> None:
     [
         sa.ForeignKeyConstraint(['user_id'], ['users.users.id'], ondelete='CASCADE'),
         sa.ForeignKeyConstraint(['site_id'], ['sites.sites.id'], ondelete='CASCADE'),
-        sa.ForeignKeyConstraint(['created_by'], ['users.users.id']),
         sa.PrimaryKeyConstraint('id'),
         sa.UniqueConstraint('user_id', 'site_id', name='uq_user_saved_sites'),
     ],
