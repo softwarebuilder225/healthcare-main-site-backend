@@ -37,6 +37,11 @@ from social.posts.comments.handler_social_posts_comment_create import handler as
 from social.posts.comments.handler_social_posts_comment_list import handler as handler_comment_list, CommentListRequest
 from social.posts.comments.handler_social_posts_comment_delete import handler as handler_comment_delete, CommentDeleteRequest
 
+# Bookmark handlers (create, delete, list)
+from social.posts.bookmark.handler_social_posts_bookmark_create import handler as handler_bookmark_create, BookmarkCreateRequest
+from social.posts.bookmark.handler_social_posts_bookmark_delete import handler as handler_bookmark_delete, BookmarkDeleteRequest
+from social.posts.bookmark.handler_social_posts_bookmark_list import handler as handler_bookmark_list, BookmarkListRequest
+
 from common.sqlalchemy_models.social.enums import EntityType
 
 # Create router with prefix and tag
@@ -924,3 +929,75 @@ async def delete_comment(
         logger.warning(f"Cache invalidation failed after comment deletion: {e}")
 
     return result
+
+
+# -----------------------------------------
+# Bookmarks
+# -----------------------------------------
+
+@with_rate_limit(requests=60, window=60)
+@social_router.post("/posts/{post_uq_id}/bookmarks", summary="Bookmark a post")
+async def bookmark_post(
+    post_uq_id: str,
+    request: BookmarkCreateRequest,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Save a post to the current user's bookmarks.
+
+    - **post_uq_id**: Unique ID of the post to bookmark
+    - **collection**: Optional label to organise bookmarks (e.g. "Read later", "Research")
+
+    Returns the created bookmark ID and collection.
+    """
+    request.post_uq_id = post_uq_id
+    request.user_id = user_context["user_id"]
+    return await handler_bookmark_create(request, db)
+
+
+@with_rate_limit(requests=60, window=60)
+@social_router.delete("/posts/{post_uq_id}/bookmarks", summary="Remove a bookmark")
+async def unbookmark_post(
+    post_uq_id: str,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Remove a post from the current user's bookmarks. Idempotent – returns success even if not bookmarked.
+
+    - **post_uq_id**: Unique ID of the post to unbookmark
+    """
+    request = BookmarkDeleteRequest(
+        post_uq_id=post_uq_id,
+        user_id=user_context["user_id"]
+    )
+    return await handler_bookmark_delete(request, db)
+
+
+@with_rate_limit(requests=60, window=60)
+@social_router.get("/posts/bookmarks", summary="List bookmarked posts")
+async def list_bookmarks(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    collection: Optional[str] = Query(None, description="Filter by collection name (omit for all bookmarks)"),
+    page: int = Query(0, ge=0, description="Page number (0-based)"),
+    limit: int = Query(20, ge=1, le=100, description="Number of bookmarks per page")
+):
+    """
+    Get the current user's bookmarked posts, newest bookmark first.
+
+    - **collection**: Filter to a specific collection (optional)
+    - **page**: Page number (0-based, default 0)
+    - **limit**: Posts per page (1–100, default 20)
+
+    Returns paginated bookmarked posts with full post details, author info, and media.
+    Deleted posts are silently excluded from results.
+    """
+    request = BookmarkListRequest(
+        user_id=user_context["user_id"],
+        collection=collection,
+        page=page,
+        limit=limit
+    )
+    return await handler_bookmark_list(request, db)
