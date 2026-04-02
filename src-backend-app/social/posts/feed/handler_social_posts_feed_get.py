@@ -67,6 +67,7 @@ class FeedPostResponse(BaseModel):
     post_id: int
     author: PostAuthorInfo
     content: str
+    post_metadata: dict
     post_type: str
     visibility: str
     tags: List[str]
@@ -368,6 +369,7 @@ async def handler(request: FeedRequest, db: DBSession):
                 post_id=post.id,
                 author=author,
                 content=post.content,
+                post_metadata=post.post_metadata or {},
                 post_type=post.post_type.value,
                 visibility=post.visibility.value,
                 tags=post.tags or [],
@@ -418,10 +420,10 @@ if __name__ == "__main__":
     
     # Test case: Get feed for user
     request = FeedRequest(
-        user_id=1,
+        user_id=69,
         page=0,
         limit=20
     )
     
-    result = test_handler(handler, request, stage='dev')
+    result = test_handler(handler, request, stage='dev', db='m')
     print(result)
