@@ -25,23 +25,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from common.utils.utils_websocket import websocket_manager
 from common.cache.route_cache import invalidate_cache_for_entities
 from common.cache.redis_config import get_redis_client
+from common.db.session import get_async_session
 from common.sqlalchemy_models.social.social_media import Follow
 
 logger = logging.getLogger(__name__)
 
 
 async def get_follower_user_ids(
-    db: AsyncSession,
     poster_user_id: int,
-    poster_org_id: Optional[int]
+    poster_org_id: Optional[int],
+    db: Optional[AsyncSession] = None
 ) -> List[int]:
     """
     Get list of user_ids who follow the poster.
     
+    Opens its own DB session so it is safe to call from background tasks
+    (where the original request-scoped session may already be closed).
+    
     Args:
-        db: Database session
         poster_user_id: User ID of poster (always set)
         poster_org_id: Org ID if posting as org (None if personal post)
+        db: Unused – kept for backwards compatibility only. A fresh session
+            is always created internally.
     
     Returns:
         List of user_ids who follow this poster
@@ -66,8 +71,9 @@ async def get_follower_user_ids(
                 Follow.follower_user_id.isnot(None)  # Only user followers
             ).distinct()
         
-        result = await db.execute(query)
-        follower_user_ids = [row[0] for row in result.fetchall() if row[0] is not None]
+        async with get_async_session() as session:
+            result = await session.execute(query)
+            follower_user_ids = [row[0] for row in result.fetchall() if row[0] is not None]
         
         logger.info(
             f"Found {len(follower_user_ids)} followers for "
