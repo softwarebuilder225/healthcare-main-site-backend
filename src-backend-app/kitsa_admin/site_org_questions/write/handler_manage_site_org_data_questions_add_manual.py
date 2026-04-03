@@ -34,6 +34,8 @@ from common.sqlalchemy_models.user.org_data import (
     OrgDataQuestionRegistry
 )
 
+from common.sqlalchemy_models.user.user_data import UserDataQuestionGroups, UserDataQuestionRegistry
+
 
 class UpsertSiteOrgDataForm(BaseModel):
     """Request model for upserting site and org data questions from Excel file"""
@@ -89,7 +91,7 @@ async def _process_data(
         questions_df: DataFrame containing questions data
         group_model: SQLAlchemy model for groups (SiteDataQuestionGroups or OrgDataQuestionGroups)
         question_model: SQLAlchemy model for questions (SiteDataQuestionRegistry or OrgDataQuestionRegistry)
-        data_type: String identifier ("site" or "org") for logging purposes
+        data_type: String identifier ("site", "org" or "user") for logging purposes
     
     Returns:
         Dictionary with summary statistics
@@ -295,6 +297,8 @@ async def handler(form: UpsertSiteOrgDataForm, db: DBSession):
         site_questions_df = pd.read_excel(excel_file_path, sheet_name='site_questions')
         org_groups_df = pd.read_excel(excel_file_path, sheet_name='org_groups')
         org_questions_df = pd.read_excel(excel_file_path, sheet_name='org_questions')
+        user_groups_df = pd.read_excel(excel_file_path, sheet_name='user_groups')
+        user_questions_df = pd.read_excel(excel_file_path, sheet_name='user_questions')
         
         # Clean data for all dataframes
         for df in [site_groups_df, site_questions_df, org_groups_df, org_questions_df]:
@@ -326,6 +330,16 @@ async def handler(form: UpsertSiteOrgDataForm, db: DBSession):
             question_model=OrgDataQuestionRegistry,
             data_type="org"
         )
+
+        # Process User Data
+        user_summary = await _process_data(
+            db=db,
+            groups_df=user_groups_df,
+            questions_df=user_questions_df,
+            group_model=UserDataQuestionGroups,
+            question_model=UserDataQuestionRegistry,
+            data_type="user"
+        )
         
         # Commit the transaction
         await db.commit()
@@ -334,7 +348,8 @@ async def handler(form: UpsertSiteOrgDataForm, db: DBSession):
         # Prepare summary statistics
         summary_data = {
             "site_data": site_summary,
-            "org_data": org_summary
+            "org_data": org_summary,
+            "user_data": user_summary,
         }
         
         return StandardResponse(
@@ -355,7 +370,7 @@ async def handler(form: UpsertSiteOrgDataForm, db: DBSession):
 
 if __name__ == '__main__':
     import os
-    os.environ["STAGE"] = "prd"
+    os.environ["STAGE"] = "dev"
 
 
     from common.utils.utils_test import test_handler
@@ -370,7 +385,7 @@ if __name__ == '__main__':
         validate_tiers=True
     )
     
-    result = test_handler(handler, request, stage='prd')
+    result = test_handler(handler, request, stage='dev', db='m')
     
     # Convert the StandardResponse to a dictionary for JSON serialization
     if hasattr(result, 'model_dump'):
