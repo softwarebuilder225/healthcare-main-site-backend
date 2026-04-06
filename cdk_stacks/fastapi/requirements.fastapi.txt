@@ -9,7 +9,7 @@ pydantic[email]
 pydantic-settings
 gunicorn
 httpx
-python-jose[cryptography]
+cryptography
 bcrypt
 python-multipart
 email-validator
