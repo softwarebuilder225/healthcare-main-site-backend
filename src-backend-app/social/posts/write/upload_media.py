@@ -71,11 +71,14 @@ async def upload_post_media(
         
         results = await uploader.upload_single(request)
         
-        # Get image metadata
-        img = Image.open(BytesIO(file_data))
-        width, height = img.size
-        file_size = len(file_data)
-        mime_type = f"image/{img.format.lower()}" if img.format else "image/jpeg"
+        # Derive width/height from the processed (resized) image so metadata
+        # reflects what is actually stored, not the original raw dimensions.
+        # Simulate the same thumbnail() call that process_image performs.
+        _img = Image.open(BytesIO(file_data))
+        _img.thumbnail((1024, 1024), Image.Resampling.LANCZOS)  # matches gallery original variant
+        width, height = _img.size
+        file_size = results.results["original"].file_size
+        mime_type = "image/webp"  # uploader always converts to WebP
         
         return {
             "media_original_url": results.variant_urls["original"],
