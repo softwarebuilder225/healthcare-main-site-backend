@@ -234,3 +234,59 @@ async def check_auth_and_refresh(
         force_refresh=force_refresh
     )
     return await auth_check_handler(auth_data, db)
+
+
+# ──────────────────────────────────────────────────────────────────────
+# JWKS endpoint – public, no authentication required
+# ──────────────────────────────────────────────────────────────────────
+
+@auth_router.get("/.well-known/jwks.json", include_in_schema=True)
+async def jwks_json(request: Request):
+    """
+    Return the JSON Web Key Set (JWKS) for this server's JWT signing keys.
+
+    The response contains the RSA public keys for the current and previous
+    KMS signing keys so that external consumers (mobile apps, third-party
+    integrations) can verify tokens without calling back to this server.
+
+    Keys are cached in-process for up to 1 hour; the Cache-Control header
+    instructs downstream caches (CloudFront, proxies, browsers) to hold the
+    response for 5 minutes before re-validating.
+    """
+    from fastapi.responses import JSONResponse
+    from common.auth.secrets import get_kms_key_arns, build_jwk_from_key_arn
+    from common.utils.config_settings import get_settings
+    from common.auth.jwt_utils import get_project_and_stage
+
+    project_name, stage = get_project_and_stage()
+
+    try:
+        arns  = get_kms_key_arns(project_name, stage)
+        keys  = []
+
+        for role in ("current", "previous"):
+            arn = (arns or {}).get(role, "")
+            if not arn:
+                continue
+            try:
+                keys.append(build_jwk_from_key_arn(arn))
+            except Exception as e:
+                logger.warning(f"Could not build JWK for {role} key ({arn}): {e}")
+
+        if not keys:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "JWKS keys are temporarily unavailable"},
+            )
+
+        return JSONResponse(
+            content={"keys": keys},
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+
+    except Exception as e:
+        logger.error(f"Error serving JWKS: {e}")
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "JWKS keys are temporarily unavailable"},
+        )

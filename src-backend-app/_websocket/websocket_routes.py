@@ -24,7 +24,7 @@ MAX_MESSAGE_SIZE = 1024 * 1024  # 1MB
 @websocket_router.websocket("")
 async def websocket_endpoint(
     websocket: WebSocket,
-    kitsa_access_token: Optional[str] = Cookie(None)
+    kitsa_access_token: Optional[str] = Cookie(None),
 ):
     """
     Unified WebSocket endpoint for all real-time features.
@@ -44,21 +44,33 @@ async def websocket_endpoint(
     """
     connection_id = None
     current_user = None
-    
+
+    effective_token = kitsa_access_token
+
     try:
         # Connect and get deterministic connection_id
-        connection_id = await websocket_manager.connect(websocket, kitsa_access_token)
-        
+        connection_id = await websocket_manager.connect(websocket, effective_token)
+
         # Validate token
-        if not kitsa_access_token:
+        if not effective_token:
             await websocket_manager.send_message(
                 connection_id,
                 Message(type='error', message='Authentication required')
             )
             websocket_manager.disconnect(connection_id)
             return
-        
-        current_user = decode_token(kitsa_access_token)
+
+        try:
+            current_user = decode_token(effective_token)
+        except Exception as token_err:
+            # Covers old HS256 tokens (no kid), expired tokens, signature failures, etc.
+            logger.warning(f"WebSocket token invalid for connection {connection_id}: {token_err}")
+            await websocket_manager.send_message(
+                connection_id,
+                Message(type='error', message='Invalid or expired token - please log in again')
+            )
+            websocket_manager.disconnect(connection_id)
+            return
         if not current_user or not current_user.get('sub'):
             await websocket_manager.send_message(
                 connection_id,
