@@ -119,6 +119,10 @@ class fastapi_stack(Stack):
         # kms:Sign       – sign new tokens with the current key
         # kms:GetPublicKey – fetch public key for token verification (current + previous)
         # kms:DescribeKey  – required alongside GetPublicKey by the KMS API
+        # IAM KMS policies must reference key ARNs, not alias ARNs — alias ARNs are
+        # only valid for IAM actions that operate on the alias itself (kms:CreateAlias etc.).
+        # For cryptographic operations (Sign/GetPublicKey/DescribeKey) we use resource="*"
+        # and scope the grant with kms:ResourceAliases so only our JWT keys are covered.
         policy_kms_jwt_access = _iam.PolicyStatement(
             actions = [
                 "kms:Sign",
@@ -126,10 +130,15 @@ class fastapi_stack(Stack):
                 "kms:DescribeKey",
             ],
             effect = _iam.Effect.ALLOW,
-            resources = [
-                f"arn:aws:kms:{env_region}:{env_account}:alias/{project_name}-{stage}-jwt-current",
-                f"arn:aws:kms:{env_region}:{env_account}:alias/{project_name}-{stage}-jwt-previous",
-            ]
+            resources = ["*"],
+            conditions = {
+                "ForAnyValue:StringLike": {
+                    "kms:ResourceAliases": [
+                        f"alias/{project_name}-{stage}-jwt-current",
+                        f"alias/{project_name}-{stage}-jwt-previous",
+                    ]
+                }
+            }
         )
 
         policy_secret_access = _iam.PolicyStatement(
