@@ -22,6 +22,7 @@ from typing import Optional, Dict, Any, List
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common.db.session import get_async_session
 from common.utils.utils_websocket import websocket_manager
 from common.cache.route_cache import invalidate_cache_for_entities
 from common.cache.redis_config import get_redis_client
@@ -187,63 +188,67 @@ async def push_post_update_to_followers(
 
 
 async def notify_followers_post_created(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_data: Dict[str, Any]
 ) -> Dict[str, int]:
     """
     Notify followers when new post is created.
-    
-    Convenience wrapper for push_post_update_to_followers.
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_created",
-        post_data=post_data,
-        post_uq_id=post_data.get("post_uq_id")
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_created",
+            post_data=post_data,
+            post_uq_id=post_data.get("post_uq_id")
+        )
 
 
 async def notify_followers_post_edited(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_data: Dict[str, Any]
 ) -> Dict[str, int]:
     """
     Notify followers when post is edited.
-    
-    Convenience wrapper for push_post_update_to_followers.
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_edited",
-        post_data=post_data,
-        post_uq_id=post_data.get("post_uq_id")
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_edited",
+            post_data=post_data,
+            post_uq_id=post_data.get("post_uq_id")
+        )
 
 
 async def notify_followers_post_deleted(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_uq_id: str
 ) -> Dict[str, int]:
     """
     Notify followers when post is deleted.
-    
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     Sends minimal data (just post_uq_id) since post content is removed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_deleted",
-        post_data={"post_uq_id": post_uq_id},
-        post_uq_id=post_uq_id
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_deleted",
+            post_data={"post_uq_id": post_uq_id},
+            post_uq_id=post_uq_id
+        )

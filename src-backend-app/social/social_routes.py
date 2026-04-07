@@ -303,10 +303,11 @@ async def create_post(
         # Extract post data from result for push notification
         post_data = result.data if hasattr(result, 'data') and result.data else {}
         
-        # Push to followers in background (non-blocking)
+        # Push to followers in background (non-blocking).
+        # NOTE: Do NOT pass `db` here — the function opens its own session so
+        # it is not affected by the request session being closed concurrently.
         asyncio.create_task(
             notify_followers_post_created(
-                db=db,
                 user_id=user_id,
                 org_id=active_org_id,
                 post_data=post_data
@@ -424,10 +425,11 @@ async def edit_post(
         # Extract post data from result for push notification
         post_data = result.data if hasattr(result, 'data') and result.data else {}
         
-        # Push to followers in background (non-blocking)
+        # Push to followers in background (non-blocking).
+        # NOTE: Do NOT pass `db` here — the function opens its own session so
+        # it is not affected by the request session being closed concurrently.
         asyncio.create_task(
             notify_followers_post_edited(
-                db=db,
                 user_id=user_id,
                 org_id=active_org_id,
                 post_data=post_data
@@ -526,10 +528,11 @@ async def delete_post(
         from _websocket.social.utils_push_to_followers import notify_followers_post_deleted
         import asyncio
         
-        # Push to followers in background (non-blocking)
+        # Push to followers in background (non-blocking).
+        # NOTE: Do NOT pass `db` here — the function opens its own session so
+        # it is not affected by the request session being closed concurrently.
         asyncio.create_task(
             notify_followers_post_deleted(
-                db=db,
                 user_id=user_id,
                 org_id=active_org_id,
                 post_uq_id=request.post_uq_id
