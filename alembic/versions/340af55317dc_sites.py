@@ -1,7 +1,7 @@
 """Sites
 
 Revision ID: 340af55317dc
-Revises: 21293fff54de
+Revises: bff9976a6741
 Create Date: 2025-04-21 00:10:31.601014
 
 """
@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import ENUM
 
 # revision identifiers, used by Alembic.
 revision: str = '340af55317dc'
-down_revision: Union[str, None] = '21293fff54de'
+down_revision: Union[str, None] = 'bff9976a6741'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -1,8 +1,9 @@
-from fastapi import APIRouter, UploadFile, File, Depends
+from fastapi import APIRouter, UploadFile, File, Depends, Query
 
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext
 from common.security import with_rate_limit
+from common.cache.route_cache import with_cache, with_cache_invalidation
 
 
 # -----------------------
@@ -13,6 +14,10 @@ from profiles.user.info.handler_get_user_profile          import handler as get_
 from profiles.user.info.handler_put_user_profile          import handler as put_user_profile_handler, UserProfileContactForm
 from profiles.user.info.handler_put_user_profile_photo    import handler as put_user_profile_photo_handler, UserProfilePhotoForm
 from profiles.user.info.handler_delete_user_profile_photo import handler as delete_user_profile_photo_handler
+
+from profiles.user.qa.handler_profile_user_get_qa         import handler as handler_get_user_qa, UserDataDisplayRequest
+from profiles.user.qa.handler_profile_user_get_qa_def     import handler as handler_get_user_qa_def, QuestionDefinitionsRequest as UserQuestionDefinitionsRequest
+from profiles.user.qa.handler_profile_user_update_qa      import handler as handler_update_user_qa, UpdateUserQAForm
 
 
 # Create router for user profile management
@@ -136,3 +141,80 @@ async def delete_user_profile_photo(
     """
     user_id = user_context["user_id"]
     return await delete_user_profile_photo_handler(user_id, db)
+
+
+# -----------------------------------------
+# User Questions & Answers
+# -----------------------------------------
+
+# Get User Q&A Answers Data
+@with_rate_limit(requests=50, window=60)  # 50 requests per minute
+@profile_user_router.get("/qa", summary="Get user Q&A data")
+@with_cache(key="profile/user/qa", invalidation_keys=["user_id"])
+async def get_user_qa(
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get current user's Q&A data organized by groups.
+
+    **Permissions Required:**
+    - Must be authenticated
+
+    **Returns:**
+    Dictionary of group_name: {question_id: value} pairs
+    """
+    user_id = user_context["user_id"]
+    request = UserDataDisplayRequest(user_id=user_id)
+    return await handler_get_user_qa(request, db)
+
+
+# Get User Q&A Question Definitions
+@with_rate_limit(requests=50, window=60)  # 50 requests per minute
+@profile_user_router.get("/qa/def", summary="Get question definitions for user Q&A form")
+@with_cache(key="profile/user/qa_def", invalidation_keys=["user_id"])
+async def get_user_qa_definitions(
+    user_context: CurrentUserContext,
+    db: DBSession,
+    include_inactive: bool = Query(False, description="Include inactive questions")
+):
+    """
+    Get question definitions to populate the user Q&A edit form.
+    Returns all questions organized by groups with their configuration and allowed values.
+
+    **Permissions Required:**
+    - Must be authenticated
+
+    **Parameters:**
+    - **include_inactive**: Include inactive questions (default: false)
+
+    **Returns:**
+    All question groups and their question definitions
+    """
+    request = UserQuestionDefinitionsRequest(include_inactive=include_inactive)
+    return await handler_get_user_qa_def(request, db)
+
+
+# Update User Q&A Answers
+@with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
+@profile_user_router.put("/qa", summary="Update user Q&A information")
+@with_cache_invalidation(keys=["profile/user/qa", "profile/user/qa_def"], invalidation_keys=["user_id"])
+async def update_user_qa(
+    user_context: CurrentUserContext,
+    qa_data: UpdateUserQAForm,
+    db: DBSession
+):
+    """
+    Update Q&A information for the current user.
+
+    **Permissions Required:**
+    - Must be authenticated
+
+    **Parameters:**
+    - **answers**: Dictionary of question_id: answer_value pairs
+
+    **Returns:**
+    Summary of updated questions
+    """
+    qa_data.user_id = user_context["user_id"]
+    return await handler_update_user_qa(qa_data, db)
