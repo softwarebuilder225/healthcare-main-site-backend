@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Query, Depends, Request, File, UploadFile
+from fastapi import APIRouter, Query, Request
+import asyncio
 import logging
 from typing import List, Optional
 
@@ -42,7 +43,11 @@ from social.posts.bookmark.handler_social_posts_bookmark_create import handler a
 from social.posts.bookmark.handler_social_posts_bookmark_delete import handler as handler_bookmark_delete, BookmarkDeleteRequest
 from social.posts.bookmark.handler_social_posts_bookmark_list import handler as handler_bookmark_list, BookmarkListRequest
 
-from common.sqlalchemy_models.social.enums import EntityType
+from _websocket.social.utils_push_to_followers import (
+    notify_followers_post_created,
+    notify_followers_post_edited,
+    notify_followers_post_deleted,
+)
 
 # Create router with prefix and tag
 social_router = APIRouter()
@@ -278,50 +283,39 @@ async def create_post(
         request.organization_id = None
     
     result = await handler_post_create(request, db)
-    
-    # Invalidate feed cache for the poster (so their new post appears in their feed immediately)
-    try:
-        redis = await get_redis_client()
-        if redis:
-            # Invalidate all feed cache entries for this user (all pages/limits)
-            # Pattern: social/feed:user_id={user_id}:hash=*
-            await invalidate_cache_for_entities(
-                keys=["social/feed"],
-                invalidation_params={"user_id": user_id},
-                redis=redis
-            )
-            logger.info(f"Invalidated feed cache for user_id={user_id} after post creation")
-    except Exception as e:
-        logger.warning(f"Feed cache invalidation failed after post creation: {e}")
-    
-    # Hybrid approach: Push to online users, invalidate cache for offline users
-    try:
-        # Import push notification utility
-        from _websocket.social.utils_push_to_followers import notify_followers_post_created
-        import asyncio
-        
-        # Extract post data from result for push notification
-        post_data = result.data if hasattr(result, 'data') and result.data else {}
-        
+
+    if result.data:
+        # Invalidate feed cache for the poster immediately (before background task runs)
+        try:
+            redis = await get_redis_client()
+            if redis:
+                await invalidate_cache_for_entities(
+                    keys=["social/feed", "social/posts/list"],
+                    invalidation_params={"user_id": user_id},
+                    redis=redis
+                )
+                logger.info(f"Invalidated feed cache for user_id={user_id} after post creation")
+        except Exception as e:
+            logger.warning(f"Feed cache invalidation failed after post creation: {e}")
+
         # Push to followers in background (non-blocking).
-        # NOTE: Do NOT pass `db` here — the function opens its own session so
-        # it is not affected by the request session being closed concurrently.
-        asyncio.create_task(
-            notify_followers_post_created(
-                user_id=user_id,
-                org_id=active_org_id,
-                post_data=post_data
+        # notify_followers_post_created opens its own DB session so it is safe
+        # to run after the request's session closes.
+        try:
+            asyncio.create_task(
+                notify_followers_post_created(
+                    user_id=user_id,
+                    org_id=active_org_id,
+                    post_data=result.data
+                )
             )
-        )
-        
-        logger.info(
-            f"Post created and push notification scheduled: "
-            f"post_uq_id={post_data.get('post_uq_id')}, user_id={user_id}, org_id={active_org_id}"
-        )
-    except Exception as e:
-        # Don't fail the request if push fails
-        logger.warning(f"Failed to schedule push notification: {e}")
-    
+            logger.info(
+                f"Post created and push notification scheduled: "
+                f"post_uq_id={result.data.get('post_uq_id')}, user_id={user_id}, org_id={active_org_id}"
+            )
+        except Exception as e:
+            logger.warning(f"Failed to schedule push notification: {e}")
+
     return result
 
 
@@ -400,50 +394,39 @@ async def edit_post(
     request.organization_id = active_org_id
     
     result = await handler_post_edit(request, db)
-    
-    # Invalidate feed cache for the poster (so their edited post appears updated in their feed immediately)
-    try:
-        redis = await get_redis_client()
-        if redis:
-            # Invalidate all feed cache entries for this user (all pages/limits)
-            # Pattern: social/feed:user_id={user_id}:hash=*
-            await invalidate_cache_for_entities(
-                keys=["social/feed"],
-                invalidation_params={"user_id": user_id},
-                redis=redis
-            )
-            logger.info(f"Invalidated feed cache for user_id={user_id} after post edit")
-    except Exception as e:
-        logger.warning(f"Feed cache invalidation failed after post edit: {e}")
-    
-    # Hybrid approach: Push to online users, invalidate cache for offline users
-    try:
-        # Import push notification utility
-        from _websocket.social.utils_push_to_followers import notify_followers_post_edited
-        import asyncio
-        
-        # Extract post data from result for push notification
-        post_data = result.data if hasattr(result, 'data') and result.data else {}
-        
+
+    if result.data:
+        # Invalidate feed cache for the poster immediately (before background task runs)
+        try:
+            redis = await get_redis_client()
+            if redis:
+                await invalidate_cache_for_entities(
+                    keys=["social/feed", "social/posts/list"],
+                    invalidation_params={"user_id": user_id},
+                    redis=redis
+                )
+                logger.info(f"Invalidated feed cache for user_id={user_id} after post edit")
+        except Exception as e:
+            logger.warning(f"Feed cache invalidation failed after post edit: {e}")
+
         # Push to followers in background (non-blocking).
-        # NOTE: Do NOT pass `db` here — the function opens its own session so
-        # it is not affected by the request session being closed concurrently.
-        asyncio.create_task(
-            notify_followers_post_edited(
-                user_id=user_id,
-                org_id=active_org_id,
-                post_data=post_data
+        # notify_followers_post_edited opens its own DB session so it is safe
+        # to run after the request's session closes.
+        try:
+            asyncio.create_task(
+                notify_followers_post_edited(
+                    user_id=user_id,
+                    org_id=active_org_id,
+                    post_data=result.data
+                )
             )
-        )
-        
-        logger.info(
-            f"Post edited and push notification scheduled: "
-            f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
-        )
-    except Exception as e:
-        # Don't fail the request if push fails
-        logger.warning(f"Failed to schedule push notification: {e}")
-    
+            logger.info(
+                f"Post edited and push notification scheduled: "
+                f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
+            )
+        except Exception as e:
+            logger.warning(f"Failed to schedule push notification: {e}")
+
     return result
 
 
@@ -514,7 +497,7 @@ async def delete_post(
             # Invalidate all feed cache entries for this user (all pages/limits)
             # Pattern: social/feed:user_id={user_id}:hash=*
             await invalidate_cache_for_entities(
-                keys=["social/feed"],
+                keys=["social/feed", "social/posts/list"],
                 invalidation_params={"user_id": user_id},
                 redis=redis
             )
@@ -522,27 +505,30 @@ async def delete_post(
     except Exception as e:
         logger.warning(f"Feed cache invalidation failed after post deletion: {e}")
     
-    # Hybrid approach: Push to online users, invalidate cache for offline users
+    # Hybrid approach: Push to online users, invalidate cache for offline users.
+    # Only notify followers when the ENTIRE post is deleted; media-only deletes
+    # leave the post in place so followers should not remove it from their feed.
     try:
-        # Import push notification utility
-        from _websocket.social.utils_push_to_followers import notify_followers_post_deleted
-        import asyncio
-        
-        # Push to followers in background (non-blocking).
-        # NOTE: Do NOT pass `db` here — the function opens its own session so
-        # it is not affected by the request session being closed concurrently.
-        asyncio.create_task(
-            notify_followers_post_deleted(
-                user_id=user_id,
-                org_id=active_org_id,
-                post_uq_id=request.post_uq_id
+        post_fully_deleted = (
+            result.data.get("post_deleted", False) if isinstance(result.data, dict)
+            else getattr(result.data, "post_deleted", False)
+        )
+        if post_fully_deleted:
+            # Push to followers in background (non-blocking).
+            # notify_followers_post_deleted opens its own DB session so it is safe
+            # to run after the request's session closes.
+            asyncio.create_task(
+                notify_followers_post_deleted(
+                    user_id=user_id,
+                    org_id=active_org_id,
+                    post_uq_id=request.post_uq_id
+                )
             )
-        )
-        
-        logger.info(
-            f"Post deleted and push notification scheduled: "
-            f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
-        )
+            
+            logger.info(
+                f"Post deleted and push notification scheduled: "
+                f"post_uq_id={request.post_uq_id}, user_id={user_id}, org_id={active_org_id}"
+            )
     except Exception as e:
         # Don't fail the request if push fails
         logger.warning(f"Failed to schedule push notification: {e}")
@@ -670,17 +656,17 @@ async def like_post(
     request.user_id = user_context["user_id"]
     result = await handler_post_like(request, db)
 
-    # Invalidate feed cache so like count reflects immediately
-    try:
-        redis = await get_redis_client()
-        if redis:
-            await invalidate_cache_for_entities(
-                keys=["social/feed"],
-                invalidation_params={"user_id": request.user_id},
-                redis=redis
-            )
-    except Exception as e:
-        logger.warning(f"Cache invalidation failed after like: {e}")
+    if result.data:
+        try:
+            redis = await get_redis_client()
+            if redis:
+                await invalidate_cache_for_entities(
+                    keys=["social/feed"],
+                    invalidation_params={"user_id": request.user_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.warning(f"Cache invalidation failed after like: {e}")
 
     return result
 
@@ -702,16 +688,17 @@ async def unlike_post(
     request.user_id = user_context["user_id"]
     result = await handler_post_unlike(request, db)
 
-    try:
-        redis = await get_redis_client()
-        if redis:
-            await invalidate_cache_for_entities(
-                keys=["social/feed"],
-                invalidation_params={"user_id": request.user_id},
-                redis=redis
-            )
-    except Exception as e:
-        logger.warning(f"Cache invalidation failed after unlike: {e}")
+    if result.data:
+        try:
+            redis = await get_redis_client()
+            if redis:
+                await invalidate_cache_for_entities(
+                    keys=["social/feed"],
+                    invalidation_params={"user_id": request.user_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.warning(f"Cache invalidation failed after unlike: {e}")
 
     return result
 
@@ -764,17 +751,29 @@ async def repost_post(
     request.org_id = user_context.get("active_org_id")
     result = await handler_post_repost(request, db)
 
-    # Invalidate feed cache so the repost appears immediately
-    try:
-        redis = await get_redis_client()
-        if redis:
-            await invalidate_cache_for_entities(
-                keys=["social/feed"],
-                invalidation_params={"user_id": request.user_id},
-                redis=redis
+    if result.data:
+        try:
+            redis = await get_redis_client()
+            if redis:
+                await invalidate_cache_for_entities(
+                    keys=["social/feed", "social/posts/list"],
+                    invalidation_params={"user_id": request.user_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.warning(f"Cache invalidation failed after repost: {e}")
+
+        # A repost creates a new post — notify reposter's followers in background
+        try:
+            asyncio.create_task(
+                notify_followers_post_created(
+                    user_id=request.user_id,
+                    org_id=request.org_id,
+                    post_data=result.data
+                )
             )
-    except Exception as e:
-        logger.warning(f"Cache invalidation failed after repost: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to schedule push notification after repost: {e}")
 
     return result
 
@@ -846,17 +845,24 @@ async def create_comment(
     request.user_id = user_context["user_id"]
     result = await handler_comment_create(request, db)
 
-    # Invalidate comment list cache so the new comment is visible immediately
-    try:
-        redis = await get_redis_client()
-        if redis:
-            await invalidate_cache_for_entities(
-                keys=["social/posts/comments"],
-                invalidation_params={"post_uq_id": request.post_uq_id},
-                redis=redis
-            )
-    except Exception as e:
-        logger.warning(f"Cache invalidation failed after comment creation: {e}")
+    if result.data:
+        try:
+            redis = await get_redis_client()
+            if redis:
+                # Invalidate comment list for this post
+                await invalidate_cache_for_entities(
+                    keys=["social/posts/comments"],
+                    invalidation_params={"post_uq_id": request.post_uq_id},
+                    redis=redis
+                )
+                # Bust feed cache so updated comment_count is visible (consistent with likes)
+                await invalidate_cache_for_entities(
+                    keys=["social/feed"],
+                    invalidation_params={"user_id": request.user_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.warning(f"Cache invalidation failed after comment creation: {e}")
 
     return result
 
@@ -919,17 +925,24 @@ async def delete_comment(
     request.is_admin = user_context.get("is_admin", False)
     result = await handler_comment_delete(request, db)
 
-    # Invalidate comment list cache for the post
-    try:
-        redis = await get_redis_client()
-        if redis and result.data and result.data.get("post_uq_id"):
-            await invalidate_cache_for_entities(
-                keys=["social/posts/comments"],
-                invalidation_params={"post_uq_id": result.data["post_uq_id"]},
-                redis=redis
-            )
-    except Exception as e:
-        logger.warning(f"Cache invalidation failed after comment deletion: {e}")
+    if result.data and result.data.get("post_uq_id"):
+        try:
+            redis = await get_redis_client()
+            if redis:
+                # Invalidate comment list for this post
+                await invalidate_cache_for_entities(
+                    keys=["social/posts/comments"],
+                    invalidation_params={"post_uq_id": result.data["post_uq_id"]},
+                    redis=redis
+                )
+                # Bust feed cache so updated comment_count is visible (consistent with likes)
+                await invalidate_cache_for_entities(
+                    keys=["social/feed"],
+                    invalidation_params={"user_id": request.user_id},
+                    redis=redis
+                )
+        except Exception as e:
+            logger.warning(f"Cache invalidation failed after comment deletion: {e}")
 
     return result
 
@@ -983,14 +996,14 @@ async def unbookmark_post(
 async def list_bookmarks(
     user_context: CurrentUserContext,
     db: DBSession,
-    collection: Optional[str] = Query(None, description="Filter by collection name (omit for all bookmarks)"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tag(s) — can be specified multiple times (omit for all bookmarks)"),
     page: int = Query(0, ge=0, description="Page number (0-based)"),
     limit: int = Query(20, ge=1, le=100, description="Number of bookmarks per page")
 ):
     """
     Get the current user's bookmarked posts, newest bookmark first.
 
-    - **collection**: Filter to a specific collection (optional)
+    - **tags**: Filter to bookmarks that carry these tag(s) — repeat the param for multiple values (optional)
     - **page**: Page number (0-based, default 0)
     - **limit**: Posts per page (1–100, default 20)
 
@@ -999,7 +1012,7 @@ async def list_bookmarks(
     """
     request = BookmarkListRequest(
         user_id=user_context["user_id"],
-        collection=collection,
+        tags=tags,
         page=page,
         limit=limit
     )
