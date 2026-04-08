@@ -8,7 +8,7 @@ from io import BytesIO
 from PIL import Image
 
 from common.utils.config_settings import get_settings
-from common.media.uploader import MediaUploader, MediaUploadRequest
+from common.media.uploader import MediaUploader, MediaUploadRequest, get_media_variants
 from common.media.storage import DataStoreBucketStorage
 from common.media.s3_paths import get_s3_paths
 
@@ -61,21 +61,35 @@ async def upload_post_media(
     
     # Configure upload based on media type
     if media_type == "image":
+        media_category = "gallery"
+
         # Image with variants
         request = MediaUploadRequest(
             file=upload_file,
             media_type="image",
             base_path=base_path,
-            media_category="gallery"
+            media_category=media_category
         )
-        
+
         results = await uploader.upload_single(request)
-        
-        # Get image metadata
-        img = Image.open(BytesIO(file_data))
-        width, height = img.size
-        file_size = len(file_data)
-        mime_type = f"image/{img.format.lower()}" if img.format else "image/jpeg"
+
+        # Derive width/height from the processed (resized) image so metadata
+        # reflects what is actually stored, not the original raw dimensions.
+        # Simulate the same thumbnail() call that process_image performs,
+        # using the configured size for the "original" variant — no hardcoding.
+        original_variant = next(
+            (v for v in get_media_variants(media_category, "image") if v.name == "original"),
+            None
+        )
+        if original_variant:
+            _img = Image.open(BytesIO(file_data))
+            _img.thumbnail(original_variant.size, Image.Resampling.LANCZOS)
+            width, height = _img.size
+        else:
+            width, height = None, None
+
+        file_size = results.results["original"].file_size
+        mime_type = results.results["original"].mime_type  # set by uploader during processing
         
         return {
             "media_original_url": results.variant_urls["original"],

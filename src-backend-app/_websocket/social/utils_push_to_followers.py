@@ -19,9 +19,10 @@ When post is created/edited/deleted, call:
 """
 import logging
 from typing import Optional, Dict, Any, List
-from sqlalchemy import select, or_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common.db.session import get_async_session
 from common.utils.utils_websocket import websocket_manager
 from common.cache.route_cache import invalidate_cache_for_entities
 from common.cache.redis_config import get_redis_client
@@ -134,9 +135,11 @@ async def push_post_update_to_followers(
         # Each container will send to any matching local connections
         for follower_id in all_affected_user_ids:
             try:
-                # Publish message via Redis Pub/Sub (works across all containers)
+                # Publish message via Redis Pub/Sub (works across all containers).
+                # Use org_id=None: each follower's WebSocket channel is keyed by
+                # their OWN active org, not the poster's org.
                 await websocket_manager.send_to_user(
-                    org_id=org_id,
+                    org_id=None,
                     user_id=follower_id,
                     message=message_data
                 )
@@ -144,13 +147,13 @@ async def push_post_update_to_followers(
             except Exception as e:
                 logger.warning(f"Failed to publish to user {follower_id}: {e}")
         
-        # 4. Invalidate cache for all affected users (ensures consistency)
+        # 4. Invalidate cache for all affected users (ensures consistency).
+        # Includes social/posts/list so the poster's own post list is also refreshed.
         try:
             redis = await get_redis_client()
             
-            # Invalidate cache for all affected users at once
             await invalidate_cache_for_entities(
-                keys=["social/feed"],
+                keys=["social/feed", "social/posts/list"],
                 invalidation_params={"user_id": all_affected_user_ids},
                 redis=redis
             )
@@ -161,17 +164,6 @@ async def push_post_update_to_followers(
         
         except Exception as e:
             logger.error(f"Cache invalidation failed: {e}", exc_info=True)
-        
-        # 5. Also invalidate poster's own cache
-        try:
-            redis = await get_redis_client()
-            await invalidate_cache_for_entities(
-                keys=["social/feed", "social/posts/list"],
-                invalidation_params={"user_id": user_id},
-                redis=redis
-            )
-        except Exception as e:
-            logger.warning(f"Failed to invalidate poster's cache: {e}")
         
         logger.info(
             f"Post update published: type={update_type}, "
@@ -187,63 +179,67 @@ async def push_post_update_to_followers(
 
 
 async def notify_followers_post_created(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_data: Dict[str, Any]
 ) -> Dict[str, int]:
     """
     Notify followers when new post is created.
-    
-    Convenience wrapper for push_post_update_to_followers.
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_created",
-        post_data=post_data,
-        post_uq_id=post_data.get("post_uq_id")
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_created",
+            post_data=post_data,
+            post_uq_id=post_data.get("post_uq_id")
+        )
 
 
 async def notify_followers_post_edited(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_data: Dict[str, Any]
 ) -> Dict[str, int]:
     """
     Notify followers when post is edited.
-    
-    Convenience wrapper for push_post_update_to_followers.
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_edited",
-        post_data=post_data,
-        post_uq_id=post_data.get("post_uq_id")
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_edited",
+            post_data=post_data,
+            post_uq_id=post_data.get("post_uq_id")
+        )
 
 
 async def notify_followers_post_deleted(
-    db: AsyncSession,
     user_id: int,
     org_id: Optional[int],
     post_uq_id: str
 ) -> Dict[str, int]:
     """
     Notify followers when post is deleted.
-    
+
+    Creates its own DB session so it is safe to run as an asyncio background
+    task after the originating request's session has been closed.
     Sends minimal data (just post_uq_id) since post content is removed.
     """
-    return await push_post_update_to_followers(
-        db=db,
-        user_id=user_id,
-        org_id=org_id,
-        update_type="post_deleted",
-        post_data={"post_uq_id": post_uq_id},
-        post_uq_id=post_uq_id
-    )
+    async with get_async_session() as db:
+        return await push_post_update_to_followers(
+            db=db,
+            user_id=user_id,
+            org_id=org_id,
+            update_type="post_deleted",
+            post_data={"post_uq_id": post_uq_id},
+            post_uq_id=post_uq_id
+        )
