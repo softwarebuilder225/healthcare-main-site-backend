@@ -20,6 +20,8 @@ from common.sqlalchemy_models.my_trials.prescreening.smart_match import SmartMat
 from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreScreening, PreScreeningStatus
 from common.sqlalchemy_models.apps.app import AppList
 from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatus, ClaimSiteRequest, RegisterSiteRequest
+from common.sqlalchemy_models.social.social_media import Post
+from common.sqlalchemy_models.social.enums import PostType
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
@@ -688,6 +690,59 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                     {'value': status.value, 'label': status.value.replace('_', ' ').title()}
                     for status in PreScreeningStatus
                 ]
+            }
+
+        elif module == 'trial_watch':
+            # Tags: unnest the JSONB array at post_metadata -> 'data' -> 'tags'
+            # only for trial_announcement posts that are not deleted.
+            tags_query = (
+                select(
+                    func.jsonb_array_elements_text(
+                        Post.post_metadata['data']['tags']
+                    ).label('tag')
+                )
+                .where(
+                    and_(
+                        Post.post_type == PostType.TRIAL_ANNOUNCEMENT,
+                        Post.is_deleted == False,
+                        Post.post_metadata['data']['tags'].isnot(None)
+                    )
+                )
+                .distinct()
+            )
+
+            # Categories: extract the scalar string at post_metadata -> 'data' -> 'category'
+            # only for kitsa_announcement posts that are not deleted.
+            categories_query = (
+                select(
+                    func.jsonb_extract_path_text(
+                        Post.post_metadata, 'data', 'category'
+                    ).label('category')
+                )
+                .where(
+                    and_(
+                        Post.post_type == PostType.KITSA_ANNOUNCEMENT,
+                        Post.is_deleted == False,
+                        func.jsonb_extract_path_text(
+                            Post.post_metadata, 'data', 'category'
+                        ).isnot(None),
+                        func.jsonb_extract_path_text(
+                            Post.post_metadata, 'data', 'category'
+                        ) != ''
+                    )
+                )
+                .distinct()
+            )
+
+            tags_result = await db.execute(tags_query)
+            categories_result = await db.execute(categories_query)
+
+            tags = sorted([row.tag for row in tags_result.fetchall() if row.tag])
+            categories = sorted([row.category for row in categories_result.fetchall() if row.category])
+
+            output = {
+                'tags': tags,
+                'categories': categories,
             }
 
         elif module == 'my_prescreening_volunteers':
