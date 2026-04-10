@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import ENUM
-from common.utils.utils_alembic import create_table_safely
+from common.utils.utils_alembic import create_table_safely, create_index_if_not_exists
 
 
 # revision identifiers, used by Alembic.
@@ -23,10 +23,14 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    # Ensure site_profile value exists in the posttype enum (safe for fresh and existing DBs)
+    op.execute("ALTER TYPE social.posttype ADD VALUE IF NOT EXISTS 'site_profile'")
+
     # Create ENUM references for use in tables (enums already exist from schema file)
-    post_type = ENUM('general', 'update', 'achievement', 'question', 'poll', 'repost', 
-                     'trial_announcement', 'trial_update', 'advertisement', 'highlight', 
-                     'publication', 'event', 'kitsa_announcement', 'job_posting', 'other', 
+    post_type = ENUM('general', 'update', 'achievement', 'question', 'poll', 'repost',
+                     'trial_announcement', 'trial_update', 'advertisement', 'highlight',
+                     'publication', 'event', 'kitsa_announcement', 'job_posting', 'other',
+                     'site_profile',
                      name='posttype', schema='social', create_type=False)
     visibility_type = ENUM('public', 'network', 'organization', 'private', 
                           name='visibilitytype', schema='social', create_type=False)
@@ -193,10 +197,71 @@ def upgrade() -> None:
         schema='social'
     )
 
+    # Create post_templates table
+    create_table_safely(
+        'post_templates',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('template_uq_id', sa.String(100), nullable=False),
+            # Identity
+            sa.Column('name', sa.String(255), nullable=False),
+            sa.Column('slug', sa.String(100), nullable=False),
+            sa.Column('description', sa.Text(), nullable=True),
+            sa.Column('icon', sa.String(100), nullable=True),
+            # Block definitions stored as JSONB
+            sa.Column(
+                'blocks',
+                postgresql.JSONB(),
+                nullable=False,
+                server_default=sa.text("'[]'::jsonb"),
+            ),
+            # Flags
+            sa.Column('is_system',  sa.Boolean(), nullable=False, server_default='false'),
+            sa.Column('is_active',  sa.Boolean(), nullable=False, server_default='true'),
+            sa.Column('is_deleted', sa.Boolean(), nullable=False, server_default='false'),
+            # Audit columns (from CustomBase)
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.UniqueConstraint('template_uq_id', name='uq_social_post_template_uq_id'),
+            sa.UniqueConstraint('slug', name='uq_social_post_template_slug'),
+        ],
+        schema='social',
+    )
+
+    create_index_if_not_exists(
+        'ix_social_post_templates_template_uq_id',
+        'post_templates',
+        ['template_uq_id'],
+        schema='social',
+        unique=True,
+    )
+    create_index_if_not_exists(
+        'ix_social_post_templates_slug',
+        'post_templates',
+        ['slug'],
+        schema='social',
+        unique=True,
+    )
+    create_index_if_not_exists(
+        'ix_social_post_templates_is_active_is_deleted',
+        'post_templates',
+        ['is_active', 'is_deleted'],
+        schema='social',
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Drop tables in reverse order (respecting foreign key dependencies)
+    op.drop_index('ix_social_post_templates_is_active_is_deleted', table_name='post_templates', schema='social')
+    op.drop_index('ix_social_post_templates_slug', table_name='post_templates', schema='social')
+    op.drop_index('ix_social_post_templates_template_uq_id', table_name='post_templates', schema='social')
+    op.drop_table('post_templates', schema='social')
     op.drop_table('bookmarks', schema='social')
     op.drop_table('comments', schema='social')
     op.drop_table('likes', schema='social')

@@ -49,6 +49,12 @@ from _websocket.social.utils_push_to_followers import (
     notify_followers_post_deleted,
 )
 
+# Post template handlers (public read)
+from social.post_templates.handler_social_post_templates_list import (
+    handler_list_active_templates,
+    handler_get_active_template,
+)
+
 # Create router with prefix and tag
 social_router = APIRouter()
 
@@ -1017,3 +1023,63 @@ async def list_bookmarks(
         limit=limit
     )
     return await handler_bookmark_list(request, db)
+
+
+# -----------------------------------------
+# Post Templates (public read)
+# -----------------------------------------
+
+@with_rate_limit(requests=120, window=60)
+@social_router.get("/post-templates", summary="List active post templates")
+@with_cache(
+    key="social/post-templates",
+    invalidation_keys=[],
+    ttl=300  # 5 minutes — templates change infrequently
+)
+async def list_post_templates(
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """
+    Return all active post templates.
+
+    Called by the frontend **Create Post** modal to populate the
+    `TemplateTypeSelector` with the dynamically-defined post types.
+
+    Templates are ordered by name.  Only `is_active=True` templates are
+    returned (inactive / soft-deleted templates are hidden).
+
+    **Response** — array of template objects, each containing:
+    - `template_uq_id`: unique identifier
+    - `name`, `slug`, `description`, `icon`
+    - `activeClass`, `inactiveClass`: Tailwind button-style hints
+    - `blocks`: ordered array of `PostBlockDefinition` objects
+    - `is_system`, `is_active`
+    - `created_at`, `updated_at`
+
+    **Cache**: 5-minute TTL, invalidated by admin template mutations.
+    """
+    return await handler_list_active_templates(db)
+
+
+@with_rate_limit(requests=120, window=60)
+@social_router.get("/post-templates/{id_or_slug}", summary="Get a single post template")
+@with_cache(
+    key="social/post-templates/detail",
+    invalidation_keys=["id_or_slug"],
+    ttl=300
+)
+async def get_post_template(
+    id_or_slug: str,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """
+    Fetch a single active post template by its `template_uq_id` or `slug`.
+
+    Used by the frontend when re-opening an edit modal to restore the template
+    that was used when the post was created.
+
+    Returns 404 if the template is not found, deleted, or inactive.
+    """
+    return await handler_get_active_template(id_or_slug, db)
