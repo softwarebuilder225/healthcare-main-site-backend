@@ -31,6 +31,8 @@ class UserProfileContactForm(BaseModel):
     postal_code     : Optional[str] = None
     country         : Optional[str] = Field(None, description="ISO 3166-3 alpha-3 country code (e.g., USA, CAN, GBR)")
 
+    is_profile_visible : Optional[bool] = None
+
     @field_validator('date_of_birth')
     @classmethod
     def validate_date_of_birth(cls, v):
@@ -106,7 +108,7 @@ async def handler(profile_data: UserProfileContactForm, db: DBSession):
         # Map fields to their respective models
         field_mapping = {
             'user_data': ['name'],
-            'profile_data_dict': ['date_of_birth', 'company_name'],
+            'profile_data_dict': ['date_of_birth', 'company_name', 'is_profile_visible'],
             'contact_data_dict': ['phone_primary', 'address_line1', 'address_line2', 
                              'city', 'state', 'postal_code', 'country']
         }

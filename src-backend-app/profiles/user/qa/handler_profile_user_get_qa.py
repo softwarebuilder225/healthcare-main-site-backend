@@ -8,11 +8,11 @@ import logging
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
 from sqlalchemy import select, and_
-from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
+from common.sqlalchemy_models.user.profile import UserProfile
 from common.sqlalchemy_models.user.user_data import (
     UserDataAnswerRegistry,
     UserDataQuestionRegistry,
@@ -24,12 +24,14 @@ logger = logging.getLogger(__name__)
 
 class UserDataDisplayRequest(BaseModel):
     """Request model for retrieving user data for display"""
-    user_id: Optional[int] = Field(None, description="User ID - Added by system")
-    
+    user_id:    Optional[int]   = Field(None, description="User ID - Added by system")
+    is_owner:   Optional[bool]  = Field(False, description="Whether the requester is the owner of the data - Added by system")
+
     model_config = {
         "json_schema_extra": {
             "example": {
-                "user_id": 1
+                "user_id": 1,
+                "is_owner": False
             }
         }
     }
@@ -118,7 +120,7 @@ async def handler(request: UserDataDisplayRequest, db: DBSession):
                 data=None
             )
 
-        # 2. Verify user exists
+         # 2. Verify user exists
         user_result = await db.execute(select(User).where(User.id == request.user_id))
         user = user_result.scalars().first()
 
@@ -129,7 +131,21 @@ async def handler(request: UserDataDisplayRequest, db: DBSession):
                 data=None
             )
 
-        # 3. Get all active questions with their groups and answers for this user
+        # 3. Check profile visibility if requester is not the owner
+        if not request.is_owner:
+            profile_result = await db.execute(
+                select(UserProfile).where(UserProfile.user_id == request.user_id)
+            )
+            profile = profile_result.scalars().first()
+
+            if not profile or not profile.is_profile_visible:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="User profile is not visible",
+                    data=None
+                )
+
+        # 4. Get all active questions with their groups and answers for this user
         query = (
             select(
                 UserDataQuestionGroups,

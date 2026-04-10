@@ -1,5 +1,7 @@
 import logging
-from fastapi import HTTPException, status
+from typing import Optional
+
+from pydantic import BaseModel, Field
 from sqlalchemy.future import select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -15,36 +17,50 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
-async def handler(user_id: int, db: DBSession):
+class GetProfileForm(BaseModel):
+    user_id:    int             = Field(..., description="User ID - Added by system")
+    is_owner:   Optional[bool]  = Field(False, description="Whether the requester is the owner of the data - Added by system")
+
+
+async def handler(request: GetProfileForm, db: DBSession):
     """
     Get user profile information from User, UserProfile, and UserContact models
     """
     try:
         # Check if user exists
-        user_query = select(User).where(User.id == user_id)
+        user_query = select(User).where(User.id == request.user_id)
         result = await db.execute(user_query)
         user = result.scalars().first()
         
         if not user:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"User with ID {user_id} not found",
-                data={"user_id": user_id, "error": "USER_NOT_FOUND"}
+                message=f"User with ID {request.user_id} not found",
+                data={"user_id": request.user_id, "error": "USER_NOT_FOUND"}
             )
         
         # Fetch profile and contact data
-        profile_query = select(UserProfile).where(UserProfile.user_id == user_id)
-        contact_query = select(UserContact).where(UserContact.user_id == user_id)
+        profile_query = select(UserProfile).where(UserProfile.user_id == request.user_id)
+        contact_query = select(UserContact).where(UserContact.user_id == request.user_id)
         
         profile_result = await db.execute(profile_query)
         contact_result = await db.execute(contact_query)
         
         profile = profile_result.scalars().first()
         contact = contact_result.scalars().first()
+
+        # Check profile visibility if requester is not the owner
+        if not request.is_owner:
+            if not profile or not profile.is_profile_visible:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="User profile is not visible",
+                    data=None
+                )
         
         # Build response data with dynamically generated URLs from stored S3 keys
         response_data = {
-            "user_id": user_id,
+            "user_id": request.user_id,
             "name": user.name,
             # Generate URLs dynamically from stored S3 keys (in URL columns)
             "profile_photo_original_url": (
@@ -64,7 +80,8 @@ async def handler(user_id: int, db: DBSession):
         if profile:
             response_data.update({
                 "date_of_birth": profile.date_of_birth,
-                "company_name": profile.company_name
+                "company_name": profile.company_name,
+                "is_profile_visible": profile.is_profile_visible,
             })
             
         if contact:
@@ -90,18 +107,19 @@ async def handler(user_id: int, db: DBSession):
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message="Database error occurred while retrieving your profile",
-            data={"user_id": user_id, "error": "DATABASE_ERROR", "details": str(dbe)}
+            data={"user_id": request.user_id, "error": "DATABASE_ERROR", "details": str(dbe)}
         )
     except Exception as e:
         logger.error(f"Unexpected error fetching profile: {str(e)}")
         return StandardResponse(
             status=ResponseStatus.ERROR,
             message="An error occurred retrieving your profile",
-            data={"user_id": user_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
+            data={"user_id": request.user_id, "error": "UNEXPECTED_ERROR", "details": str(e)}
         )
-    
+
+
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    user_id = 1
-    result = test_handler(handler, user_id, stage='dev')
+    request = GetProfileForm(user_id=1, is_owner=True)
+    result = test_handler(handler, request, stage='dev')
     print(result)

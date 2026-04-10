@@ -10,7 +10,7 @@ from common.cache.route_cache import with_cache, with_cache_invalidation
 # PROFILE - USERS
 # -----------------------
 
-from profiles.user.info.handler_get_user_profile          import handler as get_user_profile_handler
+from profiles.user.info.handler_get_user_profile          import handler as get_user_profile_handler, GetProfileForm
 from profiles.user.info.handler_put_user_profile          import handler as put_user_profile_handler, UserProfileContactForm
 from profiles.user.info.handler_put_user_profile_photo    import handler as put_user_profile_photo_handler, UserProfilePhotoForm
 from profiles.user.info.handler_delete_user_profile_photo import handler as delete_user_profile_photo_handler
@@ -47,8 +47,8 @@ async def get_user_profile(
     - Profile photo URLs
     - Account settings
     """
-    user_id = user_context["user_id"]
-    return await get_user_profile_handler(user_id, db)
+    request = GetProfileForm(user_id=user_context["user_id"], is_owner=True)
+    return await get_user_profile_handler(request, db)
 
 
 @with_rate_limit(requests=50, window=60)  # 50 profile updates per minute
@@ -147,6 +147,7 @@ async def delete_user_profile_photo(
 # User Questions & Answers
 # -----------------------------------------
 
+
 # Get User Q&A Answers Data
 @with_rate_limit(requests=50, window=60)  # 50 requests per minute
 @profile_user_router.get("/qa", summary="Get user Q&A data")
@@ -165,7 +166,7 @@ async def get_user_qa(
     Dictionary of group_name: {question_id: value} pairs
     """
     user_id = user_context["user_id"]
-    request = UserDataDisplayRequest(user_id=user_id)
+    request = UserDataDisplayRequest(user_id=user_id, is_owner=True)
     return await handler_get_user_qa(request, db)
 
 
@@ -195,6 +196,35 @@ async def get_user_qa_definitions(
     return await handler_get_user_qa_def(request, db)
 
 
+# Get Another User's Q&A Answers Data
+# NOTE: This route must be declared AFTER /qa and /qa/def because /qa/{user_id}
+# is a catch-all that would otherwise shadow those static routes.
+@with_rate_limit(requests=50, window=60)  # 50 requests per minute
+@profile_user_router.get("/qa/{user_id}", summary="Get another user's Q&A data")
+async def get_user_qa_by_id(
+    user_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get another user's Q&A data organized by groups.
+
+    **Permissions Required:**
+    - Must be authenticated
+
+    **Parameters:**
+    - **user_id**: The ID of the user whose Q&A data to retrieve
+
+    **Returns:**
+    Dictionary of group_name: {question_id: value} pairs
+    """
+    request = UserDataDisplayRequest(
+        user_id=user_id,
+        is_owner=(user_id == user_context["user_id"])
+    )
+    return await handler_get_user_qa(request, db)
+
+
 # Update User Q&A Answers
 @with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
 @profile_user_router.put("/qa", summary="Update user Q&A information")
@@ -218,3 +248,29 @@ async def update_user_qa(
     """
     qa_data.user_id = user_context["user_id"]
     return await handler_update_user_qa(qa_data, db)
+
+
+# Get Another User's Profile Info by ID
+# NOTE: This route must be declared LAST because /{user_id} is a catch-all
+# that would otherwise shadow more specific routes like /qa, /qa/def, etc.
+@with_rate_limit(requests=50, window=60)  # 50 requests per minute
+@profile_user_router.get("/{user_id}", summary="Get another user's profile information")
+async def get_user_profile_by_id(
+    user_id: int,
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get another user's profile information by user ID.
+    
+    **Permissions Required:**
+    - Must be authenticated
+    
+    **Parameters:**
+    - **user_id**: The ID of the user whose profile to retrieve
+    
+    **Returns:**
+    User profile information
+    """
+    request = GetProfileForm(user_id=user_id, is_owner=(user_id == user_context["user_id"]))
+    return await get_user_profile_handler(request, db)
