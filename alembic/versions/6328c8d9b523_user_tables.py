@@ -27,6 +27,8 @@ def upgrade() -> None:
     create_table_safely('users',
     [
         sa.Column('id'                  , sa.BigInteger()               , autoincrement=True, nullable=False),
+        sa.Column('user_uq_id'          , sa.String(255)                , nullable=False),
+        sa.Column('profile_id'          , sa.String(255)                , nullable=False),
         sa.Column('name'                , sa.String(255)                , nullable=True),
         sa.Column('email'               , sa.String(255)                , nullable=False),
         sa.Column('is_email_verified'   , sa.Boolean()                  , nullable=False, server_default='false'),
@@ -46,7 +48,9 @@ def upgrade() -> None:
     ],
     [
         sa.PrimaryKeyConstraint('id'),
-        sa.UniqueConstraint('email', name='uq_users_users')
+        sa.UniqueConstraint('email', name='uq_users_users'),
+        sa.UniqueConstraint('user_uq_id', name='uq_users_users_uq_id'),
+        sa.UniqueConstraint('profile_id', name='uq_users_users_profile_id')
     ],
         schema='users'
     )

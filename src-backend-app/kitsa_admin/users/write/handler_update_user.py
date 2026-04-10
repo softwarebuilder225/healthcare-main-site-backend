@@ -21,6 +21,7 @@ class UpdateUserForm(BaseModel):
     """Admin user update request model"""
     # User fields
     name                : Optional[str]      = Field(None, description="User's display name")
+    profile_id          : Optional[str]      = Field(None, description="User profile ID (URL slug)")
 
     # Profile fields
     date_of_birth       : Optional[date]     = Field(None, description="User's date of birth")
@@ -147,7 +148,10 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
         # Extract fields for each model
         if user_data.name is not None:
             user_update_data["name"] = user_data.name
-                
+
+        if user_data.profile_id is not None:
+            user_update_data["profile_id"] = user_data.profile_id
+
         if user_data.date_of_birth is not None:
             profile_update_data["date_of_birth"] = user_data.date_of_birth
         

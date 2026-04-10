@@ -131,6 +131,8 @@ async def get_filtered_users(
         if not user_exists:
             organizations_map[org_id]["users"].append({
                 "user_id"           : user.id,
+                "user_uq_id"        : user.user_uq_id,
+                "profile_id"        : user.profile_id,
                 "name"              : user.name,
                 "email"             : user.email,
                 "role"              : role.value if role else None,

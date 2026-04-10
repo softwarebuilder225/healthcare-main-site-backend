@@ -19,7 +19,7 @@ settings = get_settings()
 
 class GetProfileForm(BaseModel):
     user_id:    int             = Field(..., description="User ID - Added by system")
-    is_owner:   Optional[bool]  = Field(False, description="Whether the requester is the owner of the data - Added by system")
+    profile_id: Optional[str]   = Field(None, description="User profile ID (URL slug) - Added by system")
 
 
 async def handler(request: GetProfileForm, db: DBSession):
@@ -27,21 +27,59 @@ async def handler(request: GetProfileForm, db: DBSession):
     Get user profile information from User, UserProfile, and UserContact models
     """
     try:
-        # Check if user exists
-        user_query = select(User).where(User.id == request.user_id)
-        result = await db.execute(user_query)
-        user = result.scalars().first()
-        
-        if not user:
+        user = None
+
+        # Case 1: user_id provided directly (owner accessing their own data)
+        if request.user_id and not request.profile_id:
+            user_query = select(User).where(User.id == request.user_id)
+            result = await db.execute(user_query)
+            user = result.scalars().first()
+
+            if not user:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"User with ID {request.user_id} not found",
+                    data={"user_id": request.user_id, "error": "USER_NOT_FOUND"}
+                )
+
+        # Case 2 & 3: profile_id provided — resolve user from User.profile_id
+        elif request.profile_id:
+            user_query = select(User).where(User.profile_id == request.profile_id)
+            result = await db.execute(user_query)
+            user = result.scalars().first()
+
+            if not user:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message=f"User with profile ID {request.profile_id} not found",
+                    data={"profile_id": request.profile_id, "error": "USER_NOT_FOUND"}
+                )
+
+        else:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"User with ID {request.user_id} not found",
-                data={"user_id": request.user_id, "error": "USER_NOT_FOUND"}
+                message="Either user_id or profile_id must be provided",
+                data=None
             )
         
+        # Get or generate QR code
+        if not user.qr_code_url:
+            # Generate new QR code
+            from common.media.qrcode import generate_qr_code
+            qr_code_url = await generate_qr_code(
+                profile_type="user",
+                profile_id=user.user_uq_id
+            )
+
+            # Update user with new QR code URL
+            user.qr_code_url = qr_code_url
+            await db.commit()
+        else:
+            qr_code_url = user.qr_code_url
+        
         # Fetch profile and contact data
-        profile_query = select(UserProfile).where(UserProfile.user_id == request.user_id)
-        contact_query = select(UserContact).where(UserContact.user_id == request.user_id)
+        profile_query = select(UserProfile).where(UserProfile.user_id == user.id)
+        contact_query = select(UserContact).where(UserContact.user_id == user.id)
         
         profile_result = await db.execute(profile_query)
         contact_result = await db.execute(contact_query)
@@ -50,7 +88,7 @@ async def handler(request: GetProfileForm, db: DBSession):
         contact = contact_result.scalars().first()
 
         # Check profile visibility if requester is not the owner
-        if not request.is_owner:
+        if user.id != request.user_id:
             if not profile or not profile.is_profile_visible:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
@@ -60,7 +98,9 @@ async def handler(request: GetProfileForm, db: DBSession):
         
         # Build response data with dynamically generated URLs from stored S3 keys
         response_data = {
-            "user_id": request.user_id,
+            "user_id": user.id,
+            "user_uq_id": user.user_uq_id,
+            "profile_id": user.profile_id,
             "name": user.name,
             # Generate URLs dynamically from stored S3 keys (in URL columns)
             "profile_photo_original_url": (
@@ -75,6 +115,7 @@ async def handler(request: GetProfileForm, db: DBSession):
                 settings.s3_key_to_datastore_url(user.profile_photo_medium_url)
                 if user.profile_photo_medium_url else None
             ),
+            "qr_code_url": qr_code_url,
         }
         
         if profile:
@@ -120,6 +161,6 @@ async def handler(request: GetProfileForm, db: DBSession):
 
 if __name__ == "__main__":
     from common.utils.utils_test import test_handler
-    request = GetProfileForm(user_id=1, is_owner=True)
+    request = GetProfileForm(user_id=1)
     result = test_handler(handler, request, stage='dev')
     print(result)

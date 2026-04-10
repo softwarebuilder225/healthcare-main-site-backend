@@ -25,13 +25,13 @@ logger = logging.getLogger(__name__)
 class UserDataDisplayRequest(BaseModel):
     """Request model for retrieving user data for display"""
     user_id:    Optional[int]   = Field(None, description="User ID - Added by system")
-    is_owner:   Optional[bool]  = Field(False, description="Whether the requester is the owner of the data - Added by system")
+    profile_id: Optional[str]   = Field(None, description="User profile ID (URL slug) - Added by system")
 
     model_config = {
         "json_schema_extra": {
             "example": {
                 "user_id": 1,
-                "is_owner": False
+                "profile_id": "example-profile-id",
             }
         }
     }
@@ -112,38 +112,52 @@ async def handler(request: UserDataDisplayRequest, db: DBSession):
     Returns a dictionary of group_name: {question_name: value} pairs.
     """
     try:
-        # 1. Validate user_id is present
-        if not request.user_id:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="user_id must be provided",
-                data=None
-            )
+        user = None
 
-         # 2. Verify user exists
-        user_result = await db.execute(select(User).where(User.id == request.user_id))
-        user = user_result.scalars().first()
+        # Case 1: user_id provided directly (owner accessing their own data)
+        if request.user_id and not request.profile_id:
+            user_result = await db.execute(select(User).where(User.id == request.user_id))
+            user = user_result.scalars().first()
 
-        if not user:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="User not found",
-                data=None
-            )
-
-        # 3. Check profile visibility if requester is not the owner
-        if not request.is_owner:
-            profile_result = await db.execute(
-                select(UserProfile).where(UserProfile.user_id == request.user_id)
-            )
-            profile = profile_result.scalars().first()
-
-            if not profile or not profile.is_profile_visible:
+            if not user:
                 return StandardResponse(
                     status=ResponseStatus.ERROR,
-                    message="User profile is not visible",
+                    message="User not found",
                     data=None
                 )
+
+        # Case 2 & 3: profile_id provided — resolve user from User.profile_id
+        elif request.profile_id:
+            user_result = await db.execute(select(User).where(User.profile_id == request.profile_id))
+            user = user_result.scalars().first()
+
+            if not user:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="User not found",
+                    data=None
+                )
+
+            # Case 3: not the owner — check visibility via UserProfile
+            if user.id != request.user_id:
+                profile_result = await db.execute(
+                    select(UserProfile).where(UserProfile.user_id == user.id)
+                )
+                profile = profile_result.scalars().first()
+
+                if not profile or not profile.is_profile_visible:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="User profile is not visible",
+                        data=None
+                    )
+
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Either user_id or profile_id must be provided",
+                data=None
+            )
 
         # 4. Get all active questions with their groups and answers for this user
         query = (
