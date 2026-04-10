@@ -56,7 +56,7 @@ def upgrade() -> None:
         sa.Column('name'        , sa.String(255)                , nullable=False),
         sa.Column('description' , sa.Text()                     , nullable=True),
         sa.Column('logo_url'    , sa.String(512)                , nullable=True),
-        sa.Column('is_profile_visible', sa.Boolean()            , server_default='true', nullable=True),
+        sa.Column('is_profile_visible', sa.Boolean()            , server_default='false', nullable=True),
 
         sa.Column('profile_photo_original_url'  , sa.String(512)  , nullable=True),
         sa.Column('profile_photo_thumbnail_url' , sa.String(512)  , nullable=True),
