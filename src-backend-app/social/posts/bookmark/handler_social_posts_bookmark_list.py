@@ -229,7 +229,7 @@ async def handler(request: BookmarkListRequest, db: DBSession):
                 post_id=post.id,
                 author=author,
                 content=post.content,
-                post_type=post.post_type.value,
+                post_type=post.post_type,
                 visibility=post.visibility.value,
                 tags=post.tags or [],
                 like_count=post.like_count,

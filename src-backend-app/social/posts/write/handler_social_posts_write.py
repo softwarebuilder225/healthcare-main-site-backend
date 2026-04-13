@@ -11,7 +11,7 @@ from better_profanity import profanity
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post, PostMedia
-from common.sqlalchemy_models.social.enums import PostType, VisibilityType
+from common.sqlalchemy_models.social.enums import VisibilityType
 from common.media.validators import validate_image_file, validate_video_file, validate_document_file
 from common.media.parsers import parse_tags_from_form, parse_int_from_form, parse_enum_from_form, parse_media_array_from_form
 from social.posts.write.upload_media import upload_post_media, cleanup_uploaded_media
@@ -46,7 +46,7 @@ class MediaCreateRequest(BaseModel):
 class PostCreateRequest(BaseModel):
     """Request model for creating a post"""
     content: str = Field(..., description="Post content/text", min_length=1, max_length=10000)
-    post_type: PostType = Field(PostType.GENERAL, description="Type of post")
+    post_type: str = Field("general", description="Type of post")
     visibility: VisibilityType = Field(VisibilityType.PUBLIC, description="Visibility level")
     tags: Optional[List[str]] = Field(default=None, description="List of tags (max 20, each max 50 chars)")
     parent_post_id: Optional[int] = Field(None, description="ID of parent post (for reposts)")
@@ -85,6 +85,7 @@ class PostResponse(BaseModel):
     repost_count: int
     view_count: int
     is_edited: bool
+    is_repost: bool
     created_at: str
     media_count: int
 
@@ -106,12 +107,8 @@ async def parse_post_create_request(request: Request) -> PostCreateRequest:
                 detail="content is required"
             )
         
-        # Parse enum fields with defaults
-        post_type = parse_enum_from_form(
-            form_data.get("post_type", "general"),
-            PostType,
-            PostType.GENERAL
-        )
+        # Parse post_type as plain string
+        post_type = form_data.get("post_type", "general") or "general"
         
         visibility = parse_enum_from_form(
             form_data.get("visibility", "public"),
@@ -303,7 +300,7 @@ async def handler(request: PostCreateRequest, db: DBSession):
             organization_id=new_post.organization_id,
             content=new_post.content,
             post_metadata=new_post.post_metadata,
-            post_type=new_post.post_type.value,
+            post_type=new_post.post_type,
             visibility=new_post.visibility.value,
             tags=new_post.tags,
             parent_post_id=new_post.parent_post_id,
@@ -312,11 +309,12 @@ async def handler(request: PostCreateRequest, db: DBSession):
             repost_count=new_post.repost_count,
             view_count=new_post.view_count,
             is_edited=new_post.is_edited,
+            is_repost=new_post.is_repost,
             created_at=new_post.created_at.isoformat() if new_post.created_at else None,
             media_count=media_count
         )
         
-        logger.info(f"Post created: ID={new_post.id}, user_id={new_post.user_id}, org_id={new_post.organization_id}, type={new_post.post_type.value}")
+        logger.info(f"Post created: ID={new_post.id}, user_id={new_post.user_id}, org_id={new_post.organization_id}, type={new_post.post_type}")
         
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
@@ -362,7 +360,7 @@ if __name__ == "__main__":
         organization_id=1,
         content="Excited to announce our new Phase III clinical trial for cancer treatment!",
         post_metadata={"trial_id": "CT-12345", "disease_area": "oncology", "phase": "III"},
-        post_type=PostType.TRIAL_ANNOUNCEMENT,
+        post_type="trial_announcement",
         visibility=VisibilityType.PUBLIC,
         tags=["oncology", "phase3", "clinical-trial"],
         media=[

@@ -361,7 +361,7 @@ async def handler(request: PostEditRequest, db: DBSession):
             organization_id=existing_post.organization_id,
             content=existing_post.content,
             post_metadata=existing_post.post_metadata,
-            post_type=existing_post.post_type.value,
+            post_type=existing_post.post_type,
             visibility=existing_post.visibility.value,
             tags=existing_post.tags,
             like_count=existing_post.like_count,

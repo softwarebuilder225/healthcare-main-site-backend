@@ -4,6 +4,23 @@ Working guide for Claude Code in this repository.
 
 ---
 
+## Environment Setup
+
+Before running any Python commands (tests, scripts, migrations), activate the virtualenv and set PYTHONPATH:
+
+```bash
+source .venv/bin/activate
+PYTHONPATH="../_common:_common:../src-backend-app:src-backend-app:$PYTHONPATH"
+export PYTHONPATH
+```
+
+Run tests:
+```bash
+python -m pytest tests/ -v
+```
+
+---
+
 ## Project Layout
 
 - `src-backend-app/` — FastAPI app; routers and handlers by domain (`auth`, `user`, `sites`, `organization`, `profiles`, `kitsa_admin`, `social`, `prescreening`, `trial_finder`, `volunteers`, `_websocket`)

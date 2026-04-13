@@ -14,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post
-from common.sqlalchemy_models.social.enums import PostType, VisibilityType
+from common.sqlalchemy_models.social.enums import VisibilityType
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ async def handler(request: RepostRequest, db: DBSession):
             )
 
         # If the target is itself a repost, transparently resolve to the root original post
-        if original_post.post_type == PostType.REPOST and original_post.parent_post_id:
+        if original_post.is_repost and original_post.parent_post_id:
             root_query = select(Post).where(
                 and_(
                     Post.id == original_post.parent_post_id,
@@ -102,7 +102,7 @@ async def handler(request: RepostRequest, db: DBSession):
             and_(
                 Post.user_id == request.user_id,
                 Post.parent_post_id == original_post.id,
-                Post.post_type == PostType.REPOST,
+                Post.is_repost == True,
                 Post.is_deleted == False
             )
         )
@@ -128,7 +128,8 @@ async def handler(request: RepostRequest, db: DBSession):
             organization_id=request.org_id,
             parent_post_id=original_post.id,
             content=original_post.content,  # carry the original content verbatim
-            post_type=PostType.REPOST,
+            post_type=original_post.post_type,
+            is_repost=True,
             visibility=VisibilityType.PUBLIC,
             tags=original_post.tags or [],
             post_metadata=repost_metadata,

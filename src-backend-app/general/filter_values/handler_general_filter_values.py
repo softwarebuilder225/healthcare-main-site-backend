@@ -21,7 +21,6 @@ from common.sqlalchemy_models.my_trials.prescreening.pre_screening import MyPreS
 from common.sqlalchemy_models.apps.app import AppList
 from common.sqlalchemy_models.manage.claim_register_site import RequestSiteStatus, ClaimSiteRequest, RegisterSiteRequest
 from common.sqlalchemy_models.social.social_media import Post
-from common.sqlalchemy_models.social.enums import PostType
 from common.pipelines.templates import get_pipeline_templates
 from common.utils.ehr.volunteer_query import VolunteerQueryBuilder
 from common.utils.prescreen.default_workflows import get_default_workflows
@@ -703,7 +702,6 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
                 .where(
                     and_(
-                        Post.post_type == PostType.TRIAL_ANNOUNCEMENT,
                         Post.is_deleted == False,
                         Post.post_metadata['data']['tags'].isnot(None)
                     )
@@ -721,7 +719,6 @@ async def handler(form: GeneralFilterValuesForm, db: DBSession):
                 )
                 .where(
                     and_(
-                        Post.post_type == PostType.KITSA_ANNOUNCEMENT,
                         Post.is_deleted == False,
                         func.jsonb_extract_path_text(
                             Post.post_metadata, 'data', 'category'

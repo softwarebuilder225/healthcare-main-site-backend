@@ -18,7 +18,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.social.social_media import Post, Like
-from common.sqlalchemy_models.social.enums import PostType
 
 logger = logging.getLogger(__name__)
 
@@ -112,12 +111,12 @@ async def handler(request: EngagementStatusRequest, db: DBSession):
         liked_post_ids = set(likes_result.scalars().all())
 
         # Step 3: Reposted post IDs for this user
-        # A repost is a Post row where post_type=REPOST, user_id=requester,
+        # A repost is a Post row where is_repost=True, user_id=requester,
         # parent_post_id is one of the resolved post_ids, and not deleted.
         reposts_query = select(Post.parent_post_id).where(
             and_(
                 Post.user_id == request.user_id,
-                Post.post_type == PostType.REPOST,
+                Post.is_repost == True,
                 Post.parent_post_id.in_(post_ids),
                 Post.is_deleted == False
             )

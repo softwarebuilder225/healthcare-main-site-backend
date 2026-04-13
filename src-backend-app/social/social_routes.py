@@ -49,6 +49,12 @@ from _websocket.social.utils_push_to_followers import (
     notify_followers_post_deleted,
 )
 
+# Post template handlers (public read)
+from social.post_templates.handler_social_post_templates_list import (
+    handler_list_active_templates,
+    handler_get_active_template,
+)
+
 # Create router with prefix and tag
 social_router = APIRouter()
 
@@ -1017,3 +1023,61 @@ async def list_bookmarks(
         limit=limit
     )
     return await handler_bookmark_list(request, db)
+
+
+# -----------------------------------------
+# Post Templates (public read)
+# -----------------------------------------
+
+@with_rate_limit(requests=120, window=60)
+@social_router.get("/post-templates", summary="List active post templates")
+@with_cache(
+    key="social/post-templates",
+    invalidation_keys=[],
+    ttl=300  # 5 minutes — templates change infrequently
+)
+async def list_post_templates(
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """
+    Return all public post templates (is_public=True).
+
+    Called by the frontend **Create Post** modal to populate the
+    `TemplateTypeSelector` with the dynamically-defined post types.
+
+    Templates are ordered by name.
+
+    **Response** — array of template objects, each containing:
+    - `template_uq_id`: unique identifier
+    - `name`, `description`, `icon`
+    - `blocks`: ordered array of `PostBlockDefinition` objects
+    - `is_public`
+    - `created_at`, `updated_at`
+
+    **Cache**: 5-minute TTL, invalidated by admin template mutations.
+    """
+    return await handler_list_active_templates(db)
+
+
+@with_rate_limit(requests=120, window=60)
+@social_router.get("/post-templates/{template_uq_id}", summary="Get a single post template")
+@with_cache(
+    key="social/post-templates/detail",
+    invalidation_keys=["template_uq_id"],
+    ttl=300
+)
+async def get_post_template(
+    template_uq_id: str,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """
+    Fetch a single public post template by its `template_uq_id`.
+
+    Used by the frontend when re-opening an edit modal to restore the template
+    that was used when the post was created.
+
+    Returns 404 if the template is not found or not public.
+    """
+    return await handler_get_active_template(template_uq_id, db)

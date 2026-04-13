@@ -1197,6 +1197,18 @@ def upgrade() -> None:
     print("********************************************************************")
     print("********************************************************************")
 
+    # --------------------------------------------
+    # Indexes for Post Templates
+    # --------------------------------------------
+    # NOTE: unique constraints on template_uq_id and slug already carry implicit
+    # unique B-tree indexes — no extra unique indexes needed here.
+    create_index_if_not_exists(
+        'idx_social_post_templates_is_public',
+        'post_templates',
+        ['is_public'],
+        'social',
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""

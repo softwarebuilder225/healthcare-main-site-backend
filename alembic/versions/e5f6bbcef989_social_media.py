@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import ENUM
-from common.utils.utils_alembic import create_table_safely
+from common.utils.utils_alembic import create_table_safely, create_index_if_not_exists
 
 
 # revision identifiers, used by Alembic.
@@ -24,13 +24,9 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     """Upgrade schema."""
     # Create ENUM references for use in tables (enums already exist from schema file)
-    post_type = ENUM('general', 'update', 'achievement', 'question', 'poll', 'repost', 
-                     'trial_announcement', 'trial_update', 'advertisement', 'highlight', 
-                     'publication', 'event', 'kitsa_announcement', 'job_posting', 'other', 
-                     name='posttype', schema='social', create_type=False)
-    visibility_type = ENUM('public', 'network', 'organization', 'private', 
+    visibility_type = ENUM('public', 'network', 'organization', 'private',
                           name='visibilitytype', schema='social', create_type=False)
-    comment_status = ENUM('active', 'edited', 'deleted', 'flagged', 
+    comment_status = ENUM('active', 'edited', 'deleted', 'flagged',
                          name='commentstatus', schema='social', create_type=False)
 
     # Create posts table
@@ -41,8 +37,9 @@ def upgrade() -> None:
         sa.Column('user_id', sa.BigInteger(), nullable=False),
         sa.Column('organization_id', sa.BigInteger(), nullable=True),
         sa.Column('parent_post_id', sa.BigInteger(), nullable=True),
+        sa.Column('is_repost', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('content', sa.Text(), nullable=False),
-        sa.Column('post_type', post_type, nullable=False, server_default='update'),
+        sa.Column('post_type', sa.String(100), nullable=False, server_default='update'),
         sa.Column('visibility', visibility_type, nullable=False, server_default='public'),
         sa.Column('tags', postgresql.ARRAY(sa.String()), nullable=True, server_default='{}'),
         sa.Column('post_metadata', postgresql.JSONB(), nullable=True, server_default='{}'),
@@ -193,10 +190,43 @@ def upgrade() -> None:
         schema='social'
     )
 
+    # Create post_templates table
+    create_table_safely(
+        'post_templates',
+        [
+            sa.Column('id', sa.BigInteger(), autoincrement=True, nullable=False),
+            sa.Column('template_uq_id', sa.String(100), nullable=False),
+            # Identity
+            sa.Column('name', sa.String(255), nullable=False),
+            sa.Column('description', sa.Text(), nullable=True),
+            sa.Column('icon', sa.String(512), nullable=True),
+            # Block definitions stored as JSONB
+            sa.Column(
+                'blocks',
+                postgresql.JSONB(),
+                nullable=False,
+                server_default=sa.text("'[]'::jsonb"),
+            ),
+            # Visibility — True = shown in post creation modal
+            sa.Column('is_public', sa.Boolean(), nullable=False, server_default='true'),
+            # Audit columns (from CustomBase)
+            sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('created_by', sa.BigInteger(), nullable=True),
+            sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+            sa.Column('updated_by', sa.BigInteger(), nullable=True),
+        ],
+        [
+            sa.PrimaryKeyConstraint('id'),
+            sa.UniqueConstraint('template_uq_id', name='uq_social_post_template_uq_id'),
+        ],
+        schema='social',
+    )
+
 
 def downgrade() -> None:
     """Downgrade schema."""
     # Drop tables in reverse order (respecting foreign key dependencies)
+    op.drop_table('post_templates', schema='social')
     op.drop_table('bookmarks', schema='social')
     op.drop_table('comments', schema='social')
     op.drop_table('likes', schema='social')

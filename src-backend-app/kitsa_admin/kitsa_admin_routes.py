@@ -27,6 +27,8 @@ from kitsa_admin.orgs.kitsa_admin_manage_orgs import manage_orgs_router
 from kitsa_admin.users.kitsa_admin_manage_users import manage_users_router
 # Import the site org questions router
 from kitsa_admin.site_org_questions.kitsa_admin_manage_site_org_questions import manage_site_org_questions_router
+# Import the post templates router
+from kitsa_admin.post_templates.kitsa_admin_manage_post_templates import manage_post_templates_router
 
 # Create router with prefix and tag
 kitsa_admin_router = APIRouter()
@@ -49,6 +51,8 @@ kitsa_admin_router.include_router(manage_orgs_router)
 kitsa_admin_router.include_router(manage_users_router)
 # Include the site org questions router
 kitsa_admin_router.include_router(manage_site_org_questions_router, prefix="/site-questions")
+# Include the post templates router
+kitsa_admin_router.include_router(manage_post_templates_router, prefix="/post-templates")
 
 #---------------------------------------------------------
 # APIs called from the Kitsa Management - Manage Site Org Questions (moved to kitsa_admin_manage_site_org_questions.py)

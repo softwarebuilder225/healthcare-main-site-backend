@@ -107,10 +107,6 @@ def upgrade() -> None:
 
     create_enum_if_not_exists('entitytype', ['user', 'org'], schema='social')
 
-    create_enum_if_not_exists('posttype', ['general', 'update', 'achievement', 'question', 'poll', 'repost', 
-                              'trial_announcement', 'trial_update', 'advertisement', 'highlight', 'publication', 
-                              'event', 'kitsa_announcement', 'job_posting', 'other'], schema='social')
-
     create_enum_if_not_exists('visibilitytype', ['public', 'network', 'organization', 'private'], schema='social')
 
     create_enum_if_not_exists('commentstatus', ['active', 'edited', 'deleted', 'flagged'], schema='social')
@@ -120,7 +116,6 @@ def downgrade() -> None:
     # Social Media enums
     op.execute('DROP TYPE IF EXISTS social.commentstatus')
     op.execute('DROP TYPE IF EXISTS social.visibilitytype')
-    op.execute('DROP TYPE IF EXISTS social.posttype')
     op.execute('DROP TYPE IF EXISTS social.entitytype')
 
     # Smart Match enums
