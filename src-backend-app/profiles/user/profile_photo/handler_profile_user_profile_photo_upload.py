@@ -13,6 +13,7 @@ from common.utils.config_settings import get_settings
 from common.media.uploader import MediaUploader, MediaUploadRequest
 from common.media.storage import DataStoreBucketStorage
 from common.media.s3_paths import get_s3_paths
+from common.cache.route_cache import invalidate_cache_for_entities
 
 # Set up logging
 logger = logging.getLogger(__name__)
@@ -85,7 +86,16 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
-        
+
+        # Invalidate the cached public profile so photo URLs don't stay stale.
+        try:
+            await invalidate_cache_for_entities(
+                keys=["profile/user/info"],
+                invalidation_params={"profile_id": user.profile_id},
+            )
+        except Exception as cache_err:
+            logger.warning(f"Cache invalidation error after photo upload: {cache_err}")
+
         # Clean up ALL old photos from S3 after successful commit
         # This is more robust than tracking individual URLs - it handles DB/S3 sync issues
         try:

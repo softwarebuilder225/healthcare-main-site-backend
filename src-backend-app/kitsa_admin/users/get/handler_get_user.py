@@ -40,6 +40,8 @@ async def handler(target_user_id: int, db: DBSession):
         # Build response data
         response_data = {
             "user_id": user.id,
+            "user_uq_id": user.user_uq_id,
+            "profile_id": user.profile_id,
             "name": user.name,
             "email": user.email,
         }

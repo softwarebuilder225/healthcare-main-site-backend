@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column('user_id'             , sa.BigInteger()               , nullable=False),
         sa.Column('date_of_birth'       , sa.Date()                     , nullable=True),
         sa.Column('company_name'        , sa.String(255)                , nullable=True),
+        sa.Column('is_profile_visible'  , sa.Boolean()                  , server_default='false', nullable=True),
         sa.Column('created_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),
         sa.Column('created_by'          , sa.BigInteger()               , nullable=True),
         sa.Column('updated_at'          , sa.DateTime(timezone=True)    , server_default=sa.text('now()'), nullable=False),

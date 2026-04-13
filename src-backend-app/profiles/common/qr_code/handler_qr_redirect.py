@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from common.db.dependencies import DBSession
 from common.sqlalchemy_models.user.org import Organization
+from common.sqlalchemy_models.user.user import User
 from common.sqlalchemy_models.sites.site import KitsaSite
 from common.utils.config_settings import get_settings
 
@@ -18,8 +19,8 @@ settings = get_settings()
 
 class QRRedirectRequest(BaseModel):
     """Request model for QR code redirect"""
-    profile_type: str = Field(..., description="Profile type: 'org' or 'site'")
-    unique_id: str = Field(..., description="The org_uq_id or kitsa_id")
+    profile_type: str = Field(..., description="Profile type: 'org', 'site', or 'user'")
+    unique_id: str = Field(..., description="The org_uq_id, kitsa_id, or user_uq_id")
 
 
 async def handler(request: QRRedirectRequest, db: DBSession) -> RedirectResponse:
@@ -65,7 +66,23 @@ async def handler(request: QRRedirectRequest, db: DBSession) -> RedirectResponse
             
             redirect_url = f"{settings.FRONTEND_URL}/s/{entity.profile_id}"
             logger.info(f"Redirecting site QR code {request.unique_id} to {redirect_url}")
-            
+
+        elif request.profile_type == "user":
+            # Look up user by user_uq_id
+            query = select(User).where(User.user_uq_id == request.unique_id)
+            result = await db.execute(query)
+            entity = result.scalars().first()
+
+            if not entity:
+                logger.warning(f"User not found for user_uq_id: {request.unique_id}")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="User not found"
+                )
+
+            redirect_url = f"{settings.FRONTEND_URL}/u/{entity.profile_id}"
+            logger.info(f"Redirecting user QR code {request.unique_id} to {redirect_url}")
+
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

@@ -35,3 +35,7 @@ websockets
 better-profanity
 openai
 requests
+
+# Testing
+pytest
+pytest-asyncio

@@ -12,6 +12,7 @@ from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
 from common.sqlalchemy_models.user.org import Organization, OrganizationMember
 from common.utils.util_user_permissions import check_kitsa_admin_status, check_org_admin_status
+from common.cache.route_cache import invalidate_cache_for_entities
 
 
 # Set up logging
@@ -227,12 +228,22 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
         
         # Commit all changes
         await db.commit()
-        
+
         # Get updated user data for response
         updated_user_query = select(User).where(User.id == target_user_id)
         updated_user_result = await db.execute(updated_user_query)
         updated_user = updated_user_result.scalars().first()
-        
+
+        # Invalidate the cached public user profile so mutated fields (name, company,
+        # location) are not served stale to anyone viewing this user's public page.
+        try:
+            await invalidate_cache_for_entities(
+                keys=["profile/user/info"],
+                invalidation_params={"profile_id": updated_user.profile_id},
+            )
+        except Exception as cache_err:
+            logger.warning(f"Cache invalidation error after org-admin user update: {cache_err}")
+
         updated_profile_query = select(UserProfile).where(UserProfile.user_id == target_user_id)
         updated_profile_result = await db.execute(updated_profile_query)
         updated_profile = updated_profile_result.scalars().first()

@@ -1,91 +1,204 @@
-from fastapi import APIRouter, UploadFile, File, Depends, Query
+from fastapi import APIRouter, UploadFile, File, Query
 
 from common.db.dependencies import DBSession
-from common.auth.dependencies import CurrentUserContext
+from common.auth.dependencies import CurrentUserContext, OptionalUserContext
 from common.security import with_rate_limit
-from common.cache.route_cache import with_cache, with_cache_invalidation
+from common.cache.route_cache import with_cache, with_cache_invalidation, with_redirect_cache
 
 
 # -----------------------
 # PROFILE - USERS
 # -----------------------
 
-from profiles.user.info.handler_get_user_profile          import handler as get_user_profile_handler
-from profiles.user.info.handler_put_user_profile          import handler as put_user_profile_handler, UserProfileContactForm
-from profiles.user.info.handler_put_user_profile_photo    import handler as put_user_profile_photo_handler, UserProfilePhotoForm
-from profiles.user.info.handler_delete_user_profile_photo import handler as delete_user_profile_photo_handler
+from profiles.user.info.handler_profile_user_get_info           import handler as handler_get_user_info,        UserDetailRequest
+from profiles.user.info.handler_profile_user_get_profile_id     import handler as handler_get_user_profile_id,  UserProfileIdRequest
+from profiles.user.info.handler_profile_user_update_info        import handler as handler_update_user_info,     UpdateUserInfoForm
+from profiles.user.info.handler_profile_user_update_location    import handler as handler_update_user_location, UpdateUserLocationForm
+from profiles.user.info.handler_profile_user_update_profile_id  import handler as handler_update_user_profile_id, UpdateUserProfileIdForm
 
-from profiles.user.qa.handler_profile_user_get_qa         import handler as handler_get_user_qa, UserDataDisplayRequest
-from profiles.user.qa.handler_profile_user_get_qa_def     import handler as handler_get_user_qa_def, QuestionDefinitionsRequest as UserQuestionDefinitionsRequest
-from profiles.user.qa.handler_profile_user_update_qa      import handler as handler_update_user_qa, UpdateUserQAForm
+from profiles.user.qa.handler_profile_user_get_qa       import handler as handler_get_user_qa,    UserDataDisplayRequest
+from profiles.user.qa.handler_profile_user_get_qa_def   import handler as handler_get_user_qa_def, QuestionDefinitionsRequest as UserQuestionDefinitionsRequest
+from profiles.user.qa.handler_profile_user_update_qa    import handler as handler_update_user_qa,  UpdateUserQAForm
 
+from profiles.user.profile_photo.handler_profile_user_profile_photo_upload  import handler as handler_upload_user_profile_photo, UserProfilePhotoForm
+from profiles.user.profile_photo.handler_profile_user_profile_photo_delete  import handler as handler_delete_user_profile_photo
+
+from profiles.common.qr_code.handler_qr_redirect import handler as handler_qr_redirect, QRRedirectRequest
 
 # Create router for user profile management
 profile_user_router = APIRouter()
 
 
 # -----------------------------------------
-# User Profile Info
+# QR Code Redirect
 # -----------------------------------------
 
-@with_rate_limit(requests=50, window=60)  # 50 requests per minute
-@profile_user_router.get("/profile", summary="Get user profile information")
-async def get_user_profile(
-    user_context: CurrentUserContext,
+@with_rate_limit(requests=100, window=60)
+@profile_user_router.get("/qru/{user_uq_id}", summary="Redirect user QR code to profile")
+@with_redirect_cache(key="profile/user/qr_redirect", invalidation_keys=["user_uq_id"], ttl=432000)
+async def redirect_user_qr_code(
+    user_uq_id: str,
     db: DBSession
 ):
     """
-    Get current user's profile information.
-    
-    **Permissions Required:**
-    - Must be authenticated
-    
+    Redirect user QR code URL to the user's profile page.
+
+    **Public Access:**
+    - No authentication required
+    - Used when scanning user QR codes
+
+    **Parameters:**
+    - **user_uq_id**: Unique user ID (e.g., 'ku-12345678')
+
     **Returns:**
-    User profile information including:
-    - Basic user details (name, email)
-    - Contact information
-    - Profile photo URLs
-    - Account settings
+    - HTTP 301 redirect to ``/u/{profile_id}``
+    - HTTP 404 if user not found
     """
-    user_id = user_context["user_id"]
-    return await get_user_profile_handler(user_id, db)
+    request = QRRedirectRequest(profile_type="user", unique_id=user_uq_id)
+    return await handler_qr_redirect(request, db)
 
 
-@with_rate_limit(requests=50, window=60)  # 50 profile updates per minute
-@profile_user_router.put("/profile", summary="Update user profile information")
-async def update_user_profile(
-    user_context: CurrentUserContext,
-    profile_data: UserProfileContactForm,
+# -----------------------------------------
+# User Info
+# -----------------------------------------
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/{profile_id}/detail/info", summary="Get user detail information")
+@with_cache(key="profile/user/info", invalidation_keys=["profile_id"])
+async def get_user_detail_info(
+    profile_id: str,
+    user_context: OptionalUserContext,
     db: DBSession
 ):
     """
-    Update current user's profile information.
-    
-    **Permissions Required:**
-    - Must be authenticated
-    
-    **Updatable Fields:**
-    - **first_name**: User's first name
-    - **last_name**: User's last name
-    - **phone**: Contact phone number
-    - **bio**: User biography/description
-    - **location**: User location
-    - **website**: Personal website URL
-    - Other contact and preference fields
-    
+    Get detailed information about a user including profile photo and contact info.
+
+    **Public Access:**
+    - No authentication required; private profiles return 'not found'
+
+    **Parameters:**
+    - **profile_id**: URL slug identifying the user
+
     **Returns:**
-    Updated user profile information
+    User profile detail including name, photos, contact, and visibility.
     """
-    user_id = user_context["user_id"]
-    profile_data.user_id = user_id
-    return await put_user_profile_handler(profile_data, db)
+    request = UserDetailRequest(profile_id=profile_id)
+    request.user_id = user_context["user_id"] if user_context else None
+    return await handler_get_user_info(request, db)
+
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/{user_id}/profile_id", summary="Get user profile_id from user ID")
+async def get_user_profile_id(
+    user_id: int,
+    user_context: OptionalUserContext,
+    db: DBSession
+):
+    """
+    Get user profile_id and user_uq_id from user_id.
+
+    **Public Access:**
+    - No authentication required
+
+    **Parameters:**
+    - **user_id**: Numeric user ID
+
+    **Returns:**
+    profile_id and user_uq_id for URL construction.
+    """
+    request = UserProfileIdRequest(user_id=user_id)
+    return await handler_get_user_profile_id(request, db)
+
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.put("/{profile_id}/info", summary="Update user basic information")
+@with_cache_invalidation(keys=["profile/user/info"], invalidation_keys=["profile_id"])
+async def update_user_info(
+    profile_id: str,
+    user_context: CurrentUserContext,
+    info_data: UpdateUserInfoForm,
+    db: DBSession
+):
+    """
+    Update basic user information (name, date of birth, company, visibility).
+
+    **Permissions Required:**
+    - Must be the profile owner or a Kitsa admin
+
+    **Fields (all optional):**
+    - **name**: Display name
+    - **date_of_birth**: Must be 18+
+    - **company_name**: Company or organisation name
+    - **is_profile_visible**: Whether the profile is publicly visible
+
+    **Returns:**
+    Confirmation of update.
+    """
+    info_data.user_id    = user_context["user_id"]
+    info_data.profile_id = profile_id
+    return await handler_update_user_info(info_data, db)
+
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.put("/{profile_id}/location", summary="Update user location")
+@with_cache_invalidation(keys=["profile/user/info", "profile/user/location"], invalidation_keys=["profile_id"])
+async def update_user_location(
+    profile_id: str,
+    user_context: CurrentUserContext,
+    location_data: UpdateUserLocationForm,
+    db: DBSession
+):
+    """
+    Update user location and contact information.
+
+    **Permissions Required:**
+    - Must be the profile owner or a Kitsa admin
+
+    **Location Fields (all optional):**
+    - **phone_primary**: Primary phone number
+    - **address_line1**, **address_line2**: Street address
+    - **city**, **state**, **postal_code**: City/state/ZIP
+    - **country**: ISO 3166-1 alpha-3 code (e.g. USA)
+
+    **Returns:**
+    Confirmation of update.
+    """
+    location_data.user_id    = user_context["user_id"]
+    location_data.profile_id = profile_id
+    return await handler_update_user_location(location_data, db)
+
+
+@with_rate_limit(requests=20, window=60)
+@profile_user_router.put("/{profile_id}/profile-id", summary="Update user profile ID (URL slug)")
+@with_cache_invalidation(keys=["profile/user/info"], invalidation_keys=["profile_id"])
+async def update_user_profile_id(
+    profile_id: str,
+    user_context: CurrentUserContext,
+    profile_id_data: UpdateUserProfileIdForm,
+    db: DBSession
+):
+    """
+    Update the URL slug (profile_id) for the user.
+
+    **Permissions Required:**
+    - Must be the profile owner or a Kitsa admin
+
+    **Parameters:**
+    - **profile_id**: New profile ID (must be unique, alphanumeric/hyphens/underscores only)
+
+    **Returns:**
+    Confirmation with old and new profile_id.
+    """
+    profile_id_data.user_id            = user_context["user_id"]
+    profile_id_data.current_profile_id = profile_id
+    return await handler_update_user_profile_id(profile_id_data, db)
 
 
 # -----------------------------------------
 # User Profile Photo
 # -----------------------------------------
 
-@with_rate_limit(requests=50, window=60)  # 50 photo uploads per minute
+@with_rate_limit(requests=50, window=60)
 @profile_user_router.put("/photo", summary="Upload user profile photo")
 async def upload_user_profile_photo(
     user_context: CurrentUserContext,
@@ -93,84 +206,55 @@ async def upload_user_profile_photo(
     file: UploadFile = File(...)
 ):
     """
-    Upload or update current user's profile photo.
-    
+    Upload or replace the current user's profile photo.
+
     **Permissions Required:**
     - Must be authenticated
-    
-    **Parameters:**
-    - **file**: Image file to upload (JPEG, PNG, etc.)
-    
-    **Features:**
-    - Automatically generates thumbnail and optimized versions
-    - Replaces existing profile photo if one exists
-    - Supports common image formats
-    
+
     **Returns:**
-    URLs for the uploaded profile photo (original, thumbnail, medium)
+    URLs for original, thumbnail, and medium variants.
     """
-    user_id = user_context["user_id"]
-    
-    # Create form data following the consistent pattern
-    photo_data = UserProfilePhotoForm(
-        user_id=user_id,
-        file=file
-    )
-    
-    return await put_user_profile_photo_handler(photo_data, db)
+    photo_data = UserProfilePhotoForm(user_id=user_context["user_id"], file=file)
+    return await handler_upload_user_profile_photo(photo_data, db)
 
 
-@with_rate_limit(requests=50, window=60)  # 50 photo deletions per minute
+@with_rate_limit(requests=50, window=60)
 @profile_user_router.delete("/photo", summary="Delete user profile photo")
 async def delete_user_profile_photo(
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
-    Delete current user's profile photo.
-    
+    Permanently delete the current user's profile photo.
+
     **Permissions Required:**
     - Must be authenticated
-    
-    **Warning:**
-    This will permanently delete the user's profile photo.
-    This action cannot be undone.
-    
-    **Returns:**
-    Confirmation of deletion
     """
-    user_id = user_context["user_id"]
-    return await delete_user_profile_photo_handler(user_id, db)
+    return await handler_delete_user_profile_photo(user_context["user_id"], db)
 
 
 # -----------------------------------------
 # User Questions & Answers
 # -----------------------------------------
 
-# Get User Q&A Answers Data
-@with_rate_limit(requests=50, window=60)  # 50 requests per minute
-@profile_user_router.get("/qa", summary="Get user Q&A data")
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/qa", summary="Get own user Q&A data")
 @with_cache(key="profile/user/qa", invalidation_keys=["user_id"])
-async def get_user_qa(
+async def get_own_user_qa(
     user_context: CurrentUserContext,
     db: DBSession
 ):
     """
-    Get current user's Q&A data organized by groups.
+    Get current user's Q&A data organised by groups.
 
     **Permissions Required:**
     - Must be authenticated
-
-    **Returns:**
-    Dictionary of group_name: {question_id: value} pairs
     """
-    user_id = user_context["user_id"]
-    request = UserDataDisplayRequest(user_id=user_id)
+    request = UserDataDisplayRequest(user_id=user_context["user_id"])
     return await handler_get_user_qa(request, db)
 
 
-# Get User Q&A Question Definitions
-@with_rate_limit(requests=50, window=60)  # 50 requests per minute
+@with_rate_limit(requests=50, window=60)
 @profile_user_router.get("/qa/def", summary="Get question definitions for user Q&A form")
 @with_cache(key="profile/user/qa_def", invalidation_keys=["user_id"])
 async def get_user_qa_definitions(
@@ -180,41 +264,50 @@ async def get_user_qa_definitions(
 ):
     """
     Get question definitions to populate the user Q&A edit form.
-    Returns all questions organized by groups with their configuration and allowed values.
 
     **Permissions Required:**
     - Must be authenticated
-
-    **Parameters:**
-    - **include_inactive**: Include inactive questions (default: false)
-
-    **Returns:**
-    All question groups and their question definitions
     """
     request = UserQuestionDefinitionsRequest(include_inactive=include_inactive)
     return await handler_get_user_qa_def(request, db)
 
 
-# Update User Q&A Answers
-@with_rate_limit(requests=50, window=60)  # 50 QA updates per minute
-@profile_user_router.put("/qa", summary="Update user Q&A information")
-@with_cache_invalidation(keys=["profile/user/qa", "profile/user/qa_def"], invalidation_keys=["user_id"])
+# NOTE: /qa/{profile_id} must come AFTER /qa and /qa/def to avoid shadowing.
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/qa/{profile_id}", summary="Get another user's Q&A data")
+async def get_user_qa_by_profile_id(
+    profile_id: str,
+    user_context: OptionalUserContext,
+    db: DBSession
+):
+    """
+    Get another user's Q&A data by profile_id.
+
+    **Public Access:**
+    - No authentication required; private profiles return 'not found'.
+    """
+    request = UserDataDisplayRequest(
+        user_id=user_context["user_id"] if user_context else None,
+        profile_id=profile_id,
+    )
+    return await handler_get_user_qa(request, db)
+
+
+@with_rate_limit(requests=30, window=60)
+@profile_user_router.put("/qa", summary="Update user Q&A data")
+@with_cache_invalidation(keys=["profile/user/qa"], invalidation_keys=["user_id"])
 async def update_user_qa(
     user_context: CurrentUserContext,
     qa_data: UpdateUserQAForm,
     db: DBSession
 ):
     """
-    Update Q&A information for the current user.
+    Update current user's Q&A answers.
 
     **Permissions Required:**
     - Must be authenticated
-
-    **Parameters:**
-    - **answers**: Dictionary of question_id: answer_value pairs
-
-    **Returns:**
-    Summary of updated questions
     """
     qa_data.user_id = user_context["user_id"]
     return await handler_update_user_qa(qa_data, db)
+
+

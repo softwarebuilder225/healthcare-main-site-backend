@@ -1,4 +1,5 @@
 import logging
+import re
 from fastapi import HTTPException, status
 from typing import Optional, Dict, Any
 from datetime import date
@@ -11,6 +12,7 @@ from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
 from common.utils.util_user_permissions import check_kitsa_admin_status
+from common.cache.route_cache import invalidate_cache_for_entities
 
 
 # Set up logging
@@ -21,6 +23,7 @@ class UpdateUserForm(BaseModel):
     """Admin user update request model"""
     # User fields
     name                : Optional[str]      = Field(None, description="User's display name")
+    profile_id          : Optional[str]      = Field(None, description="User profile ID (URL slug)")
 
     # Profile fields
     date_of_birth       : Optional[date]     = Field(None, description="User's date of birth")
@@ -147,22 +150,39 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
         # Extract fields for each model
         if user_data.name is not None:
             user_update_data["name"] = user_data.name
-                
+
+        if user_data.profile_id is not None:
+            new_profile_id = user_data.profile_id
+            # Validate slug format (same rules as self-service endpoint)
+            if not re.match(r'^[a-zA-Z0-9_-]+$', new_profile_id):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Profile ID can only contain alphanumeric characters, hyphens, and underscores"
+                )
+            # Check uniqueness — reject if another user already owns this slug
+            dup_result = await db.execute(
+                select(User).where(User.profile_id == new_profile_id, User.id != target_user_id)
+            )
+            if dup_result.scalars().first():
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Profile ID '{new_profile_id}' is already in use by another user"
+                )
+            user_update_data["profile_id"] = new_profile_id
+
         if user_data.date_of_birth is not None:
             profile_update_data["date_of_birth"] = user_data.date_of_birth
         
         if user_data.company_name is not None:
             profile_update_data["company_name"] = user_data.company_name
         
-        contact_fields = ["phone_primary", "address_line1", "address_line2", 
+        contact_fields = ["phone_primary", "address_line1", "address_line2",
                          "city", "state", "postal_code", "country"]
-        
+
         for field in contact_fields:
             value = getattr(user_data, field, None)
             if value is not None:
                 contact_update_data[field] = value
-            else:
-                contact_update_data[field] = ''
         
         # Update user model if needed
         if user_update_data:
@@ -199,20 +219,34 @@ async def handler(user_data: UpdateUserForm, db: DBSession):
         
         # Commit all changes
         await db.commit()
-        
+
+        # Invalidate user profile cache — invalidate by the OLD profile_id and user_uq_id
+        # captured before the update so stale keys are evicted regardless of slug changes.
+        try:
+            await invalidate_cache_for_entities(
+                keys=["profile/user/info"],
+                invalidation_params={"profile_id": target_user.profile_id},
+            )
+            await invalidate_cache_for_entities(
+                keys=["profile/user/qr_redirect"],
+                invalidation_params={"user_uq_id": target_user.user_uq_id},
+            )
+        except Exception as cache_err:
+            logger.warning(f"Cache invalidation error after admin user update: {cache_err}")
+
         # Get updated user data for response
         updated_user_query = select(User).where(User.id == target_user_id)
         updated_user_result = await db.execute(updated_user_query)
         updated_user = updated_user_result.scalars().first()
-        
+
         updated_profile_query = select(UserProfile).where(UserProfile.user_id == target_user_id)
         updated_profile_result = await db.execute(updated_profile_query)
         updated_profile = updated_profile_result.scalars().first()
-        
+
         updated_contact_query = select(UserContact).where(UserContact.user_id == target_user_id)
         updated_contact_result = await db.execute(updated_contact_query)
         updated_contact = updated_contact_result.scalars().first()
-        
+
         # Build response data
         response_data = {
             "id": updated_user.id,

@@ -8,11 +8,11 @@ import logging
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field
 from sqlalchemy import select, and_
-from sqlalchemy.orm import joinedload
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User
+from common.sqlalchemy_models.user.profile import UserProfile
 from common.sqlalchemy_models.user.user_data import (
     UserDataAnswerRegistry,
     UserDataQuestionRegistry,
@@ -24,12 +24,14 @@ logger = logging.getLogger(__name__)
 
 class UserDataDisplayRequest(BaseModel):
     """Request model for retrieving user data for display"""
-    user_id: Optional[int] = Field(None, description="User ID - Added by system")
-    
+    user_id:    Optional[int]   = Field(None, description="User ID - Added by system")
+    profile_id: Optional[str]   = Field(None, description="User profile ID (URL slug) - Added by system")
+
     model_config = {
         "json_schema_extra": {
             "example": {
-                "user_id": 1
+                "user_id": 1,
+                "profile_id": "example-profile-id",
             }
         }
     }
@@ -110,26 +112,54 @@ async def handler(request: UserDataDisplayRequest, db: DBSession):
     Returns a dictionary of group_name: {question_name: value} pairs.
     """
     try:
-        # 1. Validate user_id is present
-        if not request.user_id:
+        user = None
+
+        # Case 1: user_id provided directly (owner accessing their own data)
+        if request.user_id and not request.profile_id:
+            user_result = await db.execute(select(User).where(User.id == request.user_id))
+            user = user_result.scalars().first()
+
+            if not user:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="User not found",
+                    data=None
+                )
+
+        # Case 2 & 3: profile_id provided — resolve user from User.profile_id
+        elif request.profile_id:
+            user_result = await db.execute(select(User).where(User.profile_id == request.profile_id))
+            user = user_result.scalars().first()
+
+            if not user:
+                return StandardResponse(
+                    status=ResponseStatus.ERROR,
+                    message="User not found",
+                    data=None
+                )
+
+            # Case 3: not the owner — check visibility via UserProfile
+            if user.id != request.user_id:
+                profile_result = await db.execute(
+                    select(UserProfile).where(UserProfile.user_id == user.id)
+                )
+                profile = profile_result.scalars().first()
+
+                if not profile or not profile.is_profile_visible:
+                    return StandardResponse(
+                        status=ResponseStatus.ERROR,
+                        message="User not found",
+                        data=None
+                    )
+
+        else:
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message="user_id must be provided",
+                message="Either user_id or profile_id must be provided",
                 data=None
             )
 
-        # 2. Verify user exists
-        user_result = await db.execute(select(User).where(User.id == request.user_id))
-        user = user_result.scalars().first()
-
-        if not user:
-            return StandardResponse(
-                status=ResponseStatus.ERROR,
-                message="User not found",
-                data=None
-            )
-
-        # 3. Get all active questions with their groups and answers for this user
+        # 4. Get all active questions with their groups and answers for this user
         query = (
             select(
                 UserDataQuestionGroups,
