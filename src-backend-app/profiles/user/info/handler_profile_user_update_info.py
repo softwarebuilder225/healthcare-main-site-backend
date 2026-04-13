@@ -61,14 +61,25 @@ async def handler(info_data: UpdateUserInfoForm, db: DBSession):
         profile_id = info_data.profile_id
 
         # 1. Resolve the target user
-        user_query = select(User).where(User.profile_id == profile_id)
+        if profile_id:
+            user_query = select(User).where(User.profile_id == profile_id)
+        elif user_id:
+            user_query = select(User).where(User.id == user_id)
+        else:
+            return StandardResponse(
+                status=ResponseStatus.ERROR,
+                message="Either profile_id or user_id must be provided",
+                data=None
+            )
+
         user_result = await db.execute(user_query)
         user = user_result.scalars().first()
 
         if not user:
+            identifier = f"profile_id '{profile_id}'" if profile_id else f"user_id '{user_id}'"
             return StandardResponse(
                 status=ResponseStatus.ERROR,
-                message=f"User with profile_id '{profile_id}' not found",
+                message=f"User with {identifier} not found",
                 data=None
             )
 

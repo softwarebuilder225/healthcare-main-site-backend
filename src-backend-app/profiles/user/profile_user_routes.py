@@ -63,6 +63,50 @@ async def redirect_user_qr_code(
 # -----------------------------------------
 
 @with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/info", summary="Get own user detail information")
+@with_cache(key="profile/user/own_info", invalidation_keys=["user_id"])
+async def get_own_user_detail_info(
+    user_context: CurrentUserContext,
+    db: DBSession
+):
+    """
+    Get the current authenticated user's own profile information.
+
+    **Permissions Required:**
+    - Must be authenticated
+    """
+    request = UserDetailRequest(user_id=user_context["user_id"])
+    return await handler_get_user_info(request, db)
+
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.put("/info", summary="Update own user basic information")
+@with_cache_invalidation(keys=["profile/user/own_info", "profile/user/info"], invalidation_keys=["user_id"])
+async def update_own_user_info(
+    user_context: CurrentUserContext,
+    info_data: UpdateUserInfoForm,
+    db: DBSession
+):
+    """
+    Update the current authenticated user's own basic information.
+
+    **Permissions Required:**
+    - Must be authenticated
+
+    **Fields (all optional):**
+    - **name**: Display name
+    - **date_of_birth**: Must be 18+
+    - **company_name**: Company or organisation name
+    - **is_profile_visible**: Whether the profile is publicly visible
+
+    **Returns:**
+    Confirmation of update.
+    """
+    info_data.user_id = user_context["user_id"]
+    return await handler_update_user_info(info_data, db)
+
+
+@with_rate_limit(requests=50, window=60)
 @profile_user_router.get("/{profile_id}/detail/info", summary="Get user detail information")
 @with_cache(key="profile/user/info", invalidation_keys=["profile_id"])
 async def get_user_detail_info(
