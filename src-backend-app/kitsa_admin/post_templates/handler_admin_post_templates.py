@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
@@ -141,6 +141,12 @@ async def handler_create_template(
         )
     except HTTPException:
         raise
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"A template with id '{tmpl.template_uq_id}' already exists",
+        )
     except SQLAlchemyError as e:
         await db.rollback()
         logger.error(f"DB error creating template: {e}")

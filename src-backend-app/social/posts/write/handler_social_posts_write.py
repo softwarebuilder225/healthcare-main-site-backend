@@ -46,7 +46,7 @@ class MediaCreateRequest(BaseModel):
 class PostCreateRequest(BaseModel):
     """Request model for creating a post"""
     content: str = Field(..., description="Post content/text", min_length=1, max_length=10000)
-    post_type: str = Field("general", description="Type of post")
+    post_type: str = Field("general", description="Type of post", max_length=100)
     visibility: VisibilityType = Field(VisibilityType.PUBLIC, description="Visibility level")
     tags: Optional[List[str]] = Field(default=None, description="List of tags (max 20, each max 50 chars)")
     parent_post_id: Optional[int] = Field(None, description="ID of parent post (for reposts)")
