@@ -76,7 +76,7 @@ class FeedPostResponse(BaseModel):
     repost_count: int
     view_count: int
     is_edited: bool
-    is_repost: bool
+    parent_post_id: Optional[int]  # non-NULL means this is a repost
     edited_at: Optional[str]
     created_at: str
     media_count: int
@@ -379,7 +379,7 @@ async def handler(request: FeedRequest, db: DBSession):
                 repost_count=post.repost_count,
                 view_count=post.view_count,
                 is_edited=post.is_edited,
-                is_repost=post.is_repost,
+                parent_post_id=post.parent_post_id,
                 edited_at=post.edited_at.isoformat() if post.edited_at else None,
                 created_at=post.created_at.isoformat() if post.created_at else None,
                 media_count=len(media_list),

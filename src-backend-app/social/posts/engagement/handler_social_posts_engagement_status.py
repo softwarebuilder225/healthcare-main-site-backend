@@ -3,7 +3,7 @@ Handler for fetching the current user's engagement status on one or more posts.
 
 Returns per-post flags:
   - user_liked     : user has an active Like record for the post
-  - user_reposted  : user has an active repost (post_type=REPOST) for the post
+  - user_reposted  : user has an active repost (parent_post_id IS NOT NULL) for the post
 
 Designed for batch use: supply up to 100 post_uq_ids in one call.
 Used by the feed, post detail view, and profile pages so the frontend can
@@ -111,12 +111,10 @@ async def handler(request: EngagementStatusRequest, db: DBSession):
         liked_post_ids = set(likes_result.scalars().all())
 
         # Step 3: Reposted post IDs for this user
-        # A repost is a Post row where is_repost=True, user_id=requester,
-        # parent_post_id is one of the resolved post_ids, and not deleted.
+        # A repost is any Post where parent_post_id IS NOT NULL (the single repost signal).
         reposts_query = select(Post.parent_post_id).where(
             and_(
                 Post.user_id == request.user_id,
-                Post.is_repost == True,
                 Post.parent_post_id.in_(post_ids),
                 Post.is_deleted == False
             )

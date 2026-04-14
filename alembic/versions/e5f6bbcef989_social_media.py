@@ -37,7 +37,6 @@ def upgrade() -> None:
         sa.Column('user_id', sa.BigInteger(), nullable=False),
         sa.Column('organization_id', sa.BigInteger(), nullable=True),
         sa.Column('parent_post_id', sa.BigInteger(), nullable=True),
-        sa.Column('is_repost', sa.Boolean(), nullable=False, server_default='false'),
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('post_type', sa.String(100), nullable=False, server_default='update'),
         sa.Column('visibility', visibility_type, nullable=False, server_default='public'),

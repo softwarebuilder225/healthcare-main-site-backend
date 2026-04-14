@@ -58,6 +58,7 @@ class PostEditResponse(BaseModel):
     edited_at: Optional[str]
     created_at: str
     media_count: int
+    parent_post_id: Optional[int]  # non-NULL means this is a repost
 
 
 async def parse_post_edit_request(request: Request) -> PostEditRequest:
@@ -371,7 +372,8 @@ async def handler(request: PostEditRequest, db: DBSession):
             is_edited=existing_post.is_edited,
             edited_at=existing_post.edited_at.isoformat() if existing_post.edited_at else None,
             created_at=existing_post.created_at.isoformat() if existing_post.created_at else None,
-            media_count=final_media_count
+            media_count=final_media_count,
+            parent_post_id=existing_post.parent_post_id
         )
         
         logger.info(f"Post edited: ID={existing_post.id}, changes={has_changes}, media_added={len(uploaded_media_files)}, media_deleted={len(request.delete_media_ids or [])}")

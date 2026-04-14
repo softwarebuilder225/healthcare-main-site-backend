@@ -79,13 +79,12 @@ class PostResponse(BaseModel):
     post_type: str
     visibility: str
     tags: List[str]
-    parent_post_id: Optional[int]
+    parent_post_id: Optional[int]  # non-NULL means this is a repost
     like_count: int
     comment_count: int
     repost_count: int
     view_count: int
     is_edited: bool
-    is_repost: bool
     created_at: str
     media_count: int
 
@@ -177,21 +176,14 @@ async def handler(request: PostCreateRequest, db: DBSession):
         # Generate unique post ID early (needed for media upload paths)
         post_uq_id = generate_post_id()
         
-        # Validate parent post if this is a repost
+        # Reject parent_post_id on the normal create endpoint.
+        # Reposts must go through the dedicated /posts/repost endpoint.
         if request.parent_post_id:
-            parent_query = select(Post).where(
-                Post.id == request.parent_post_id,
-                Post.is_deleted == False
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="parent_post_id is not allowed here. Use the /posts/repost endpoint to repost."
             )
-            result = await db.execute(parent_query)
-            parent_post = result.scalars().first()
-            
-            if not parent_post:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Parent post with ID {request.parent_post_id} not found or has been deleted"
-                )
-        
+
         # Upload media files if provided
         if request.media:
             # Filter to only media items that have files
@@ -309,7 +301,6 @@ async def handler(request: PostCreateRequest, db: DBSession):
             repost_count=new_post.repost_count,
             view_count=new_post.view_count,
             is_edited=new_post.is_edited,
-            is_repost=new_post.is_repost,
             created_at=new_post.created_at.isoformat() if new_post.created_at else None,
             media_count=media_count
         )

@@ -233,14 +233,12 @@ async def create_post(
     - **post_type**: Type of post (create, trial_announcement, article, etc.) - default: "create"
     - **visibility**: Visibility level (public, network, organization, private) - default: "public"
     - **tags**: Array of strings, e.g., ["tag1", "tag2"] (max 20, each max 50 chars) - optional
-    - **parent_post_id**: ID of parent post for reposts - optional
     
     **Multipart/Form-Data** (for media uploads):
     - **content**: Post text content (1-10,000 characters) - REQUIRED
     - **post_type**: Type of post - optional, default: "general"
     - **visibility**: Visibility level - optional, default: "public"
     - **tags**: JSON string array or comma-separated - optional
-    - **parent_post_id**: ID of parent post - optional
     - **media[N][file]**: File to upload - optional
     - **media[N][media_type]**: Type (image, video, pdf, document) - required if file provided
     - **media[N][alt_text]**: Alt text - optional

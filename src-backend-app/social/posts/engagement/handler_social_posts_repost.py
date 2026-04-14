@@ -1,6 +1,7 @@
 """
 Handler for reposting a post.
-Creates a new Post with post_type=REPOST and parent_post_id pointing to the original.
+Creates a new Post with parent_post_id pointing to the original.
+A post is a repost if and only if parent_post_id IS NOT NULL.
 Atomically increments repost_count on the original post.
 """
 import logging
@@ -55,8 +56,8 @@ async def handler(request: RepostRequest, db: DBSession):
 
     Logic:
     1. Resolve parent post_uq_id → post row (validates existence, not deleted)
-    2. Prevent self-repost of own reposts (original post must not itself be a repost)
-    3. Create new Post with post_type=REPOST, parent_post_id=original.id
+    2. If target is itself a repost, resolve to the root original
+    3. Create new Post with parent_post_id=original.id (this IS the repost signal)
     4. Atomically increment original post's repost_count
     """
     try:
@@ -78,7 +79,7 @@ async def handler(request: RepostRequest, db: DBSession):
             )
 
         # If the target is itself a repost, transparently resolve to the root original post
-        if original_post.is_repost and original_post.parent_post_id:
+        if original_post.parent_post_id:
             root_query = select(Post).where(
                 and_(
                     Post.id == original_post.parent_post_id,
@@ -102,7 +103,6 @@ async def handler(request: RepostRequest, db: DBSession):
             and_(
                 Post.user_id == request.user_id,
                 Post.parent_post_id == original_post.id,
-                Post.is_repost == True,
                 Post.is_deleted == False
             )
         )
@@ -129,7 +129,6 @@ async def handler(request: RepostRequest, db: DBSession):
             parent_post_id=original_post.id,
             content=original_post.content,  # carry the original content verbatim
             post_type=original_post.post_type,
-            is_repost=True,
             visibility=VisibilityType.PUBLIC,
             tags=original_post.tags or [],
             post_metadata=repost_metadata,

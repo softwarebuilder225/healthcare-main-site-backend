@@ -77,6 +77,7 @@ class BookmarkedPostResponse(BaseModel):
     media_count: int
     media: List[BookmarkMediaInfo]
     user_liked: bool
+    parent_post_id: Optional[int]  # non-NULL means this is a repost
 
 
 async def handler(request: BookmarkListRequest, db: DBSession):
@@ -241,7 +242,8 @@ async def handler(request: BookmarkListRequest, db: DBSession):
                 created_at=post.created_at.isoformat() if post.created_at else None,
                 media_count=len(media_list),
                 media=media_list,
-                user_liked=(post.id in user_liked_post_ids)
+                user_liked=(post.id in user_liked_post_ids),
+                parent_post_id=post.parent_post_id
             ))
 
         return StandardResponse(
