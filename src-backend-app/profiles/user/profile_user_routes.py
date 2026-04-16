@@ -3,7 +3,7 @@ from fastapi import APIRouter, UploadFile, File, Query
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, OptionalUserContext
 from common.security import with_rate_limit
-from common.cache.route_cache import with_cache, with_cache_invalidation, with_redirect_cache
+from common.cache.route_cache import with_cache, with_cache_invalidation, with_redirect_cache, invalidate_cache_for_entities
 
 
 # -----------------------
@@ -81,7 +81,7 @@ async def get_own_user_detail_info(
 
 @with_rate_limit(requests=50, window=60)
 @profile_user_router.put("/info", summary="Update own user basic information")
-@with_cache_invalidation(keys=["profile/user/own_info", "profile/user/info"], invalidation_keys=["user_id"])
+@with_cache_invalidation(keys=["profile/user/own_info"], invalidation_keys=["user_id"])
 async def update_own_user_info(
     user_context: CurrentUserContext,
     info_data: UpdateUserInfoForm,
@@ -103,7 +103,15 @@ async def update_own_user_info(
     Confirmation of update.
     """
     info_data.user_id = user_context["user_id"]
-    return await handler_update_user_info(info_data, db)
+    result = await handler_update_user_info(info_data, db)
+    # The public /{profile_id}/detail/info cache is keyed by profile_id, not user_id.
+    # Invalidate it separately so both cache entries are always kept in sync.
+    if info_data.profile_id:
+        await invalidate_cache_for_entities(
+            keys=["profile/user/info"],
+            invalidation_params={"profile_id": info_data.profile_id},
+        )
+    return result
 
 
 @with_rate_limit(requests=50, window=60)
