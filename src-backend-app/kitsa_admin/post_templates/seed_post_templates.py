@@ -31,6 +31,7 @@ from kitsa_admin.post_templates.handler_admin_post_templates import (  # noqa: E
 ADMIN_USER_ID = 1
 
 SYSTEM_TEMPLATES = [
+    # ── Trial Announcement ───────────────────────────────────────────────────
     {
         "template_uq_id": "tmpl-trial-announcement",
         "name": "Trial Announcement",
@@ -40,42 +41,66 @@ SYSTEM_TEMPLATES = [
             {
                 "id": "ta_tags", "type": "tag_chips", "label": "Tags",
                 "required": False, "order": 1,
-                "config": {"type": "tag_chips", "placeholder": "Select or type a tag...",
-                           "allowCreate": True, "colorScheme": "gray"},
+                "config": {
+                    "type": "tag_chips",
+                    "placeholder": "Select or type a tag...",
+                    "allowCreate": True,
+                    "colorScheme": "gray",
+                },
             },
             {
                 "id": "ta_title", "type": "heading", "label": "Study Title",
                 "required": True, "order": 2,
-                "config": {"type": "heading",
-                           "placeholder": "e.g. Phase III Study of Novel JAK Inhibitor in Rheumatoid Arthritis"},
+                "config": {
+                    "type": "heading",
+                    "placeholder": "e.g. Phase III Study of Novel JAK Inhibitor in Rheumatoid Arthritis",
+                },
             },
             {
                 "id": "ta_indication", "type": "labeled_text", "label": "Indication",
                 "required": True, "order": 3,
-                "config": {"type": "labeled_text", "fieldLabel": "Indication",
-                           "placeholder": "e.g. Rheumatoid Arthritis"},
+                "config": {
+                    "type": "labeled_text",
+                    "fieldLabel": "Indication",
+                    "placeholder": "e.g. Rheumatoid Arthritis",
+                },
             },
             {
                 "id": "ta_description", "type": "rich_text", "label": "Description",
                 "required": True, "order": 4,
-                "config": {"type": "rich_text",
-                           "placeholder": "Describe the trial, what you're seeking, eligibility criteria..."},
+                "config": {
+                    "type": "rich_text",
+                    "placeholder": "Describe the trial, what you're seeking, eligibility criteria...",
+                },
             },
             {
                 "id": "ta_stats", "type": "stat_grid", "label": "Trial Details",
                 "required": False, "order": 5,
                 "config": {
-                    "type": "stat_grid", "columns": 2,
+                    "type": "stat_grid",
+                    "columns": 2,
                     "stats": [
-                        {"key": "targetEnrollment", "label": "Target Enrollment",
-                         "icon": "Users", "iconColor": "text-blue-500", "placeholder": "e.g. 650"},
-                        {"key": "startDate", "label": "Expected Start",
-                         "icon": "Calendar", "iconColor": "text-blue-500", "placeholder": "e.g. Q1 2025"},
-                        {"key": "studyDuration", "label": "Study Duration",
-                         "icon": "Clock", "iconColor": "text-blue-500", "placeholder": "e.g. 36 months"},
-                        {"key": "siteCompensation", "label": "Site Compensation",
-                         "icon": "DollarSign", "iconColor": "text-green-500",
-                         "valueColor": "text-green-600", "placeholder": "e.g. $12,500 per patient"},
+                        {
+                            "key": "targetEnrollment", "label": "Target Enrollment",
+                            "icon": "Users", "iconColor": "text-blue-500",
+                            "placeholder": "e.g. 650",
+                        },
+                        {
+                            "key": "startDate", "label": "Expected Start",
+                            "icon": "Calendar", "iconColor": "text-blue-500",
+                            "placeholder": "e.g. Q1 2025",
+                        },
+                        {
+                            "key": "studyDuration", "label": "Study Duration",
+                            "icon": "Clock", "iconColor": "text-blue-500",
+                            "placeholder": "e.g. 36 months",
+                        },
+                        {
+                            "key": "siteCompensation", "label": "Site Compensation",
+                            "icon": "DollarSign", "iconColor": "text-green-500",
+                            "valueColor": "text-green-600",
+                            "placeholder": "e.g. $12,500 per patient",
+                        },
                     ],
                 },
             },
@@ -83,14 +108,23 @@ SYSTEM_TEMPLATES = [
                 "id": "ta_regions", "type": "chip_group", "label": "Target Regions",
                 "required": False, "order": 6,
                 "config": {
-                    "type": "chip_group", "groupLabel": "Target Regions", "icon": "MapPin",
-                    "presetOptions": ["North America", "Western Europe", "Asia Pacific",
-                                     "Latin America", "Middle East & Africa"],
+                    "type": "chip_group",
+                    "groupLabel": "Target Regions",
+                    "icon": "MapPin",
+                    "presetOptions": [
+                        {"label": "North America"},
+                        {"label": "Western Europe"},
+                        {"label": "Asia Pacific"},
+                        {"label": "Latin America"},
+                        {"label": "Middle East & Africa"},
+                    ],
                     "allowCreate": True,
                 },
             },
         ],
     },
+
+    # ── KITSA Insights ───────────────────────────────────────────────────────
     {
         "template_uq_id": "tmpl-kitsa-insights",
         "name": "KITSA Insights",
@@ -100,46 +134,72 @@ SYSTEM_TEMPLATES = [
             {
                 "id": "ka_category", "type": "tag_chips", "label": "Category",
                 "required": False, "order": 1,
-                "config": {"type": "tag_chips", "placeholder": "Select or type a category...",
-                           "allowCreate": True, "maxTags": 1, "colorScheme": "gray"},
+                "config": {
+                    "type": "tag_chips",
+                    "placeholder": "Select or type a category...",
+                    "allowCreate": True,
+                    "maxTags": 1,
+                    "colorScheme": "gray",
+                },
             },
             {
                 "id": "ka_title", "type": "heading", "label": "Title",
                 "required": True, "order": 2,
-                "config": {"type": "heading",
-                           "placeholder": "e.g. Top Regions for Alzheimer's Clinical Trials in 2025"},
+                "config": {
+                    "type": "heading",
+                    "placeholder": "e.g. Top Regions for Alzheimer's Clinical Trials in 2025",
+                },
             },
             {
                 "id": "ka_subtitle", "type": "subheading", "label": "Subtitle",
                 "required": False, "order": 3,
-                "config": {"type": "subheading",
-                           "placeholder": "e.g. Patient population analysis across the United States"},
+                "config": {
+                    "type": "subheading",
+                    "placeholder": "e.g. Patient population analysis across the United States",
+                },
             },
             {
                 "id": "ka_description", "type": "rich_text", "label": "Description",
                 "required": True, "order": 4,
-                "config": {"type": "rich_text",
-                           "placeholder": "Summarize the key insight or announcement..."},
+                "config": {
+                    "type": "rich_text",
+                    "placeholder": "Summarize the key insight or announcement...",
+                },
             },
             {
                 "id": "ka_boxes", "type": "data_boxes", "label": "Data Boxes",
                 "required": False, "order": 5,
-                "config": {"type": "data_boxes", "columns": 2, "maxBoxes": 8,
-                           "defaultFieldCount": 3,
-                           "defaultFieldLabels": ["Population", "Growth", "Sites"]},
+                "config": {
+                    "type": "data_boxes",
+                    "columns": 2,
+                    "maxBoxes": 8,
+                    "defaultFieldCount": 3,
+                    "defaultFieldLabels": [
+                        {"label": "Population", "icon": "Users", "color": "blue"},
+                        {"label": "Growth", "icon": "TrendingUp", "color": "green"},
+                        {"label": "Sites", "icon": "Building2", "color": "orange"},
+                    ],
+                    "boxIcon": "BarChart2",
+                    "boxIconColor": "blue",
+                    "bgColor": "blue",
+                },
             },
             {
                 "id": "ka_takeaway", "type": "callout", "label": "Key Takeaway",
                 "required": False, "order": 6,
                 "config": {
-                    "type": "callout", "calloutLabel": "Key Takeaway",
-                    "bgColor": "bg-blue-50", "borderColor": "border-blue-100",
+                    "type": "callout",
+                    "calloutLabel": "Key Takeaway",
+                    "bgColor": "bg-blue-50",
+                    "borderColor": "border-blue-100",
                     "labelColor": "text-blue-600",
                     "placeholder": "What should readers take away from this insight?",
                 },
             },
         ],
     },
+
+    # ── Site Profile ─────────────────────────────────────────────────────────
     {
         "template_uq_id": "tmpl-site-profile",
         "name": "Site Profile",
@@ -149,14 +209,18 @@ SYSTEM_TEMPLATES = [
             {
                 "id": "sp_title", "type": "heading", "label": "Site Name / Headline",
                 "required": True, "order": 1,
-                "config": {"type": "heading",
-                           "placeholder": "e.g. Seeking Oncology & Immunology Trial Partnerships"},
+                "config": {
+                    "type": "heading",
+                    "placeholder": "e.g. Seeking Oncology & Immunology Trial Partnerships",
+                },
             },
             {
                 "id": "sp_description", "type": "rich_text", "label": "Description",
                 "required": True, "order": 2,
-                "config": {"type": "rich_text",
-                           "placeholder": "Describe the site's experience, facilities, and what you're looking for..."},
+                "config": {
+                    "type": "rich_text",
+                    "placeholder": "Describe the site's experience, facilities, and what you're looking for...",
+                },
             },
             {
                 "id": "sp_metrics", "type": "metric_row", "label": "Key Metrics",
@@ -164,12 +228,18 @@ SYSTEM_TEMPLATES = [
                 "config": {
                     "type": "metric_row",
                     "metrics": [
-                        {"key": "enrollmentRate", "label": "Avg. Enrollment Rate",
-                         "placeholder": "e.g. 94%", "valueColor": "text-blue-600"},
-                        {"key": "patientRetention", "label": "Patient Retention",
-                         "placeholder": "e.g. 97%", "valueColor": "text-blue-600"},
-                        {"key": "trialsCompleted", "label": "Trials Completed",
-                         "placeholder": "e.g. 200+", "valueColor": "text-blue-600"},
+                        {
+                            "key": "enrollmentRate", "label": "Avg. Enrollment Rate",
+                            "placeholder": "e.g. 94%", "valueColor": "text-blue-600",
+                        },
+                        {
+                            "key": "patientRetention", "label": "Patient Retention",
+                            "placeholder": "e.g. 97%", "valueColor": "text-blue-600",
+                        },
+                        {
+                            "key": "trialsCompleted", "label": "Trials Completed",
+                            "placeholder": "e.g. 200+", "valueColor": "text-blue-600",
+                        },
                     ],
                 },
             },
@@ -177,10 +247,17 @@ SYSTEM_TEMPLATES = [
                 "id": "sp_capabilities", "type": "chip_group", "label": "Key Capabilities",
                 "required": False, "order": 4,
                 "config": {
-                    "type": "chip_group", "groupLabel": "Key Capabilities", "icon": "Award",
-                    "presetOptions": ["24/7 Patient Monitoring", "On-site Infusion Center",
-                                     "Central Lab Integration", "EDC Experienced",
-                                     "Diverse Patient Population", "Rapid IRB Approval"],
+                    "type": "chip_group",
+                    "groupLabel": "Key Capabilities",
+                    "icon": "Award",
+                    "presetOptions": [
+                        {"label": "24/7 Patient Monitoring"},
+                        {"label": "On-site Infusion Center"},
+                        {"label": "Central Lab Integration"},
+                        {"label": "EDC Experienced"},
+                        {"label": "Diverse Patient Population"},
+                        {"label": "Rapid IRB Approval"},
+                    ],
                     "allowCreate": True,
                 },
             },
@@ -188,9 +265,17 @@ SYSTEM_TEMPLATES = [
                 "id": "sp_therapeutic", "type": "chip_group", "label": "Therapeutic Focus",
                 "required": False, "order": 5,
                 "config": {
-                    "type": "chip_group", "groupLabel": "Therapeutic Focus", "icon": "Target",
-                    "presetOptions": ["Oncology", "Immunology", "Hematology",
-                                     "Rare Diseases", "Neurology", "Cardiology"],
+                    "type": "chip_group",
+                    "groupLabel": "Therapeutic Focus",
+                    "icon": "Target",
+                    "presetOptions": [
+                        {"label": "Oncology"},
+                        {"label": "Immunology"},
+                        {"label": "Hematology"},
+                        {"label": "Rare Diseases"},
+                        {"label": "Neurology"},
+                        {"label": "Cardiology"},
+                    ],
                     "allowCreate": True,
                 },
             },
@@ -198,12 +283,17 @@ SYSTEM_TEMPLATES = [
                 "id": "sp_cta", "type": "cta_button", "label": "Connect with Site",
                 "required": False, "order": 6,
                 "config": {
-                    "type": "cta_button", "buttonLabel": "Connect with Site",
-                    "variant": "secondary", "icon": "Link", "actionType": "link",
+                    "type": "cta_button",
+                    "buttonLabel": "Connect with Site",
+                    "variant": "secondary",
+                    "icon": "Link",
+                    "actionType": "link",
                 },
             },
         ],
     },
+
+    # ── Research Paper ───────────────────────────────────────────────────────
     {
         "template_uq_id": "tmpl-research-paper",
         "name": "Research Paper",
@@ -213,38 +303,56 @@ SYSTEM_TEMPLATES = [
             {
                 "id": "rp_title", "type": "heading", "label": "Paper Title",
                 "required": True, "order": 1,
-                "config": {"type": "heading",
-                           "placeholder": "e.g. Breakthrough in CAR-T Cell Therapy: Long-term Remission Rates"},
+                "config": {
+                    "type": "heading",
+                    "placeholder": "e.g. Breakthrough in CAR-T Cell Therapy: Long-term Remission Rates",
+                },
             },
             {
                 "id": "rp_authors", "type": "author_line", "label": "Authors & Date",
                 "required": False, "order": 2,
-                "config": {"type": "author_line",
-                           "placeholder": "e.g. Dr. Sarah Chen, Dr. Michael Roberts et al."},
+                "config": {
+                    "type": "author_line",
+                    "placeholder": "e.g. Dr. Sarah Chen, Dr. Michael Roberts et al.",
+                },
             },
             {
                 "id": "rp_abstract", "type": "rich_text", "label": "Abstract / Summary",
                 "required": True, "order": 3,
-                "config": {"type": "rich_text",
-                           "placeholder": "Summarize the key findings of the paper..."},
+                "config": {
+                    "type": "rich_text",
+                    "placeholder": "Summarize the key findings of the paper...",
+                },
             },
             {
                 "id": "rp_topics", "type": "tag_chips", "label": "Topics",
                 "required": False, "order": 4,
-                "config": {"type": "tag_chips", "placeholder": "Add topics...",
-                           "allowCreate": True, "colorScheme": "gray"},
+                "config": {
+                    "type": "tag_chips",
+                    "placeholder": "Add topics...",
+                    "allowCreate": True,
+                    "colorScheme": "gray",
+                },
             },
             {
                 "id": "rp_journal", "type": "labeled_text", "label": "Journal / Source",
                 "required": False, "order": 5,
-                "config": {"type": "labeled_text", "fieldLabel": "Source",
-                           "placeholder": "e.g. NEJM - Vol. 391, No. 24"},
+                "config": {
+                    "type": "labeled_text",
+                    "fieldLabel": "Source",
+                    "placeholder": "e.g. NEJM - Vol. 391, No. 24",
+                },
             },
             {
                 "id": "rp_cta", "type": "cta_button", "label": "View Article",
                 "required": False, "order": 6,
-                "config": {"type": "cta_button", "buttonLabel": "View Full Article",
-                           "variant": "secondary", "icon": "Link", "actionType": "link"},
+                "config": {
+                    "type": "cta_button",
+                    "buttonLabel": "View Full Article",
+                    "variant": "secondary",
+                    "icon": "Link",
+                    "actionType": "link",
+                },
             },
         ],
     },
