@@ -97,7 +97,8 @@ async def handler(form: GetUserOrgsForm, db: DBSession):
                 "logo_url": org.logo_url,
                 "role": role.value,
                 "is_active": is_active,
-                "is_public": is_public
+                "is_public": is_public,
+                "profile_id": org.profile_id
             }
             for org, role, is_active, is_public in orgs_with_roles
         ]

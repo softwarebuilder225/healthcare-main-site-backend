@@ -52,6 +52,7 @@ async def handler(request: UserPublicOrgsRequest, db: DBSession):
             {
                 "id": org.id,
                 "org_uq_id": org.org_uq_id,
+                "profile_id": org.profile_id,
                 "name": org.name,
                 "logo_url": org.logo_url,
                 "role": role.value,
