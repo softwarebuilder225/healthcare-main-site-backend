@@ -3,7 +3,7 @@ from fastapi import APIRouter, UploadFile, File, Query
 from common.db.dependencies import DBSession
 from common.auth.dependencies import CurrentUserContext, OptionalUserContext
 from common.security import with_rate_limit
-from common.cache.route_cache import with_cache, with_cache_invalidation, with_redirect_cache
+from common.cache.route_cache import with_cache, with_cache_invalidation, with_redirect_cache, invalidate_cache_for_entities
 
 
 # -----------------------
@@ -24,6 +24,7 @@ from profiles.user.profile_photo.handler_profile_user_profile_photo_upload  impo
 from profiles.user.profile_photo.handler_profile_user_profile_photo_delete  import handler as handler_delete_user_profile_photo
 
 from profiles.common.qr_code.handler_qr_redirect import handler as handler_qr_redirect, QRRedirectRequest
+from profiles.user.orgs.handler_profile_user_get_public_orgs import handler as handler_get_user_public_orgs, UserPublicOrgsRequest
 
 # Create router for user profile management
 profile_user_router = APIRouter()
@@ -81,7 +82,7 @@ async def get_own_user_detail_info(
 
 @with_rate_limit(requests=50, window=60)
 @profile_user_router.put("/info", summary="Update own user basic information")
-@with_cache_invalidation(keys=["profile/user/own_info", "profile/user/info"], invalidation_keys=["user_id"])
+@with_cache_invalidation(keys=["profile/user/own_info"], invalidation_keys=["user_id"])
 async def update_own_user_info(
     user_context: CurrentUserContext,
     info_data: UpdateUserInfoForm,
@@ -103,7 +104,37 @@ async def update_own_user_info(
     Confirmation of update.
     """
     info_data.user_id = user_context["user_id"]
-    return await handler_update_user_info(info_data, db)
+    result = await handler_update_user_info(info_data, db)
+    # The public /{profile_id}/detail/info cache is keyed by profile_id, not user_id.
+    # Invalidate it separately so both cache entries are always kept in sync.
+    if info_data.profile_id:
+        await invalidate_cache_for_entities(
+            keys=["profile/user/info"],
+            invalidation_params={"profile_id": info_data.profile_id},
+        )
+    return result
+
+
+@with_rate_limit(requests=50, window=60)
+@profile_user_router.get("/{profile_id}/orgs", summary="Get public org memberships for a user")
+async def get_user_public_orgs(
+    profile_id: str,
+    db: DBSession
+):
+    """
+    Get publicly-visible org affiliations for a user profile.
+
+    **Public Access:**
+    - No authentication required
+
+    **Parameters:**
+    - **profile_id**: URL slug identifying the user
+
+    **Returns:**
+    List of orgs the user has marked as public on their profile.
+    """
+    request = UserPublicOrgsRequest(profile_id=profile_id)
+    return await handler_get_user_public_orgs(request, db)
 
 
 @with_rate_limit(requests=50, window=60)

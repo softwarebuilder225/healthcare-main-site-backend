@@ -83,6 +83,10 @@ async def handler(info_data: UpdateUserInfoForm, db: DBSession):
                 data=None
             )
 
+        # Populate profile_id on the form so the cache invalidation decorator can use it
+        # to clear the profile_id-keyed cache entry (/{profile_id}/detail/info).
+        info_data.profile_id = user.profile_id
+
         # 2. Permission check – owner or Kitsa admin
         is_kitsa_admin = await check_kitsa_admin_superadmin(user_id, db)
         if not is_kitsa_admin and user_id != user.id:
