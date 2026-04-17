@@ -51,10 +51,7 @@ COPY --from=builder /app /app
 # Create a start script that will install the private repo at container startup
 RUN echo '#!/bin/bash\n\
 echo "Environment variables:"\n\
-echo "GITHUB_ACCESS_TOKEN exists: $([ -n "$GITHUB_ACCESS_TOKEN" ] && echo "yes" || echo "no")"\n\
-echo "Token prefix (8 chars): ${GITHUB_ACCESS_TOKEN:0:8}"\n\
-echo "Token suffix (4 chars): ...${GITHUB_ACCESS_TOKEN: -4}"\n\
-echo "Full token (REMOVE AFTER DEBUG): ${GITHUB_ACCESS_TOKEN}"\n\
+echo "Token first few chars: ${GITHUB_ACCESS_TOKEN:0:4}..."\n\
 \n\
 if [ -n "$GITHUB_ACCESS_TOKEN" ]; then\n\
   echo "Installing common code from private repository..."\n\
