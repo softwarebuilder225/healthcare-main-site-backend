@@ -8,6 +8,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from common.db.dependencies import DBSession
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.sqlalchemy_models.user.user import User, UserProfile, UserContact
+from common.sqlalchemy_models.user.org import Organization, OrganizationMember
+from sqlalchemy import and_
 from common.utils.config_settings import get_settings
 from common.utils.util_user_permissions import check_kitsa_admin_superadmin
 
@@ -94,6 +96,20 @@ async def handler(request: UserDetailRequest, db: DBSession):
         contact_result = await db.execute(select(UserContact).where(UserContact.user_id == user.id))
         contact = contact_result.scalars().first()
 
+        # Fetch public org memberships
+        org_result = await db.execute(
+            select(Organization, OrganizationMember.role, OrganizationMember.is_active)
+            .join(
+                OrganizationMember,
+                and_(
+                    OrganizationMember.org_id == Organization.id,
+                    OrganizationMember.user_id == user.id,
+                    OrganizationMember.is_public == True,
+                )
+            )
+        )
+        public_orgs = org_result.all()
+
         response_data = {
             "user_id":      user.id,
             "user_uq_id":   user.user_uq_id,
@@ -131,6 +147,19 @@ async def handler(request: UserDetailRequest, db: DBSession):
                 "postal_code":    contact.postal_code,
                 "country":        contact.country,
             })
+
+        response_data["associated_orgs"] = [
+            {
+                "id": org.id,
+                "org_uq_id": org.org_uq_id,
+                "name": org.name,
+                "logo_url": org.logo_url,
+                "role": role.value,
+                "is_active": is_active,
+                "is_public": True,
+            }
+            for org, role, is_active in public_orgs
+        ]
 
         return StandardResponse(
             status=ResponseStatus.SUCCESS,

@@ -52,7 +52,8 @@ async def handler(form: GetUserOrgsForm, db: DBSession):
         query = select(
             Organization,
             OrganizationMember.role,
-            OrganizationMember.is_active
+            OrganizationMember.is_active,
+            OrganizationMember.is_public
         ).join(
             OrganizationMember,
             and_(
@@ -95,9 +96,10 @@ async def handler(form: GetUserOrgsForm, db: DBSession):
                 "org_type": org.org_type.value,
                 "logo_url": org.logo_url,
                 "role": role.value,
-                "is_active": is_active
+                "is_active": is_active,
+                "is_public": is_public
             }
-            for org, role, is_active in orgs_with_roles
+            for org, role, is_active, is_public in orgs_with_roles
         ]
         
         return StandardResponse(

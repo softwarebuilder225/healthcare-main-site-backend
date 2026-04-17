@@ -16,6 +16,7 @@ from user.data_deletion.handler_user_data_deletion  import handler as data_delet
 from user.organizations.handler_get_active_org      import handler as get_active_org_handler
 from user.organizations.handler_set_active_org      import handler as set_active_org_handler, SetActiveOrgForm
 from user.organizations.handler_get_user_orgs       import handler as get_user_orgs_handler, GetUserOrgsForm
+from user.organizations.handler_update_org_profile_visibility import handler as update_org_profile_visibility_handler, UpdateOrgProfileVisibilityForm
 from user.tc_accept.handler_add_user_tc_accept      import handler as handler_add_user_tc_accept, TermsConditionsAcceptForm
 from user.tc_accept.handler_get_latest_tems_conds_def import handler as handler_get_latest_terms_conditions_def, GetLatestTermsConditionsDefForm
 
@@ -166,6 +167,24 @@ async def get_user_organizations(
     )
     
     return await get_user_orgs_handler(form, db)
+
+@user_router.put("/org/{org_id}/profile_visibility")
+async def update_org_profile_visibility(
+    org_id: int,
+    body: UpdateOrgProfileVisibilityForm,
+    user_context: CurrentUserContext,
+    db: DBSession,
+):
+    """
+    Set whether a specific org affiliation is shown on the user's public profile.
+
+    - **org_id**: The organization's database ID (path parameter)
+    - **is_public**: true = visible on public profile, false = hidden
+    """
+    user_id = user_context["user_id"]
+    body.user_id = user_id
+    body.org_id  = org_id
+    return await update_org_profile_visibility_handler(body, db)
 
 # --------------------------------------
 # Data Deletion - Request
