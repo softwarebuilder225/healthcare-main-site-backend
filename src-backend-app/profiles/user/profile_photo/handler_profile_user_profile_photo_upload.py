@@ -87,11 +87,15 @@ async def handler(photo_data: UserProfilePhotoForm, db: DBSession):
         await db.commit()
         logger.info(f"Successfully updated database for user {user_id}")
 
-        # Invalidate the cached public profile so photo URLs don't stay stale.
+        # Invalidate both public and own profile caches so photo URLs stay in sync.
         try:
             await invalidate_cache_for_entities(
                 keys=["profile/user/info"],
                 invalidation_params={"profile_id": user.profile_id},
+            )
+            await invalidate_cache_for_entities(
+                keys=["profile/user/own_info"],
+                invalidation_params={"user_id": user.id},
             )
         except Exception as cache_err:
             logger.warning(f"Cache invalidation error after photo upload: {cache_err}")
