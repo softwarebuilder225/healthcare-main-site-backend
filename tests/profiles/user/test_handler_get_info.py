@@ -23,20 +23,21 @@ import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from tests.conftest import make_mock_db, make_scalar_result, make_user, make_user_profile, make_user_contact
+from tests.conftest import make_mock_db, make_scalar_result, make_all_result, make_user, make_user_profile, make_user_contact
 
 
 # ---------------------------------------------------------------------------
-# Helpers to set up the DB mock for the common 3-query pattern in the handler
-# (User query → UserProfile query → UserContact query)
+# Helpers to set up the DB mock for the 4-query pattern in the handler:
+# User → UserProfile → UserContact → Organization memberships (.all())
 # ---------------------------------------------------------------------------
 
-def _setup_db(db, user=None, profile=None, contact=None):
+def _setup_db(db, user=None, profile=None, contact=None, public_orgs=None):
     """Configure db.execute to return the right mocks in call order."""
     results = [
         make_scalar_result(user),
         make_scalar_result(profile),
         make_scalar_result(contact),
+        make_all_result(public_orgs or []),
     ]
     db.execute = AsyncMock(side_effect=results)
     return db

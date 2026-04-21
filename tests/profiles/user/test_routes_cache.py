@@ -36,7 +36,7 @@ from unittest.mock import AsyncMock, patch
 from common.models.api_models import StandardResponse, ResponseStatus
 from common.cache.route_cache import with_cache, with_cache_invalidation, _generate_cache_key
 
-from tests.conftest import FakeRedis, make_mock_db, make_scalar_result, make_user, make_user_profile, make_user_contact
+from tests.conftest import FakeRedis, make_mock_db, make_scalar_result, make_all_result, make_user, make_user_profile, make_user_contact
 
 
 # ---------------------------------------------------------------------------
@@ -332,6 +332,7 @@ async def test_get_info_handler_result_is_cached_on_miss():
         make_scalar_result(user),
         make_scalar_result(profile),
         make_scalar_result(contact),
+        make_all_result([]),           # org memberships query
     ])
 
     with _patched_redis(fake_redis), \

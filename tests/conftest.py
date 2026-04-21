@@ -46,6 +46,13 @@ def make_scalar_result(value):
     return mock_result
 
 
+def make_all_result(values):
+    """Wrap a list in a mock that looks like an AsyncResult using .all()."""
+    mock_result = MagicMock()
+    mock_result.all.return_value = values
+    return mock_result
+
+
 def make_mock_db():
     """Return a fresh AsyncMock database session."""
     db = AsyncMock()

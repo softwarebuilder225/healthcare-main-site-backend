@@ -431,42 +431,54 @@ async def update_organisation_site_associations(
     ```
     """
     result = await handler_curation_update_org_site_association(form_data, db)
-    
+
+    result_status = getattr(result, "status", None)
+    status_value = result_status.value if hasattr(result_status, "value") else str(result_status) if result_status is not None else None
+    if status_value != "success":
+        return result
+
     # Invalidate cache for all affected organizations (added, existing, and deleted)
     all_affected_org_ids = list(set(
-        (result.data.get("created_org_ids", []) if hasattr(result, "data") and result.data else []) +
-        (result.data.get("existing_org_ids", []) if hasattr(result, "data") and result.data else []) +
-        (result.data.get("deleted_org_ids", []) if hasattr(result, "data") and result.data else [])
+        (result.created_org_ids if hasattr(result, "created_org_ids") else []) +
+        (result.existing_org_ids if hasattr(result, "existing_org_ids") else []) +
+        (result.deleted_org_ids if hasattr(result, "deleted_org_ids") else [])
     ))
-    
+
     if all_affected_org_ids:
         try:
-            # Query to get profile_ids for all affected org_ids
             from sqlalchemy import select
             from common.sqlalchemy_models.user.org import Organization
-            
+            from common.sqlalchemy_models.sites.site import KitsaSite
+
+            redis = await get_redis_client()
             stmt = select(Organization.profile_id).where(Organization.id.in_(all_affected_org_ids))
             result_rows = await db.execute(stmt)
             profile_ids = [row[0] for row in result_rows.fetchall()]
-            
+
             if profile_ids:
-                redis = await get_redis_client()
-                # Invalidate profile/org/sites (uses profile_id)
                 await invalidate_cache_for_entities(
                     keys=["profile/org/sites"],
                     invalidation_params={"profile_id": profile_ids},
                     redis=redis
                 )
-                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
+            await invalidate_cache_for_entities(
+                keys=["site_list/table"],
+                invalidation_params={"org_id": all_affected_org_ids},
+                redis=redis
+            )
+
+            site_stmt = select(KitsaSite.profile_id).where(KitsaSite.id == form_data.site_id)
+            site_result = await db.execute(site_stmt)
+            site_profile_id = site_result.scalar_one_or_none()
+            if site_profile_id:
                 await invalidate_cache_for_entities(
-                    keys=["profile/org/managed_sites"],
-                    invalidation_params={"active_org_id": all_affected_org_ids},
+                    keys=["profile/site/managing_orgs", "profile/site/info"],
+                    invalidation_params={"profile_id": site_profile_id},
                     redis=redis
                 )
         except Exception as e:
-            # Log but don't fail the request if cache invalidation fails
             logger.error(f"Cache invalidation failed for org-site associations: {e}")
-    
+
     return result
 
 
@@ -524,35 +536,48 @@ async def bulk_add_organization_to_sites(
     ```
     """
     result = await handler_curation_bulk_add_org_to_sites(form_data, db)
-    
-    # Invalidate cache for the organization that was added to sites
+
+    result_status = getattr(result, "status", None)
+    status_value = result_status.value if hasattr(result_status, "value") else str(result_status) if result_status is not None else None
+    if status_value != "success":
+        return result
+
     if form_data.org_id:
         try:
-            # Query to get profile_id for the org_id
             from sqlalchemy import select
             from common.sqlalchemy_models.user.org import Organization
-            
+            from common.sqlalchemy_models.sites.site import KitsaSite
+
+            redis = await get_redis_client()
             stmt = select(Organization.profile_id).where(Organization.id == form_data.org_id)
             result_row = await db.execute(stmt)
             profile_id = result_row.scalar_one_or_none()
-            
+
             if profile_id:
-                redis = await get_redis_client()
-                # Invalidate profile/org/sites (uses profile_id)
                 await invalidate_cache_for_entities(
                     keys=["profile/org/sites"],
                     invalidation_params={"profile_id": profile_id},
                     redis=redis
                 )
-                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
-                await invalidate_cache_for_entities(
-                    keys=["profile/org/managed_sites"],
-                    invalidation_params={"active_org_id": form_data.org_id},
-                    redis=redis
-                )
+            await invalidate_cache_for_entities(
+                keys=["site_list/table"],
+                invalidation_params={"org_id": form_data.org_id},
+                redis=redis
+            )
+
+            if form_data.site_ids:
+                site_stmt = select(KitsaSite.profile_id).where(KitsaSite.id.in_(form_data.site_ids))
+                site_result = await db.execute(site_stmt)
+                site_profile_ids = [row[0] for row in site_result.fetchall()]
+                if site_profile_ids:
+                    await invalidate_cache_for_entities(
+                        keys=["profile/site/managing_orgs", "profile/site/info"],
+                        invalidation_params={"profile_id": site_profile_ids},
+                        redis=redis
+                    )
         except Exception as e:
             logger.error(f"Cache invalidation failed for bulk_add_org_to_sites: {e}")
-    
+
     return result
 
 
@@ -610,35 +635,48 @@ async def bulk_remove_organization_from_sites(
     ```
     """
     result = await handler_curation_bulk_remove_org_from_sites(form_data, db)
-    
-    # Invalidate cache for the organization that was removed from sites
+
+    result_status = getattr(result, "status", None)
+    status_value = result_status.value if hasattr(result_status, "value") else str(result_status) if result_status is not None else None
+    if status_value != "success":
+        return result
+
     if form_data.org_id:
         try:
-            # Query to get profile_id for the org_id
             from sqlalchemy import select
             from common.sqlalchemy_models.user.org import Organization
-            
+            from common.sqlalchemy_models.sites.site import KitsaSite
+
+            redis = await get_redis_client()
             stmt = select(Organization.profile_id).where(Organization.id == form_data.org_id)
             result_row = await db.execute(stmt)
             profile_id = result_row.scalar_one_or_none()
-            
+
             if profile_id:
-                redis = await get_redis_client()
-                # Invalidate profile/org/sites (uses profile_id)
                 await invalidate_cache_for_entities(
                     keys=["profile/org/sites"],
                     invalidation_params={"profile_id": profile_id},
                     redis=redis
                 )
-                # Invalidate profile/org/managed_sites (uses active_org_id which is org.id)
-                await invalidate_cache_for_entities(
-                    keys=["profile/org/managed_sites"],
-                    invalidation_params={"active_org_id": form_data.org_id},
-                    redis=redis
-                )
+            await invalidate_cache_for_entities(
+                keys=["site_list/table"],
+                invalidation_params={"org_id": form_data.org_id},
+                redis=redis
+            )
+
+            if form_data.site_ids:
+                site_stmt = select(KitsaSite.profile_id).where(KitsaSite.id.in_(form_data.site_ids))
+                site_result = await db.execute(site_stmt)
+                site_profile_ids = [row[0] for row in site_result.fetchall()]
+                if site_profile_ids:
+                    await invalidate_cache_for_entities(
+                        keys=["profile/site/managing_orgs", "profile/site/info"],
+                        invalidation_params={"profile_id": site_profile_ids},
+                        redis=redis
+                    )
         except Exception as e:
             logger.error(f"Cache invalidation failed for bulk_remove_org_from_sites: {e}")
-    
+
     return result
 
 

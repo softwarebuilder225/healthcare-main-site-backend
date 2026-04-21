@@ -1061,6 +1061,11 @@ async def toggle_site_org_association_is_public(
     form = ToggleOrgSiteIsPublicForm(org_id=org_id, profile_id=profile_id, is_public=is_public)
     result = await handler_toggle_org_site_is_public(form, db)
 
+    result_status = getattr(result, "status", None)
+    status_value = result_status.value if hasattr(result_status, "value") else str(result_status) if result_status is not None else None
+    if status_value != "success":
+        return result
+
     # Resolve org profile_id while DB session is still open
     org_pid_row = await db.execute(
         select(Organization.profile_id).where(Organization.id == org_id)
@@ -1080,11 +1085,11 @@ async def toggle_site_org_association_is_public(
                 invalidation_params={"profile_id": org_profile_id},
                 redis=redis
             )
-            await invalidate_cache_for_entities(
-                keys=["profile/org/managed_sites"],
-                invalidation_params={"active_org_id": org_id},
-                redis=redis
-            )
+        await invalidate_cache_for_entities(
+            keys=["site_list/table"],
+            invalidation_params={"org_id": org_id},
+            redis=redis
+        )
     except Exception as e:
         _logger.error(f"Cache invalidation failed for toggle_site_org_association_is_public: {e}")
 
