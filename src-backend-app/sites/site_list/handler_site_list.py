@@ -19,7 +19,12 @@ CACHE_TTL = 36000
 
 
 def _generate_table_cache_key(filters: Optional[Dict], pagination, include_org_association: bool = False) -> str:
-    """Generate cache key for site list table — universal (no user_id)."""
+    """Generate cache key for site list table — universal (no user_id).
+    
+    When an org_id filter is present, it is included as a plain prefix component
+    (e.g. site_list/table:org_id=1:hash=...) so that per-org cache entries can be
+    invalidated by pattern without knowing the full hash.
+    """
     key_data = json.dumps(
         {
             "filters": filters,
@@ -33,6 +38,9 @@ def _generate_table_cache_key(filters: Optional[Dict], pagination, include_org_a
         default=str,
     )
     key_hash = hashlib.md5(key_data.encode()).hexdigest()[:16]
+    org_id = filters.get("org_id") if filters else None
+    if org_id is not None:
+        return f"site_list/table:org_id={org_id}:hash={key_hash}"
     return f"site_list/table:hash={key_hash}"
 
 logger = logging.getLogger(__name__)

@@ -716,6 +716,20 @@ async def toggle_org_site_association_is_public(
                 invalidation_params={"active_org_id": form_data.org_id},
                 redis=redis
             )
+            # Also invalidate the internal site_list/table cache for this org.
+            # New entries use an "org_id=N" prefix; legacy entries only have a
+            # hash.  Scan and delete both forms with a broad prefix match so no
+            # stale data lingers regardless of when the entry was written.
+            try:
+                keys_to_delete = []
+                async for cache_key in redis.scan_iter(match="site_list/table:*"):
+                    keys_to_delete.append(cache_key)
+                for cache_key in keys_to_delete:
+                    await redis.delete(cache_key)
+                if keys_to_delete:
+                    logger.info(f"Invalidated {len(keys_to_delete)} site_list/table cache keys for org_id={form_data.org_id}")
+            except Exception as scan_err:
+                logger.warning(f"site_list/table broad invalidation failed: {scan_err}")
     except Exception as e:
         logger.error(f"Cache invalidation failed for toggle_org_site_is_public: {e}")
 
