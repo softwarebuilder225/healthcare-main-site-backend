@@ -106,30 +106,26 @@ async def handler(profile_data: UpdateUserProfileIdForm, db: DBSession):
         await db.execute(update_stmt)
         await db.commit()
 
-        # 5. Fetch updated user
-        updated_user_query = select(User).where(User.id == user.id)
-        updated_user_result = await db.execute(updated_user_query)
-        updated_user = updated_user_result.scalars().first()
-
-        # Invalidate the QR redirect cache for this user — the old redirect entry
-        # in Redis points to the old slug URL and must be evicted.
         try:
             await invalidate_cache_for_entities(
                 keys=["profile/user/qr_redirect"],
-                invalidation_params={"user_uq_id": updated_user.user_uq_id},
+                invalidation_params={"user_uq_id": user.user_uq_id},
+            )
+            await invalidate_cache_for_entities(
+                keys=["profile/user/own_info"],
+                invalidation_params={"user_id": user.id},
             )
         except Exception as cache_err:
             logger.warning(f"Cache invalidation error after slug update: {cache_err}")
 
-        # 6. Return success response
         return StandardResponse(
             status=ResponseStatus.SUCCESS,
             message=f"User profile_id updated successfully from '{old_profile_id}' to '{new_profile_id}'",
             data={
                 "user_id": user.id,
-                "user_uq_id": updated_user.user_uq_id,
+                "user_uq_id": user.user_uq_id,
                 "old_profile_id": old_profile_id,
-                "new_profile_id": updated_user.profile_id
+                "new_profile_id": new_profile_id
             }
         )
 
@@ -156,8 +152,8 @@ if __name__ == "__main__":
 
     request = UpdateUserProfileIdForm(
         user_id=5,
-        current_profile_id="old-profile-id",
-        profile_id="john-doe-researcher"
+        current_profile_id="anshul-yadav",
+        profile_id="anshul-yadav-090"
     )
 
     result = test_handler(handler, request, stage='dev')
