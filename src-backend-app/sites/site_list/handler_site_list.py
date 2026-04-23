@@ -84,8 +84,8 @@ class SiteListForm(BaseModel):
                 "pagination": {
                     "page": 0,
                     "limit": 20,
-                    "sort_by": "name",
-                    "sort_dir": "asc"
+                    "sort_by": "parent_updated",
+                    "sort_dir": "desc"
                 },
                 "bounds": [-122.51, 37.70, -122.35, 37.81]  # San Francisco area
             }
@@ -162,21 +162,18 @@ async def handler(form: SiteListForm, db: DBSession):
             limit = form.pagination.limit
             sort_by = form.pagination.sort_by
             sort_dir = form.pagination.sort_dir
+            if not sort_by:
+                sort_by = "parent_updated"
 
-            # Single query: include_total_count=True embeds count() OVER() so we get
-            # both the page of results and the total in one DB round-trip.
-            sites = await filter_processor.query_sites(
+            sites, total_sites = await filter_processor.query_sites_table_optimized(
                 processed_filters=processed_filters,
                 bounds=bounds,
-                user_id=None,
                 page=page,
                 limit=limit,
                 sort_by=sort_by,
                 sort_dir=sort_dir,
                 include_org_association=form.include_org_association,
-                include_total_count=True
             )
-            total_sites = sites[0]._total_count if sites else 0
 
             # Build site_responses with is_saved=False (user enrichment happens below)
             site_responses = []

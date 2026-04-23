@@ -32,6 +32,9 @@ logging.basicConfig(level=logging.INFO)
 # Cache TTL in seconds (7 days)
 CACHE_TTL = 604800  # 7 days
 
+# Bump when tile sort order or field set changes — invalidates all prior cached tiles
+MAP_CACHE_VERSION = "v2"
+
 # Create a single shared thread pool at module level
 MAX_WORKERS = min(32, os.cpu_count() * 2 + 1)  # Optimal for I/O bound tasks
 THREAD_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS)
@@ -185,9 +188,9 @@ def _generate_cache_key(z: int, x: int, y: int, filters: Optional[Dict[str, Any]
     """Generate a unique cache key based on tile coordinates, filters, and format.
     Hashed to keep Redis keys compact regardless of filter complexity."""
     filters_str = json.dumps(filters, sort_keys=True, default=str) if filters else ""
-    key_data = f"tile:{format}:{z}:{x}:{y}:{filters_str}"
+    key_data = f"tile:{MAP_CACHE_VERSION}:{format}:{z}:{x}:{y}:{filters_str}"
     key_hash = hashlib.md5(key_data.encode()).hexdigest()[:16]
-    return f"site_list/map:{format}:{z}:{x}:{y}:hash={key_hash}"
+    return f"site_list/map:{MAP_CACHE_VERSION}:{format}:{z}:{x}:{y}:hash={key_hash}"
 
 
 async def _apply_saved_status_to_tile(tile_data: bytes, saved_sites: set) -> bytes:
@@ -317,12 +320,10 @@ async def _get_cached_data(z: int, x: int, y: int, user_id: Optional[int], filte
                 limit = processed_filters["limit"]
                 
             # Make the query with proper error handling
-            sites = await filter_processor.query_sites(
+            sites = await filter_processor.query_sites_map_optimized(
                 processed_filters=processed_filters,
                 bounds=(min_lon, min_lat, max_lon, max_lat),
-                user_id=None,  # Don't include user-specific saved status in cached data
                 limit=limit,
-                for_map=True  # Use map-specific sorting
             )
             
             # Generate data based on format

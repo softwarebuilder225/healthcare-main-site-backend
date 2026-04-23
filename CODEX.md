@@ -81,6 +81,14 @@ This file is the working guide for Codex when modifying this repository. It is i
 
 ## Hard Rules For Codex
 
+### Audit-only mode when Claude is executing
+
+- When the user says Claude will execute and Codex should QC, audit, review, or report, Codex must not edit, stage, commit, or otherwise modify repository files unless the user explicitly asks Codex to make that specific change.
+- In this mode, Codex's job is to critically inspect Claude's changes, run read-only checks/tests/benchmarks as requested, and provide a clear report with findings, risks, file references, and recommended fixes for Claude to implement.
+- Do not "helpfully" patch discovered issues, even if the fix is obvious. Report the exact issue and suggested correction instead.
+- Do not run `git add`, `git commit`, or any staging operation in audit-only mode.
+- If an instruction is ambiguous, default to audit/report only and ask before making changes.
+
 ### Handoffs to other agents should be balanced
 
 - When writing reports or handoff notes for Claude or another agent, point out the real bugs, gaps, risks, and consistency issues clearly.

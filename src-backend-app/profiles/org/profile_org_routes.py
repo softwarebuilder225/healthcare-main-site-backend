@@ -415,8 +415,8 @@ async def get_org_detail_sites(
     db: DBSession,
     page: int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit: int = Query(20, ge=1, le=100, description="Number of items per page"),
-    sort_by: str = Query("name", description="Field to sort by"),
-    sort_dir: str = Query("asc", description="Sort direction (asc or desc)"),
+    sort_by: str = Query("parent_updated", description="Field to sort by"),
+    sort_dir: str = Query("desc", description="Sort direction (asc or desc)"),
     # Organization-specific filters
     org_tags: List[str] = Query(None, description="Filter by organization association tags"),
     org_notes: str = Query(None, description="Search in organization notes"),
@@ -444,7 +444,7 @@ async def get_org_detail_sites(
     - **profile_id**: Profile ID of the organization
     - **page**: Page number (0-based indexing)
     - **limit**: Number of items per page (max 100)
-    - **sort_by**: Field to sort by (default: name)
+    - **sort_by**: Field to sort by (default: parent sites first, then latest updated)
     - **sort_dir**: Sort direction (asc or desc)
     
     **Organization Filters:**
@@ -551,6 +551,8 @@ async def get_managed_sites(
     db                  : DBSession,
     page                : int = Query(0, ge=0, description="Page number (0-based indexing)"),
     limit               : int = Query(20, ge=1, le=100, description="Number of items per page"),
+    sort_by             : str = Query("parent_updated", description="Field to sort by"),
+    sort_dir            : str = Query("desc", description="Sort direction (asc or desc)"),
     
     # Organization site specific filters
     search              : str = Query(None, description="Search in site name, address, or organization notes"),
@@ -581,6 +583,8 @@ async def get_managed_sites(
     **Pagination:**
     - **page**: Page number (0-based indexing)
     - **limit**: Number of items per page (max 100)
+    - **sort_by**: Field to sort by (default: parent sites first, then latest updated)
+    - **sort_dir**: Sort direction (asc or desc)
     
     **Organization Filters:**
     - **search**: Search in site name, address, or organization notes
@@ -637,7 +641,9 @@ async def get_managed_sites(
         filters=filters,
         pagination={
             "page": page,
-            "limit": limit
+            "limit": limit,
+            "sort_by": sort_by,
+            "sort_dir": sort_dir
         },
         include_org_association=True  # Include org tags, notes and is_public
     )
@@ -1106,8 +1112,6 @@ async def get_org_detail_team_members(
     """
     request = OrgMembersDetailForm(profile_id=profile_id)
     return await handler_get_org_team_members(request, db)
-
-
 
 
 

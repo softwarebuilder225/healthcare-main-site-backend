@@ -205,8 +205,8 @@ async def get_site_list_table(
     is_recruiting_any_trial : Optional[bool] = Query(None, description="Only show sites currently recruiting at least one trial (fast, pre-computed)"),
     page                    : int = Query(0, ge=0, description="Page number (0-indexed)"),
     limit                   : int = Query(20, ge=1, le=100, description="Number of results per page"),
-    sort_by                 : Optional[str] = Query("name", description="Field to sort by"),
-    sort_dir                : Optional[str] = Query("asc", description="Sort direction (asc or desc)"),
+    sort_by                 : Optional[str] = Query("parent_updated", description="Field to sort by"),
+    sort_dir                : Optional[str] = Query("desc", description="Sort direction (asc or desc)"),
 
     # Bounds parameters commented out - List view will not use map bounds (only for map view)
     # Keeping them commented for potential future use
@@ -230,7 +230,7 @@ async def get_site_list_table(
     - **org_id**: Filter by organization ID (shows sites associated with this organization)
     - **is_recruiting_any_trial**: Fast filter — only return sites with recruiting_trials_count > 0
     - **page/limit**: Pagination controls
-    - **sort_by/sort_dir**: Sorting controls
+    - **sort_by/sort_dir**: Sorting controls (default: parent sites first, then latest updated)
     - **west/south/east/north**: Map bounds for geographic filtering ( Not used any more)
     """
     # Build filters from query parameters

@@ -10,7 +10,7 @@ import os
 
 
 from sqlalchemy import create_engine, text
-from common.db.session import get_sync_connection_url, close_ssh_tunnel
+from common.db.session import get_sync_connection_url
 
 
 def create_concurrent_indexes():
@@ -36,7 +36,16 @@ def create_concurrent_indexes():
         # Token session indexes for better performance
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_refresh_jti_active ON users.token_sessions (refresh_jti, is_active) WHERE is_active = 'active';",
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_access_jti_active ON users.token_sessions (access_jti, is_active) WHERE is_active = 'active';",
-        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_user_id_active ON users.token_sessions (user_id, is_active, expires_at) WHERE is_active = 'active';"
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_token_sessions_user_id_active ON users.token_sessions (user_id, is_active, expires_at) WHERE is_active = 'active';",
+
+        # Site-list query optimisation (P1/P2)
+        # P1: default sort index — is_parent DESC, updated_at DESC, id ASC
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_sites_parent_updated_id_desc ON sites.sites (is_parent DESC NULLS LAST, updated_at DESC, id ASC);",
+        # P2: explicit name-sort covering index (only used when sort_by='name')
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_site_locations_name_site_id ON sites.site_locations (name, site_id);"
+        # P3 (idx_ctgov_facilities_upper_status_id_nct) was removed: 0 scans in production —
+        # PostgreSQL uses the pre-existing idx_ctgov_facilities_status_upper instead.
+        # Drop it in production: DROP INDEX CONCURRENTLY ctgov.idx_ctgov_facilities_upper_status_id_nct;
     ]
     
     with engine.connect() as conn:
@@ -62,11 +71,7 @@ def main():
     except Exception as e:
         print(f"Error: {e}")
         sys.exit(1)
-    finally:
-        try:
-            close_ssh_tunnel()
-        except:
-            pass
+
 
 
 if __name__ == "__main__":
