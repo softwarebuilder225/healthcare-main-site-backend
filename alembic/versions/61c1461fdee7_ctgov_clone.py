@@ -412,7 +412,180 @@ def upgrade() -> None:
     ],
         schema='ctgov'
     )
-    
+
+    # Create outcomes table early as it's referenced by result_groups
+    create_table_safely('outcomes',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('outcome_type', sa.String(100), nullable=True),
+        sa.Column('title', sa.Text(), nullable=True),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('time_frame', sa.Text(), nullable=True),
+        sa.Column('population', sa.Text(), nullable=True),
+        sa.Column('anticipated_posting_date', sa.Date(), nullable=True),
+        sa.Column('anticipated_posting_month_year', sa.String(50), nullable=True),
+        sa.Column('units', sa.String(255), nullable=True),
+        sa.Column('units_analyzed', sa.String(255), nullable=True),
+        sa.Column('dispersion_type', sa.String(100), nullable=True),
+        sa.Column('param_type', sa.String(100), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    create_table_safely('participant_flows',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('recruitment_details', sa.Text(), nullable=True),
+        sa.Column('pre_assignment_details', sa.Text(), nullable=True),
+        sa.Column('units_analyzed', sa.String(255), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    # Create result_groups table early as it's referenced by outcome_measurements, reported_events, outcome_analysis_groups
+    create_table_safely('result_groups',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('ctgov_group_code', sa.String(100), nullable=True),
+        sa.Column('result_type', sa.String(100), nullable=True),
+        sa.Column('title', sa.String(255), nullable=True),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('outcome_id', sa.Integer(), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['outcome_id'], ['ctgov.outcomes.id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    create_table_safely('outcome_measurements',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('outcome_id', sa.Integer(), nullable=True),
+        sa.Column('result_group_id', sa.Integer(), nullable=True),
+        sa.Column('ctgov_group_code', sa.String(100), nullable=True),
+        sa.Column('classification', sa.String(255), nullable=True),
+        sa.Column('category', sa.String(255), nullable=True),
+        sa.Column('title', sa.String(255), nullable=True),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('units', sa.String(255), nullable=True),
+        sa.Column('param_type', sa.String(100), nullable=True),
+        sa.Column('param_value', sa.String(255), nullable=True),
+        sa.Column('param_value_num', sa.Numeric(), nullable=True),
+        sa.Column('dispersion_type', sa.String(100), nullable=True),
+        sa.Column('dispersion_value', sa.String(255), nullable=True),
+        sa.Column('dispersion_value_num', sa.Numeric(), nullable=True),
+        sa.Column('dispersion_lower_limit', sa.Numeric(), nullable=True),
+        sa.Column('dispersion_upper_limit', sa.Numeric(), nullable=True),
+        sa.Column('explanation_of_na', sa.Text(), nullable=True),
+        sa.Column('dispersion_upper_limit_raw', sa.String(255), nullable=True),
+        sa.Column('dispersion_lower_limit_raw', sa.String(255), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['outcome_id'], ['ctgov.outcomes.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['result_group_id'], ['ctgov.result_groups.id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    create_table_safely('reported_events',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('result_group_id', sa.Integer(), nullable=True),
+        sa.Column('ctgov_group_code', sa.String(100), nullable=True),
+        sa.Column('time_frame', sa.Text(), nullable=True),
+        sa.Column('event_type', sa.String(100), nullable=True),
+        sa.Column('default_vocab', sa.String(255), nullable=True),
+        sa.Column('default_assessment', sa.String(255), nullable=True),
+        sa.Column('subjects_affected', sa.Integer(), nullable=True),
+        sa.Column('subjects_at_risk', sa.Integer(), nullable=True),
+        sa.Column('description', sa.Text(), nullable=True),
+        sa.Column('event_count', sa.Integer(), nullable=True),
+        sa.Column('organ_system', sa.String(255), nullable=True),
+        sa.Column('adverse_event_term', sa.String(255), nullable=True),
+        sa.Column('frequency_threshold', sa.Integer(), nullable=True),
+        sa.Column('vocab', sa.String(255), nullable=True),
+        sa.Column('assessment', sa.String(255), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['result_group_id'], ['ctgov.result_groups.id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    # Create outcome_analyses early as it's referenced by outcome_analysis_groups
+    create_table_safely('outcome_analyses',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('outcome_id', sa.Integer(), nullable=True),
+        sa.Column('non_inferiority_type', sa.String(100), nullable=True),
+        sa.Column('non_inferiority_description', sa.Text(), nullable=True),
+        sa.Column('param_type', sa.String(100), nullable=True),
+        sa.Column('param_value', sa.Numeric(), nullable=True),
+        sa.Column('dispersion_type', sa.String(100), nullable=True),
+        sa.Column('dispersion_value', sa.Numeric(), nullable=True),
+        sa.Column('p_value_modifier', sa.String(50), nullable=True),
+        sa.Column('p_value', sa.Float(), nullable=True),
+        sa.Column('ci_n_sides', sa.String(50), nullable=True),
+        sa.Column('ci_percent', sa.Numeric(), nullable=True),
+        sa.Column('ci_lower_limit', sa.Numeric(), nullable=True),
+        sa.Column('ci_upper_limit', sa.Numeric(), nullable=True),
+        sa.Column('ci_upper_limit_na_comment', sa.String(255), nullable=True),
+        sa.Column('p_value_description', sa.String(255), nullable=True),
+        sa.Column('method', sa.String(255), nullable=True),
+        sa.Column('method_description', sa.Text(), nullable=True),
+        sa.Column('estimate_description', sa.Text(), nullable=True),
+        sa.Column('groups_description', sa.Text(), nullable=True),
+        sa.Column('other_analysis_description', sa.Text(), nullable=True),
+        sa.Column('ci_upper_limit_raw', sa.String(255), nullable=True),
+        sa.Column('ci_lower_limit_raw', sa.String(255), nullable=True),
+        sa.Column('p_value_raw', sa.String(255), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['outcome_id'], ['ctgov.outcomes.id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
+    create_table_safely('outcome_analysis_groups',
+    [
+        sa.Column('id', sa.Integer(), nullable=False),
+        sa.Column('nct_id', sa.String(255), nullable=False),
+        sa.Column('outcome_analysis_id', sa.Integer(), nullable=True),
+        sa.Column('result_group_id', sa.Integer(), nullable=True),
+        sa.Column('ctgov_group_code', sa.String(100), nullable=True),
+    ],
+    [
+        sa.PrimaryKeyConstraint('id'),
+        sa.ForeignKeyConstraint(['nct_id'], ['ctgov.studies.nct_id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['outcome_analysis_id'], ['ctgov.outcome_analyses.id'], ondelete='CASCADE'),
+        sa.ForeignKeyConstraint(['result_group_id'], ['ctgov.result_groups.id'], ondelete='CASCADE'),
+    ],
+        schema='ctgov'
+    )
+
     # Create indexes using create_index_if_not_exists for safe operation
     
     # Studies table indexes
@@ -521,11 +694,49 @@ def upgrade() -> None:
     create_index_if_not_exists('index_design_groups_on_group_type', 'design_groups', ['group_type'], 'ctgov')
     create_index_if_not_exists('index_design_groups_on_nct_id', 'design_groups', ['nct_id'], 'ctgov')
 
+    # Outcomes indexes
+    create_index_if_not_exists('index_outcomes_on_nct_id', 'outcomes', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_outcomes_on_outcome_type', 'outcomes', ['outcome_type'], 'ctgov')
+
+    # Participant flows indexes
+    create_index_if_not_exists('index_participant_flows_on_nct_id', 'participant_flows', ['nct_id'], 'ctgov')
+
+    # Result groups indexes
+    create_index_if_not_exists('index_result_groups_on_nct_id', 'result_groups', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_result_groups_on_result_type', 'result_groups', ['result_type'], 'ctgov')
+    create_index_if_not_exists('index_result_groups_on_outcome_id', 'result_groups', ['outcome_id'], 'ctgov')
+
+    # Outcome measurements indexes
+    create_index_if_not_exists('index_outcome_measurements_on_nct_id', 'outcome_measurements', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_outcome_measurements_on_outcome_id', 'outcome_measurements', ['outcome_id'], 'ctgov')
+    create_index_if_not_exists('index_outcome_measurements_on_result_group_id', 'outcome_measurements', ['result_group_id'], 'ctgov')
+
+    # Reported events indexes
+    create_index_if_not_exists('index_reported_events_on_nct_id', 'reported_events', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_reported_events_on_result_group_id', 'reported_events', ['result_group_id'], 'ctgov')
+    create_index_if_not_exists('index_reported_events_on_event_type', 'reported_events', ['event_type'], 'ctgov')
+
+    # Outcome analyses indexes
+    create_index_if_not_exists('index_outcome_analyses_on_nct_id', 'outcome_analyses', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_outcome_analyses_on_outcome_id', 'outcome_analyses', ['outcome_id'], 'ctgov')
+
+    # Outcome analysis groups indexes
+    create_index_if_not_exists('index_outcome_analysis_groups_on_nct_id', 'outcome_analysis_groups', ['nct_id'], 'ctgov')
+    create_index_if_not_exists('index_outcome_analysis_groups_on_outcome_analysis_id', 'outcome_analysis_groups', ['outcome_analysis_id'], 'ctgov')
+    create_index_if_not_exists('index_outcome_analysis_groups_on_result_group_id', 'outcome_analysis_groups', ['result_group_id'], 'ctgov')
+
 
 def downgrade() -> None:
     """Downgrade schema."""
     
     # Drop tables in reverse order of dependencies
+    op.drop_table('outcome_analysis_groups', schema='ctgov')
+    op.drop_table('outcome_analyses', schema='ctgov')
+    op.drop_table('reported_events', schema='ctgov')
+    op.drop_table('outcome_measurements', schema='ctgov')
+    op.drop_table('result_groups', schema='ctgov')
+    op.drop_table('participant_flows', schema='ctgov')
+    op.drop_table('outcomes', schema='ctgov')
     op.drop_table('designs', schema='ctgov')
     op.drop_table('facility_investigators', schema='ctgov')
     op.drop_table('design_group_interventions', schema='ctgov')
