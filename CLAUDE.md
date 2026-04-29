@@ -39,6 +39,8 @@ DB schemas: `users` · `sites` · `kitsa` · `social` · `pipelines` · `ctgov` 
 3. **FK and unique constraints belong in the same `create_table_safely` constraint list** — not as separate `op.create_foreign_key` / `op.create_unique_constraint` calls.
 4. **Python enum classes go in a separate `enums.py`** alongside domain models, not inline. DB enum type creation goes in `50ff38718df8_schema_and_enums.py`.
 5. **Indexes go in the index files**, not in table-definition migrations.
+6. **Single definition principle:** Every element (column, constraint, enum, index) has exactly one definition in one alembic file. No overrides, no duplicates across files. Each alembic file is a standalone, complete definition of its domain — never patching or overriding another file's tables.
+7. **Model–alembic–DB reconciliation rule:** Model and alembic are the source of truth. If DB drifts from model+alembic (via manual SQL), provide manual SQL to bring DB back in line. If model and alembic disagree, fix the wrong one in-place (never create a new file). Never let model, alembic, and DB get out of sync.
 
 ### Which file to edit
 

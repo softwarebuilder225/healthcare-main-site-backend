@@ -80,9 +80,9 @@ alembic -c alembic.ini revision -m "<<Message>>>"
 3.
 
 ```
-STAGE=dev alembic upgrade +27
-STAGE=stg alembic upgrade +27
-STAGE=prd alembic upgrade +27
+STAGE=dev alembic upgrade +28
+STAGE=stg alembic upgrade +28
+STAGE=prd alembic upgrade +28
 ```
 
 

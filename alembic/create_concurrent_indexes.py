@@ -76,5 +76,5 @@ def main():
 
 if __name__ == "__main__":
     import os
-    os.environ['STAGE'] = 'prd'
+    os.environ['STAGE'] = 'dev'
     main()
